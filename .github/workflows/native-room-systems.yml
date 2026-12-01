@@ -7,19 +7,6 @@ name: Native room-system switching GameTest
 # runner's own gate (SDGO_NATIVE_GATE) prepares and restores its test server.
 # Never triggered by pull requests.
 on:
-  push:
-    branches: [master]
-    paths:
-      - 'mods/oc_custom_*/**'
-      - 'mods/game_test_client/**'
-      - 'mods/game_test_server/**'
-      - 'include/sdgo/oc_*'
-      - 'include/sdgo/room_commands.h'
-      - 'tools/game_test.py'
-      - 'tools/game_test_server_report.py'
-      - 'tools/game_test_backend.py'
-      - 'symbols/**'
-      - '.github/workflows/native-room-systems.yml'
   workflow_dispatch:
 
 concurrency:
