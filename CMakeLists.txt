@@ -281,6 +281,8 @@ sdgo_add_mod(mission_behavior DESCRIPTION "OC and current mission behavior (clie
              SOURCES mods/mission_behavior/client.cpp FILES symbols.fragment.ini)
 sdgo_add_mod(mission_behavior_server SERVER DESCRIPTION "OC and current mission behavior (server)"
              SOURCES mods/mission_behavior_server/mission_behavior_server.cpp FILES symbols.fragment.ini)
+sdgo_add_mod(mission_lives SERVER DESCRIPTION "Original mission life limits"
+             SOURCES mods/mission_lives/mission_lives.cpp FILES symbols.fragment.ini)
 if(BUILD_TESTING)
     add_executable(mission_behavior_client_policy_test
         mods/mission_behavior/tests/client_policy_test.cpp)

@@ -2,6 +2,16 @@
   "schema_version": 1,
   "demos": [
     {
+      "id": "mission-lives",
+      "path": "docs/mission-lives-manager.webp",
+      "since": "1.16.69",
+      "mods": ["mission_lives"],
+      "title_zh": "Manager：设置并保存原任务某一难度的生命次数",
+      "title_en": "Manager: save the life limit of one original mission difficulty",
+      "guide_zh": "docs/mission-lives.zh-CN.md",
+      "guide_en": "docs/mission-lives.md"
+    },
+    {
       "id": "manager-updates",
       "path": "docs/manager-updates-demo.webp",
       "since": "1.15.7",
