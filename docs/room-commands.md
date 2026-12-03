@@ -1,76 +1,68 @@
 # Combined room-title commands
 
-[简体中文](room-commands.zh-CN.md)
+[简体中文](room-commands.zh-CN.md) · [Back to the feature index](../README.md)
 
-AI and random-loadout Mods share the same command grammar. Separate commands with
-spaces; names are case-insensitive. Each Mod reads its own command without changing the title.
+Several gameplay Mods share a single room-title command grammar so you can combine AI bots, difficulty, unit pools, random loadouts, and enhancement systems in the same room. Separate commands with spaces; all commands and keywords are case-insensitive.
+
+## Complete command cheat sheet
+
+| Feature | Command / option | Meaning |
+|---|---|---|
+| **[PvP AI](pvp-ai.md)** | `!ai` or `!ai fill` | Fill both teams up to room capacity (max 8 participants) |
+| | `!aiN` (e.g. `!ai3`) | Add `N` enemy AI (`!ai0` adds none) |
+| | `coop` / `versus` | `coop`: group all humans with host (default: enemy-only fill); `versus`: keep manual/random human teams (default: both-side fill) |
+| | `fill` / `enemy` / `eN` / `aN` / `e*` / `a*` | Control exact counts (`eN` enemies, `aN` allies) or fill vacancies (`*`); `enemy` equals `e* a0` |
+| | `lv1`–`lv5` | Choose NPC unit pool (`1`–`5`) |
+| **[Mission wingmen](coop-wingmen.md)** | `!ai` / `!aiN` | Fill free co-op mission slots (or add `N` wingmen) |
+| | `lv1`–`lv5` | Choose NPC unit pool (`1`–`5`) |
+| | `player` / `inf` | `player` (default): share mission player life allowance; `inf`: unlimited AI respawns (mission still fails if all humans lose all lives) |
+| **[Battle AI](battle-ai.md)** | `easy` / `medium` / `hard` | Set AI difficulty inside the `!ai` span (default `medium`: Lv12; `hard`: EX13; `easy`: stock AI) |
+| **[Per-round random loadouts](room-random.md)** | `!rand` or `!random` | Draw each human's unit or 10-point deck from their own hangar every round |
+| **[Enhancement system](over-custom.md#room-systems)** | `!oc` / `!g1` / `!g2` | When server is in `room` mode: use OC (`!oc`), G改 1.0 (`!g1`), or G改 2.0 (`!g2`, default); if both `!oc` and `!g1` appear, `!oc` wins |
+
+## Short titles (native 20-byte limit)
+
+Without extended room titles enabled, room names hold at most **20 bytes**. Keep combinations compact:
 
 | Title | Effect |
 |---|---|
-| `!ai3 inf !rand` | Missions: three wingmen with unlimited AI respawns; randomize humans |
-| `!ai3 player` | Missions: three wingmen with the native player life allowance (default) |
-| `!ai3 lv4 !rand` | Request three level-4 enemies in PvP or wingmen in missions; randomize humans each round |
-| `!rand !ai e2 a1 lv4` | Two enemy AI and one ally from the level-4 pool in PvP; randomize humans |
-| `!ai e2 a1 lv4 !rand` | Same as the previous example |
-| `!ai enemy !rand` | Keep human teams; fill vacancies with enemy AI only; randomize human units |
-| `!ai fill !rand` | Fill both teams around existing humans and randomize human units |
-| `!ai coop !rand` | Group humans with the host at start; fill opponents only and randomize human units |
-| `!ai coop fill` | Group humans and fill both sides; three humans in an eight-player room get 4v4 |
-| `!ai coop e4 a0` | Group humans and add four opponents only; three humans get 3v4 |
-| `!ai e5 a0 !rand` | Add exactly five enemy AI with no allied AI; randomize human units |
+| `!rand !ai` | Randomize humans each round; default AI fill for the mode |
+| `!rand !ai3` | Randomize humans; 3 enemies in PvP or 3 wingmen in missions |
+| `!ai3 inf !rand` | Mission: 3 infinite-respawn wingmen + random human units |
+| `!ai3 player` | Mission: 3 wingmen sharing player lives |
+| `!ai e2 a1 lv4 !rand` | PvP: 2 enemies, 1 ally from level-4 pool + random humans (`19` bytes) |
+| `!rand !ai e2 a1 lv4` | Same as above (order of `!commands` can be swapped) |
+| `!ai coop !rand` | PvP: group humans with host, fill opponents only + random humans |
+| `!ai coop fill` | PvP: group humans with host and fill both sides (3 humans in 8-slot room → 4v4) |
+| `!ai coop e4 a0` | PvP: group humans and add 4 opponents only (3 humans → 3v4) |
+| `!ai enemy !rand` | PvP: keep human teams, fill remaining slots with enemy AI + random humans |
+| `!ai e5 a0 !rand` | PvP: exactly 5 enemies, 0 AI allies + random humans |
+| `!ai e2 a1 !g1` | PvP (`room` mode): 2 enemies, 1 ally using G改 1.0 parts |
+| `!ai coop !oc` | PvP (`room` mode): humans vs. AI using OC enhancement |
 
-Existing team/free-slot limits still apply. Keep `e2`, `a1` and `lv4` after `!ai`,
-before the next `!command`. In `!ai !rand lv4`, `lv4` belongs to `!rand` and does
-not change the AI level. Unknown `!commands` also end the preceding argument span.
-The first valid occurrence wins. `!aim`, `room!ai3`, `!ai3x` and `!rand!ai3` are not `!ai`.
+## Extended titles (up to 128 characters)
 
-Mission `inf` and `player` belong to the `!ai` argument span. AI revival is independent of humans waiting to respawn; all human lives exhausted immediately fails the mission, even with living AI. See [mission wingmen](coop-wingmen.md).
+With [extended room titles](room-titles.md) enabled in SDGO Mod Manager across **`长房名 · 客户端`** (`room_titles` on every client), **`长房名 · Agent`** (`room_titles_agent` on Agents), and **`长房名 · 对战服`** (`room_titles_server` on Battle servers)—plus updated `coop_ai`, `pvp_ai`, `room_random`, and Battle AI components—commands anywhere in the title are read up to **128 Unicode scalars / 512 UTF-8 bytes**:
 
-In PvP, enemy/ally mean opposite/alongside the host after human team selection.
-Human policy and AI population are independent: default or explicit `versus`
-preserves native manual/random teams; `coop` groups all humans on the host's
-selected side at start and overrides native random teams. `eN` / `aN`
-count additional AI; `e*` / `a*` fill vacancies. The current room limit is eight
-participants; unsatisfiable exact counts cancel the start. For friends versus
-computers, use `!ai coop` for opponents-only fill, such as 1v7, 3v5 or 4v4.
-`coop fill` fills both sides; `coop e4 a0` fixes four opponents. `!rand` chooses
-owned units, not teams. Choose either `coop` or `versus`. With no population
-argument, they default to opponents-only or both-side fill respectively.
-`!ai`, `!ai fill` and `!ai e* a*` share the two-side fill policy; `!ai enemy`
-is equivalent to `!ai e* a0`. A numeric rule adds only the specified counts,
-with omitted counts defaulting to zero. Named policies cannot mix with numeric options.
+| Mode | Full title example | Result |
+|---|---|---|
+| Mission | `Weekend mission with friends !ai3 lv4 !rand` | 3 level-4 wingmen + random human units |
+| PvP | `Friendly practice for newcomers !ai e2 a1 lv4 !rand` | 2 enemies, 1 ally (level-4 pool) + random human units |
+| PvP (Hard + OC) | `Friends practicing together !ai e2 a1 lv4 hard !rand !oc` | Same bots on Hard Battle AI + random humans + OC system |
 
-With [Battle AI](battle-ai.md), PvP also accepts `easy`, `medium` or `hard` in the
-`!ai` argument span, for example `!ai3 hard`. The default is Medium. `lv1`–`lv5`
-select the existing NPC pool; Medium's actual unit level is 12 and Hard's is EX13.
-In `!ai !rand hard`, `hard` does not select AI difficulty.
+All underlying gameplay Mods (`pvp_ai`, `coop_ai`, `room_random`, `oc_custom_*`) must still be installed and enabled independently; extended titles only transport the full room name and wait for server confirmation before allowing Start.
 
-## Longer descriptive names
+## Syntax rules and common pitfalls
 
-With [extended room titles](room-titles.md), these complete names also work:
+- **Keep `!ai` options before the next `!command`:** Options such as `e2`, `a1`, `lv4`, `coop`, `inf`, or `hard` belong to `!ai` only if they appear **after `!ai` and before the next `!command`** (even an unknown `!command`).
+  - Correct: **`!ai lv4 !rand`** or **`!ai e2 a1 hard !rand`**
+  - Wrong: **`!ai !rand lv4`** (`lv4` falls under `!rand`, so AI stay on the default level!) or **`!ai !rand hard`** (`hard` does **not** select Hard AI!).
+- **Spaces are required around commands:** Tokens glued to words (`!aim`, `room!ai3`, `!ai3x`, `!rand!ai3`) are ignored.
+- **First valid command wins:** If a `!command` is repeated, the first valid occurrence is used.
+- **Do not mix conflicting AI policies:** Pick one human team rule (`coop` or `versus`) and one AI population rule (`fill`, `enemy`, or numeric `eN`/`aN`).
 
-| Mode | Full title |
-|---|---|
-| Mission | `Weekend mission with friends !ai3 lv4 !rand` |
-| PvP | `Friendly practice for newcomers !ai e2 a1 lv4 !rand` |
-| PvP with Hard Battle AI | `Friends practicing together !ai e2 a1 lv4 hard !rand` |
+## Technical details
 
-Enable `room_titles` on every client, `room_titles_agent` on the serving Agents
-and `room_titles_server` on the Battle servers. These three Mods default to off.
-Update the consuming `coop_ai`, `pvp_ai` and `room_random` DLLs with the same framework build.
-When using Battle AI, update `battle_ai`, `match_ai` and `battle_ai_server` too.
-The limit becomes 128 Unicode scalars / 512 UTF-8 bytes; commands after byte 20 are read too.
-Without the extension, native titles retain the 20-byte limit.
-
-The AI and random-loadout features must still be installed, enabled and configured
-independently. A package filtered to only `room-titles` contains the three title
-Mods, so select the gameplay features too or use a full framework package.
-Players use their normal launcher. The host edits the title normally and waits
-for server confirmation before starting. Failed text remains editable.
-
-Randomization applies to each human's eligible inventory; AI use their existing
-unit pools. Longer names do not add new commands, unlock inventory or increase team capacity.
-
-Developers can use the optional `FindRoomCommand` core API or its identical
-older-core fallback in `include/sdgo/room_commands.h`. The feature provider in
-`include/sdgo/room_titles.h` supplies full titles; the parser alone does not extend native storage.
+- **Shared parser C ABI:** Core exposes `FindRoomCommand` in `include/sdgo/sdgo_api.h` and the header helper `sdgo::room_commands::Find` in `include/sdgo/room_commands.h` (with an identical fallback when running on an older core). `SdgoRoomCommand` returns the command and argument byte spans without modifying the title buffer; optional trailing digits (e.g. `!ai3`) are enabled via `SDGO_ROOM_COMMAND_ALLOW_COUNT`. The `HookSite` layout used by earlier mods stays intact, and `FindRoomCommand` is bounded, stateless, and thread-safe.
+- **Full-title provider:** `include/sdgo/room_titles.h` provides the confirmed full title to consuming server Mods; without the three `room_titles*` Mods enabled, consumers read the native 20-byte title.
+- **Per-mod isolation & `ai_catalog`:** Each server Mod hooks its own site (preserving core's single-owner-per-hook rule). When optional `ai_catalog` is installed on the host, updated `pvp_ai`/`coop_ai` read its in-process pool provider without altering their `mod.ini` files.

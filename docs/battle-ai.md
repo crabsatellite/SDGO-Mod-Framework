@@ -2,244 +2,125 @@
 
 [简体中文](battle-ai.zh-CN.md) · [Back to the feature index](../README.md)
 
-Easy, Medium and Hard AI for the bots of [PvP AI](pvp-ai.md), choosing tactics from each bot's current
-unit, form and weapons. It starts with the game and stores no FRP address, account or local path.
+Battle AI adds **Easy**, **Medium**, and **Hard** difficulty tiers for [PvP AI](pvp-ai.md) opponents/teammates and [co-op mission wingmen](coop-wingmen.md). It selects tactics, aiming, form changes, movement, and specials dynamically from each bot's current unit, form, and equipped weapons.
 
-| mod | host | part |
+- **Room hosts choose:** the difficulty per room right in the `!ai` command, so friends do not need per-PC tweaks.
+- **Players & hosts adjust:** client defaults and Medium fire pacing under **`战斗 AI 难度`** (Battle AI difficulty).
+- **Server owners configure:** player-style SP, parts, and item rules for AI under **`战斗 AI 资源规则`** (Battle AI resource rules) on Battle servers.
+
+| Component | Installed on | Role |
 |---|---|---|
-| `battle_ai` | client | decisions, aiming, movement and tactics |
-| `battle_ai_server` | battle server | player resource rules for AI (SP, parts, items) |
+| `battle_ai` | Every participating client | Host-side AI decisions, aiming, lead calculation, terrain routing, and form selection |
+| `battle_ai_server` | Battle servers | Applies player SP gain/costs, parts, and limited battle items for AI |
 
-PvP AI's `pvp_ai` (server) and `match_ai` (client) are also required. All participants use components
-from the same package.
+Requires matching `pvp_ai` (server) and `match_ai` (client) components from the same framework release. Players receive `battle_ai` through the server owner's client package or update.
 
-## Choosing difficulty in the room title
+## Difficulty comparison
 
-Clients default to **Medium**. The host writes the difficulty in the `!ai` arguments, so friends need
-no per-client configuration.
+| Feature | Easy | Medium (default) | Hard |
+|---|---|---|---|
+| **Role** | Original stock AI | Skilled player (unit Lv12) | Expert player (unit EX13) |
+| **Attack pacing** | Stock AI script cadence | Continuous decisions; **600 ms** minimum between fresh ordinary attack starts by default | Continuous requests whenever native rules allow |
+| **Aim & target focus** | Stock AI aim | Accurate aim, projectile lead, and low-HP target focus | Same accurate aim and low-HP focus, plus shared teammate sight |
+| **Movement & defense** | Stock pathing | Ground strafing with move-and-fire guns; defensive repositioning (radius `480`) facing threats | Air strafing, peeking, flanking, orbwalking, swing cancels, weapon weaving, shield posture; repositioning radius `1200` |
+| **Auto form selection** | Stock behavior | Switches forms for range/ammo automatically (when **`自动选择战斗形态`** is on) | Same automatic form selection |
+| **Specials (SP)** | Stock rules | Defensive use to escape grabs or clear heavy pressure | Defensive use plus offensive specials on confirmed stunned/melee openings |
+| **Parts & battle items** | Stock NPC rules | None added | One legal player part (New-type awakening or martial arts) + one limited item (Teleport or Mirage, 50/45 s native cooldown) |
+| **Map awareness** | Stock nodes | Terrain/obstacle routing, DeathZone avoidance, fall recovery, and map propulsion pads | Same terrain routing, fall recovery, and propulsion pads |
 
-| Title | Effect |
+## Room-title usage
+
+The host sets difficulty inside the `!ai` argument span (before any other `!command`). Room-title difficulty overrides the client's local default.
+
+| Room title | Effect |
 |---|---|
-| `!ai` / `!ai3` | usual bot counts, Medium |
-| `!ai3 easy` | Easy: the original AI |
-| `!ai e3 a1 medium` | Medium: level 12, paced ordinary attack starts, accurate aim and lead, legal specials, front-facing movement |
-| `!ai3 hard` | Hard: EX13, advanced tactics, shield facing, one legal part and one limited item |
+| `!ai` or `!ai3` | Standard bot count using **Medium** |
+| `!ai3 easy` | Stock **Easy** AI |
+| `!ai e3 a1 medium` | 3 enemies, 1 ally on **Medium** |
+| `!ai3 hard` | 3 enemies on **Hard** |
+| `!ai coop e4 lv4 hard` | 4 level-4 **Hard** enemies against grouped humans |
 
-Keep `easy`/`medium`/`hard` after `!ai` and before the next `!command`; `!ai !rand hard` does not select
-Hard. `lv1`–`lv5` still select NPC unit pools, not unit level or difficulty. The title overrides the
-local `Difficulty` setting. With [extended room titles](room-titles.md) the difficulty is read from the
-full title, e.g. `Friends practicing together !ai e2 a1 lv4 hard !rand`.
+- Keep `easy`, `medium`, or `hard` after `!ai` and before the next `!command`. In `!ai !rand hard`, `hard` sits after `!rand` and does **not** select Hard.
+- `lv1`–`lv5` select the NPC unit pool, not the unit's upgrade level or AI difficulty.
+- With [extended room titles](room-titles.md) enabled across client, Agent, and Battle servers, full titles up to 128 Unicode scalars / 512 UTF-8 bytes work, e.g., `Friends practicing together !ai e2 a1 lv4 hard !rand`.
 
-## Medium and Hard
+## Settings in Mod Manager
 
-Medium and Hard select a combat form automatically by default; adjust this with **自动选择战斗形态**
-in Manager. AI reads the weapons, ammunition and cooldowns of each native form. It can change a
-melee-only form to a usable ranged form for a distant
-opponent, choose a stronger melee form at close range, or use another form when its current ranged
-ammunition runs out. A ready current weapon that can finish the opponent takes priority.
+### Client (`战斗 AI 难度`)
 
-A loaded melee weapon in the other form is a reason to leave an empty form only when it can reach
-the target. Otherwise the bot keeps approaching or reloading. An available in-range weapon also
-prevents empty guns in the current form from immediately reversing a useful form choice.
+1. Open SDGO Mod Manager, select your game client, and go to **`游戏功能`** (Game features).
+2. Open **`战斗 AI 难度`** (Battle AI difficulty) → **`设置`** (Settings):
+   - **`启用战斗 AI`** (Enable Battle AI): enabled by default; turning it off restores stock AI behavior (`重启后生效`, restart required).
+   - **`自动选择战斗形态`** (Auto-select combat form) — **`即时生效`** (Hot reload, within 2 seconds): enabled by default for Medium and Hard. Lets bots switch between native forms for range or when ammo runs out (while respecting one-way armor purge and skill-locked forms).
+   - **`默认战斗难度`** (Default battle difficulty): `Easy`, **`Medium`** (default), or `Hard` (`重启后生效`, restart required; overridden whenever the room title specifies a difficulty).
+   - **`中等：普通攻击最短间隔（毫秒）`** (Medium: minimum interval between ordinary attacks in ms) — **`即时生效`** (Hot reload, within 2 seconds): default **`600`**, range `0`–`2000`. Spaces out fresh ordinary attack starts without interrupting melee combos, beams, specials, or movement. Set `0` for continuous attacks; Hard ignores this setting.
+3. Click **`保存设置`** (Save settings).
 
-Transformation uses the original request and server acknowledgement, including native health,
-ammunition and action restrictions. A refused request leaves ordinary combat running. One-way armor
-removal stays one-way, and forms excluded from ordinary R input retain their native skill or timed
-control. This applies to the enhanced Medium/Hard controller; Easy keeps its existing behavior.
-Restart the game after installing the server owner's client package or update.
+Additional tuning constants and diagnostic logs appear only after clicking **`显示开发信息`** (Show developer info).
 
-Both levels keep continuous combat and movement decisions, accurate aim, native ammo, cooldowns,
-physics and damage. Medium defaults to a **600 ms minimum between fresh ordinary attacks admitted by the native controller**.
-Hard keeps continuous requests whenever native rules allow them.
+### BattleServer (`战斗 AI 资源规则`)
 
-Medium's interval uses the existing native attack-intent pacing interface, only while the attack
-controller has no current or queued action. It does not interrupt a charge, beam, melee combo or special,
-pause navigation, delay target selection, or add 600 ms to every weapon's own cooldown. A slower weapon
-remains governed by its longer native cycle. Switching ordinary weapons does not reset this interval;
-respawning starts with no debt from the previous life. This reduces repeated rapid starts, while its
-effect on sustained fire depends on the weapon. A native refusal adds no interval before the next
-legal attempt. A ready ranged weapon with a target in range retains an already-started boost until
-its first physical step, then resumes normal firing and movement decisions. This also covers mobile
-scripted guns, preventing repeated strafe requests from interrupting native startup.
+Open **`战斗 AI 资源规则`** (Battle AI resource rules) → **`设置`** (Settings) on each BattleServer and keep **`启用战斗 AI`** (Enable Battle AI) turned on (`重启后生效`, restart required). It lets PvP bots accumulate SP from hits and apply legal player costs, parts, and limited items.
 
-Living teammates share fresh visual contacts, including contacts observed by human players. A bot can
-pursue an enemy seen by an ally without seeing it itself. Shooting still requires the bot's own weapon
-range, clear muzzle line of sight and native attack permission. When shared sight is lost, pursuit uses
-the last observed position rather than the hidden enemy's current coordinates.
+## Practical tuning examples
 
-On PvP maps without native navigation nodes, pursuit searches the loaded terrain and solid map geometry,
-using the bot's actual collision sphere. Public spawn and relocation points provide exploration goals
-when no teammate has a current contact. Paths account for platforms, safe drops, solid obstacles and
-DeathZone volumes. A blocking destructible can be attacked through normal weapons; indestructible and
-destroyed-but-still-solid objects remain obstacles.
+- **Relaxed PvP practice for newcomers:** Set **`中等：普通攻击最短间隔（毫秒）`** to **`1000`** (save with **`保存设置`**—takes effect within 2 seconds, even mid-session) and host rooms with `!ai coop` or `!ai e3 a1 medium`. Bots still aim and move smartly but give newer players breathing room between attacks.
+- **High-intensity boss challenge:** Leave client defaults as-is, confirm **`战斗 AI 资源规则`** is enabled on the BattleServer, and host with `!ai coop e4 lv4 hard` (4 Hard bots from the level-4 pool with EX13 stats, swing cancels, shield facing, and Teleport/Mirage items).
 
-Space maps with an authored kill floor can use short, collision-checked routes through open air.
-The original movement controller still applies gravity and map limits. A search gets time to
-find a reachable waypoint before the AI tries a collision-checked recovery move.
+## Troubleshooting
 
-When a destructible platform loses its collision and a PvP bot begins falling toward a DeathZone,
-the bot can try to reach a nearby supported landing with its remaining boost. This uses the native
-movement controller and checks the path and landing for collisions. On landing, the bot resumes its
-ordinary navigation and combat. Falls into a DeathZone still follow the match's usual death and life rules.
+- **Bots ignore `hard` in the room title:** Confirm the keyword sits right in the `!ai` group (e.g., `!ai3 hard`, not `!ai !rand hard`), that **`启用战斗 AI`** is on in both **`战斗 AI 难度`** (client) and **`战斗 AI 资源规则`** (BattleServer), and that all participants use matching framework versions.
+- **Bots still act like stock Easy AI:** Check that the room title does not contain `easy`, that you are the room host (only the host's client simulates PvP/wingman AI), and that the game restarted after enabling **`启用战斗 AI`**.
+- **Diagnosing stuck bots or odd decisions:** Click **`显示开发信息`** (Show developer info) in Manager, enable **`决策诊断日志`** (`LogDecisions`), save, restart the client, and inspect `sdgo/logs/sdgo.log`. Keep diagnostic audits off during normal play.
 
-These routes can select propulsion devices loaded in the actual map. When the entrance is reachable
-and the authored trajectory has a suitable supported exit, a bot approaches the entrance and uses
-the original request and notification flow. Native movement owns the trip; the bot replans from its
-actual arrival position and continues combat afterward. Paths retain map-boundary and DeathZone
-checks. Mission scripts hiding or restoring geometry invalidate old routes and device candidates.
-Devices are selected for a useful route, so a bot need not use one in every battle.
+## Technical details
 
-Enemy life is read from the native unit lifecycle, separately from the HP sample. A living,
-attackable opponent with a zero HP reading remains a target; actual death, knockdown and get-up
-protection still apply.
+### Client `config.ini` keys (`sdgo/mods/battle_ai/config.ini`)
 
-| | Medium: skilled player | Hard: expert player |
+User-facing defaults live in `config.example.ini` under `[settings]`. All keys below other than the four user-facing settings are developer fields (shown after clicking **`显示开发信息`**):
+
+| Key | Default | Meaning |
 |---|---|---|
-| Output | continuous decisions and low-HP focus; fresh ordinary requests at least 600 ms apart by default | continuous native-permitted requests, plus legal advanced chains |
-| Movement | ground strafing with move-and-fire weapons | air strafing, peeking, flanking, orbwalking |
-| Specials | to escape grabs or clear pressure | also on confirmed openings (target stunned or in melee) |
-| Defensive repositioning | within radius 480 per pressure event | radius 1200; both keep facing the actual threat |
-| Expert techniques and resources | none | swing cancels, melee/ranged weaving, shield posture, a normal player part and a limited item |
+| `Enabled` | `1` | Enable enhanced Battle AI (`0` returns control to stock AI) |
+| `AutoTransform` | `1` | Medium/Hard automatic form selection (`hot_reload`) |
+| `Difficulty` | `Medium` | Default difficulty (`Easy`, `Medium`, `Hard`) when room title omits it |
+| `MediumAttackIntervalMs` | `600` | Medium minimum ms between fresh ordinary attack starts (`0`–`2000`, `hot_reload`; ignored by Hard) |
+| `DecisionMs` / `ReactionMs` / `AttackIntervalMs` | `0` | Enforced `0` on Medium/Hard (removes artificial think delays) |
+| `BurstMs` / `BurstPauseMs` | `0` | Enforced `0` on Medium/Hard (removes artificial burst pauses) |
+| `TargetHoldMs` / `WeaponHoldMs` | `0` | Enforced `0` on Medium/Hard (live target/weapon re-evaluation; active native attacks keep ownership) |
+| `FarTargetSlack` / `FarTargetRatioPercent` | `900` / `200` | Prevents distant low-HP enemies from pulling bots away from immediate threats |
+| `AirStrafe` / `StrafeSwitchMs` / `StrafeDistance` | `1` / `450` / `400` | Air/ranged strafe toggle, direction-switch interval (ms), and distance |
+| `JumpMs` / `JumpCooldownMs` / `BoostReservePercent` | `600` / `1500` / `20` | Jump hold duration, jump cooldown, and reserved boost fuel percentage |
+| `ThreatMemoryMs` / `TargetMemoryMs` / `PatrolMs` | `1600` / `2500` / `1600` | Threat memory, last-seen target memory, and patrol interval (ms) |
+| `AimAssist` / `ProjectileLead` / `MaxLeadMs` | `1` / `1` / `3000` | Native shot-ray correction and physical/learned-speed projectile lead cap |
+| `RepathMs` / `StuckMs` / `ProgressDistance` / `ArrivalDistance` | `700` / `1400` / `30` / `100` | Navigation replanning, stuck-detection timer, horizontal progress threshold, arrival radius |
+| `RecoveryDistance` / `RecoveryMs` / `RecoveryCooldownMs` | `350` / `650` / `1000` | Unstuck lateral/walk recovery distance, duration, and cooldown |
+| `SwingCancelChance` / `CoverChance` | `80` / `90` | Hard swing-cancel and cover-peek probability (%) |
+| `CoverSearchMs` / `CoverTimeoutMs` | `1600` / `2200` | Hard cover search interval and peek timeout (ms) |
+| `OrbwalkStep` / `OrbwalkMs` / `FlankMs` | `120` / `180` / `750` | Hard orbwalk step distance, duration, and flanking window |
+| `RangedMinDistance` / `TacticCooldownMs` | `450` / `0` | Legacy ranged spacing and transition throttle (enforced `0` on Medium+) |
+| `LogDecisions` | `0` | Developer: rate-limited decision/reason logging (including `Medium ordinary attack pacing observed`) |
+| `GeometryBoundsAudit` | `0` | Developer: compares rejected model-shape bounds candidates against native collision; keep `0` in normal play |
+| `TerrainRayAudit` | `0` | Developer: compares indexed terrain rays against native traversal; keep `0` in normal play |
 
-During defensive movement, a bot with a usable gun releases an uncommitted knife chase through the
-native Neutral transition, waits for the gun's actual binding and keeps firing when the weapon permits
-moving shots. A queued slash, active combo or special retains its native ownership. Visible enemies
-outside ordinary weapon range remain pursuit candidates; firing still obeys the weapon's real range.
+### FSM, raycast, collision & target-selection internals
 
-With a knife or special selected, perception uses the body's native collision origin. A bound gun uses
-its actual native muzzle origin for ranged visibility. Missing melee muzzle data therefore does not
-prevent noticing an opponent, and body visibility does not authorize a shot from an unbound gun.
-On a free controller, weapon changes use the native non-forced selection transaction; active attacks
-retain their native ownership. A rejected pursuit route remains an unmet movement request, so bounded
-stuck recovery can continue through the existing collision and DeathZone checks.
+- **Target visibility & life checks:** Enemy life status comes from the native unit lifecycle separately from HP readings (living zero-HP targets remain attackable; knockdown/get-up protection still applies). Line of sight uses pure client collision primitives per target rather than stock shared 2-second caches or mutating shot-test calls. Melee/special perception originates from the unit's native collision sphere; bound guns use the actual native muzzle ray.
+- **Navigation, terrain & fall recovery:** PvP maps without navigation nodes route across loaded terrain and static geometry using the unit's collision sphere, bilinear heightmaps, and root normals, checking swept bounds against `DeathZone` volumes. When a destructible floor breaks and a bot begins falling toward a `DeathZone`, it attempts a boost-checked recovery to a nearby supported landing. Routes can also select map propulsion pads (native 3D transit keeps control, then the bot replans on landing).
+- **Form selection & native FSM ownership:** `AutoTransform` submits native transform requests at most every 500 ms and holds committed forms for at least 1 second, preserving native animation ownership and reading the committed form's 0-based weapon bank afterward. Medium's `MediumAttackIntervalMs` paces only fresh ordinary attack intents in neutral state without disturbing charges, beams, combos, or specials. Acknowledged zero-damage melee specials complete via the native finalizer across SP-only updates.
+- **Easy-mode target search fix:** On Easy or when enhanced control is disabled, `match_ai` fixes the stock `CAINormalGameMode::LockTarget` `1..playerCount` vs `1001+` object-ID and team-1 NPC-branch bug; see [target selection notes (Chinese)](battle-ai-target-selection.zh-CN.md).
+- **Scope & safety:** Only locally simulated bots in the reserved AI NPC range are controlled (remote copies, humans, mission enemies, and bosses keep stock control). Object lookups resolve live by ID each observation; memory-readability caches never span across decisions.
 
-If enhanced observation or a policy fails, the Mod logs the bot identity and failure, releases held
-input and retries the enhanced policy. It does not silently switch to stock decisions. Easy and the
-enable switch still intentionally select native control. Use the framework log and the developer
-decision log when diagnosing a persistent failure.
+### Manual install & developer test commands
 
-Native damage notifications can refer to map objects as well as units. NPC-only AI and SP state is
-read or updated only after the original object-type check identifies an NPC; destructible scenery
-continues to use its native behavior.
-
-Acknowledged zero-damage melee specials complete through the original native finalizer, releasing the
-caster and surviving victim normally. The client recognizes the native melee completion notification
-and preserves the pending action across SP-only updates, including a server result received after the
-local animation ends. Completion still requires the matching action and server result.
-Teleport notifications move locally controlled PvP bots through the
-same native relocation path as players, instead of the stock NPC destruction fallback. Normal damage,
-death, ammo and cooldown rules remain native.
-
-Generated movement checks the unit's swept collision bounds against native DeathZone blocks before
-direct steps and route following. Unsafe directions try bounded alternatives; this does not disable
-map hazards or prevent legitimate deaths.
-
-Hard picks one ordinary player part (New-type awakening or martial arts, with their native SP/HP
-activation rules) and, on its first qualifying trigger, either Teleport or Mirage for the whole battle,
-with native use counts and cooldowns (50/45 s). SP starts at zero and is earned through native hits;
-the server applies the native player costs. Easy keeps native level, decisions, aim and resources. The
-new rules apply only to PvP bots in the reserved NPC range; native missions, AI modes and bosses are
-unchanged. Bots on either team target opposing humans and AI and never teammates.
-
-General behaviour: real weapon-slot data drives weapon choice and range; aim removes the native NPC
-offset and leads projectiles whose speed is known or learned from stable samples (curved or variable
-trajectories are not linearly predicted); navigation uses authored native paths where available and
-collision-aware PvP routes otherwise, with progress checks and re-planning. Line of sight is checked
-per target with the client's collision primitives.
-
-With many units present, sensing reads only what it needs to keep overhead low; target range, scan
-frequency, reaction speed and combat decisions are unchanged, and combat state and visibility are still read
-and checked on every observation.
-
-The native object-lookup entry is bound once when the Mod loads. Each shot, notice and decision
-still looks up the current object by ID, so respawns, deaths and target changes remain live.
-Memory-readability caching lasts for one observation only; it does not retain targets or line-of-sight
-results across decisions.
-
-## Install
-
-Requires the framework; client `GOnline-54BE1568-00C97000`, server `BattleServer-548A891D-0046C000`.
-Players receive the client part with the server owner's client package or update. Manual install, with the copy stopped:
+Supported executables: client `GOnline-54BE1568-00C97000`, server `BattleServer-548A891D-0046C000`. Manual install (with target processes stopped):
 
 ```powershell
 ./tools/install_battle_ai.ps1 -GameDir D:/Games/SDGO -Source ./build/stage/Release/client
 ./tools/install_battle_ai.ps1 -GameDir D:/Servers/BattleServer1 -Side Server -Source ./build/stage/Release/server
 ```
 
-The client package contains `battle_ai`, `match_ai`, `mission_ai` and the `ai_catalog` runtime; the server
-package contains `battle_ai_server` and `pvp_ai`, together with the matching core and loader. Owner
-catalogs, enable states, user `config.ini` and other mods are preserved.
-For a Manager framework template that contains no native game executable, use
-the same installer with `-FrameworkOnly`. This option rejects a normal game
-directory; normal client and server installs still verify the executable hash.
-Use `-PvpCombatOnly` for a client update limited to `battle_ai` and `match_ai`;
-installed mission AI and catalog runtimes are preserved.
-
-## Settings
-
-In SDGO Mod Manager, **战斗 AI 难度** (client) has **启用战斗 AI** (enable), **默认战斗难度** (default
-difficulty), and **中等：普通攻击最短间隔（毫秒）** (Medium minimum ordinary attack interval).
-The latter maps to `MediumAttackIntervalMs`, defaults to `600`, and accepts `0`–`2000` ms; `0` restores
-continuous starts and Hard ignores it. Configurations without this key use `600`.
-**自动选择战斗形态** maps to `AutoTransform`, defaults to `1` and applies to Medium and Hard.
-Changes apply within two seconds. Other tuning parameters and the decision log appear after
-**显示开发信息**. Values live in `sdgo/mods/battle_ai/config.ini`, with defaults in `config.example.ini`;
-see the Chinese guide for the full list. The server part **战斗 AI 资源规则** only has an enable switch.
-Turning the AI off returns control to the native AI within two seconds.
-
-With decision logging enabled, `Medium ordinary attack pacing observed` records the first held-back
-ordinary request per bot generation.
-
-The developer setting `TerrainRayAudit` defaults to `0`. Set it to `1` only to compare indexed
-terrain rays with the native traversal; the extra queries increase host work. `LogDecisions` does
-not enable this audit.
-
-## Developer notes
-
-Navigation distinguishes the destination floor from the bot's current floor. Being directly above
-an enemy is not arrival: the route must reach the projected destination height. Pursuit and exploration
-can use native boost while fuel remains above the configured reserve, and descending segments use
-ordinary movement. Native collision probing supplies obstacle heights for automatic jumping; the Mod
-enables that NPC input permission and preserves the unit's original gravity, speed and collision rules.
-Committed attacks, capture and map-controlled movement keep their motor ownership.
-Selecting a special does not reserve an action: an unadmitted request that remains natively neutral
-for 200 ms returns to ordinary combat, with one second before another attempt. Current or queued
-native actions and accepted specials retain their completion ownership.
-After a native action finishes, the enhanced controller resumes on a free update even when the
-original script omits its callback. Relative movement checks native admission before submitting a
-command, and an accepted short step keeps its startup interval instead of being restarted each frame.
-An unreachable last-seen position is discarded so public-map exploration can resume.
-Boost Down keeps its native fuel depletion while the bot can continue ordinary walking and legal
-attacks. A melee weapon remains available when no usable ranged response exists. Live breakable
-gates remain solid to route planning when ordinary weapons cannot currently breach them.
-Side steps follow measured ground contours. A blocked preferred direction does not suppress checks
-of other directions, and rejected positioning requests retain their demand for route recovery.
-Static collision scenes are checked as geometry even when they have no gameplay-object pointer.
-Walking support and slope admission use the game's native bilinear heightmap and root normal;
-rendered triangle height and a model's box corners do not define its walking surface.
-
-Terrain sight queries visit the ray's intersected grid cells and use the original native
-triangle predicate. The layout is validated before indexing; only layout information is retained,
-so current heights, teammate contacts and firing visibility are still read live. Inactive native
-steering storage is represented as no movement destination instead of invalidating the whole observation.
-
-During automatic form selection, AI preserves native control during the animation, then reads the
-committed form's actual weapon bank and clears its previous pursuit and weapon-switch state. Requests
-are retried at most every 500 ms; a committed form is retained for at least one second. Locally
-controlled AI also consumes the native completion acknowledgement when its model has already changed
-but the same transformation animation still owns control. Each committed form supplies its own
-outgoing native transformation link. Respawn recovery and native action admission finish before AI
-can request another transformation.
-
-For enemy life checks, observation and attack resolve the same current registered object, so an older
-object with the same ID cannot retain a stale protection state for its replacement.
-
-Only locally simulated bots in the reserved AI NPC range are controlled; remote copies, humans and mission
-bosses are not. The Easy-path target search fix in `match_ai` (native enumeration of `1..playerCount`
-versus mod AI object IDs `1001+`, and the native team-1 NPC-only branch) is documented in the
-[target selection notes (Chinese)](battle-ai-target-selection.zh-CN.md).
-
-Tests need the official Lua 5.0.3 sources (`-DSDGO_LUA50_SOURCE=...`), which are not distributed:
+Installer flags: `-FrameworkOnly` updates a framework template without a game executable; `-PvpCombatOnly` limits client updates to `battle_ai` and `match_ai`. Building and running native tests requires official Lua 5.0.3 sources (`-DSDGO_LUA50_SOURCE=...`):
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -DSDGO_LUA50_SOURCE=D:/deps/lua-5.0.3
@@ -248,5 +129,4 @@ cmake --build build --config Release --parallel 2
 ./tests/battle_ai_install_test.ps1 -GameExe D:/Games/SDGO/GOnline.exe -ServerExe D:/Servers/BattleServer1/BattleServer.exe
 ```
 
-`tools/prepare_battle_ai_sandbox.ps1 -ClientDir D:/Games/SDGO` prepares a logged-out test copy under
-`build/battle_ai_sandbox/client` without starting the game or connecting to a backend.
+`tools/prepare_battle_ai_sandbox.ps1 -ClientDir D:/Games/SDGO` creates a logged-out test client copy under `build/battle_ai_sandbox/client`.

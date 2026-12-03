@@ -2,83 +2,39 @@
 
 [简体中文](login-recovery.zh-CN.md) · [Back to the feature index](../README.md)
 
-## What it does
+Recovers automatically from "already online" rejections and stalled login waits after a dropped connection.
 
-After a dropped connection, the original server can reject the player's next login as already
-online, and the client can stay on the login wait. `login_recovery` completes the server's own recovery in that case. After the original authenticated login has
-cleared the previous session, it notifies the old Agent connection and repeats
-the native authentication once in the same request.
+| mod | host | part |
+|---|---|---|
+| `login_recovery` | WorldServer | notifies the old Agent connection and retries authentication once after clearing a stale session |
+| `login_recovery_client` | client | retries stalled or disconnected logins up to three times and restores login inputs if recovery ends |
 
-Normal logins, incorrect passwords, bans and other authentication failures keep
-their original handling. The Mod does not create accounts or change inventory,
-currencies or credentials, and it does not repair unrelated network interruptions.
+## What it fixes
 
-`login_recovery_client` adds bounded recovery for a pending login that stops
-progressing or loses its connection. It uses the native logout and reconnect
-business flow, with at most three automatic retries. Each phase waits up to
-15 seconds, backoff is 1/2/4 seconds, and the total budget is 90 seconds.
-Nickname and other interactive gates pause the clock. Incorrect passwords,
-bans and other explicit rejections stop retries. Escape cancels recovery.
-When recovery ends, the original login inputs are restored for another attempt.
+After an unexpected disconnect, the server may still hold a stale session and reject your next login as "already online", or the client may hang indefinitely on the login wait screen.
 
-Old queued replies are discarded before a new connection starts. Duplicate
-submissions cannot replace an identity that is still waiting. The client keeps
-only the current username and password digest in process memory, clears them
-on success, cancellation or termination, and never writes them to files or logs.
+- On WorldServer, `login_recovery` notifies the previous Agent connection to drop the old session and repeats authentication once within the same request once credentials have been verified.
+- On the client, `login_recovery_client` detects stalled or dropped login waits and runs up to three automatic native reconnect retries (up to 15 seconds per phase, 1/2/4-second backoff, 90-second total budget). Nickname prompts and other interactive gates pause the timer; wrong passwords, bans, and explicit rejections stop retrying; pressing `Esc` cancels recovery. Once recovery ends, your original login inputs are restored so you can try again.
 
-## Use
+Normal logins, wrong passwords, bans, inventory, currencies, and unrelated network outages are unchanged. The client keeps the username and password digest only in process memory during the attempt, clears them on success, cancellation, or exit, and never writes them to disk or logs.
 
-Install the matching framework server files on WorldServer and restart that
-host. In Mod Manager, find **异常断线登录恢复** under **修复归档** (fix archive).
-The fix is active by default and has no gameplay settings. Disabling it also
-requires restarting the affected host. Players use the server owner's client
-package or update; this fix does not require a separate player application.
-Restart the game after installing the client component. It appears as
-**登录等待自动恢复** in the fix archive and needs no configuration.
+## Installation and status
 
-## Logs
+Both parts are automatic fixes with no user settings, listed in SDGO Mod Manager under **`修复归档`** (Fix archive):
 
-`native authenticated old-session recovery active` confirms that the fix loaded.
-`retrying authentication once in the same request` records the recovery branch;
-it is not a substitute for the subsequent native login result. No password or
-login packet is logged.
-Client `native reconnect` and `native retry request` messages report recovery
-actions. `interactive native login page restored` confirms actual input widgets;
-`native login completed into usable lobby/hangar` confirms that the login flow
-has left the waiting stage.
+- **`login_recovery`** (**`异常断线登录恢复`**): install the matching framework server files on WorldServer and restart WorldServer.
+- **`login_recovery_client`** (**`登录等待自动恢复`**): players receive it via the server owner's client package or update; restart the client to apply.
 
-If repeated login failures continue, check the original login result and the
-Agent connection. An incompatible host or symbol mismatch prevents this Mod
-from activating.
+Both show **`自动生效`** (Automatic). For troubleshooting, click **`显示开发信息`** (Show developer info) to temporarily toggle either off and restart the corresponding host.
 
-## Developer notes
+## Logs and troubleshooting
 
-The supported host is `WorldServer-548A86E3-0010C000`. The hook runs only after
-the original duplicate-session branch has authenticated the request and called
-`ForceDisconnetUserDB`. It sends the original eight-byte `0x1F4B` Agent logout
-notification before repeating authentication, avoiding a later account-based
-logout notification after a new session is admitted. A request-local guard
-allows one retry; a second conflict follows the original failure path.
+- **WorldServer:** `native authenticated old-session recovery active` confirms activation; `retrying authentication once in the same request` records a recovery attempt (not final login success). Passwords and login packets are never logged.
+- **Client:** `native reconnect` and `native retry request` record recovery actions; `interactive native login page restored` confirms input controls returned; `native login completed into usable lobby/hangar` confirms login entered the lobby or hangar.
+- If login still fails repeatedly, check the native login reply and Agent connectivity; incompatible host builds skip activation.
 
-The native request uses x86 `thiscall` with no stack arguments. The instruction
-hook preserves general registers, the stack and FP/SIMD state. The retry returns
-to the original authentication call, so the native SQL procedure and any starter
-profile policy retain ownership of authentication and account initialization.
+## Technical details
 
-The client invokes the original logout/reconnect business command and rebuilds
-the network and login UI. Native Gate release clears pending requests, but the
-reconnect command does not guarantee that complete release. Before reopening
-login input, the fix therefore explicitly removes `REQ_LOCAL_LOGIN_USER`
-through the native request API. The original timeout only marks a request's
-timestamp; it does not remove its lock,
-so sending another packet alone cannot restore input. Return readiness must
-belong to the freshly initialized Gate. Old controls still visible during the
-transition cannot acknowledge completion, and a null initialization context is
-valid. An authentication reply alone is also insufficient: success requires
-actual lobby or hangar entry.
+On `WorldServer-548A86E3-0010C000`, the server hook runs only after the duplicate-session branch authenticates the request and calls `ForceDisconnetUserDB`. It sends the original eight-byte `0x1F4B` Agent logout notice before repeating authentication (preventing a later account-keyed logout notice from dropping the newly admitted session), using a request-local single-retry guard and x86 `thiscall` with registers and FP/SIMD state preserved.
 
-The channel predicate inspects the current owner and real loading, visibility
-and pending-request fields. Incomplete channel data and pending joins keep the
-watchdog active; ready VS, mission and clan choices pause it. Gate and channel
-scenes have different object lifetimes, so the previous Gate is never retained
-after that transition.
+On the client, recovery invokes the native logout/reconnect command, discards stale queued replies, prevents duplicate submissions from replacing a waiting identity, and explicitly removes `REQ_LOCAL_LOGIN_USER` via the native request API before reopening input (because native timeouts only stamp time without clearing the request lock). Readiness requires the newly initialized Gate owner and genuine lobby/hangar entry rather than a bare authentication reply or transitioning controls; channel selection pauses the watchdog when ready VS, mission, or clan choices appear, and Gate/channel lifetimes stay separate.

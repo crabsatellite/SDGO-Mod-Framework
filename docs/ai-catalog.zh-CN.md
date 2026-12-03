@@ -1,51 +1,38 @@
 # AI 机体目录（独立附加包）
 
-English: [ai-catalog.md](ai-catalog.md)
+English: [ai-catalog.md](ai-catalog.md) · [返回功能目录](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/README.zh-CN.md)
 
-`ai_catalog` 把服主数据库中可出击的玩家机体加入 `coop_ai` / `pvp_ai` 的 LV1–LV5 机体池。
-服主生成一份目录，安装到对战服务器和所有参战客户端；玩家照常使用原来的启动器。
+`ai_catalog` 把服主数据库中可出击的玩家机体加入 `coop_ai` / `pvp_ai` 的 `LV1–LV5` 随机机体池。服主生成一份配套目录，安装到所有参战 `BattleServer` 和客户端；玩家照常使用原启动器进入游戏。
 
-需要现有的 AI 功能：任务使用 `coop_ai` + `mission_ai`，PvP 使用 `pvp_ai` + `match_ai`。本附加包只扩充随机机体池，
-不新增机体选择界面，也不改变原生 AI 对战模式 11/12 的机体名单。例如房名 `!ai e2 a1 lv2` 会从扩充后的 LV2 池
-抽取 2 个敌人和 1 个队友。
+本附加包依赖现有的 AI 功能（任务需要 `coop_ai` + `mission_ai`，PvP 需要 `pvp_ai` + `match_ai`），只扩充随机池（例如 `!ai e2 a1 lv2` 从扩充后的 LV2 池抽取 2 敌 1 友），不新增选机界面，也不改变原生 AI 模式 11/12 的名单。可与[长房名 Mod](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/room-titles.zh-CN.md)和[房名组合指令](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/room-commands.zh-CN.md)配合使用。
 
-也可配合[长房名 Mod](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/room-titles.zh-CN.md)，例如
-`朋友练习局，慢慢打欢迎新手 !ai e2 a1 lv4 !rand`：AI 使用目录里的 4 级池，另装并启用 `room_random` 后真人每局随机。
-组合语法见[房名组合指令](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/room-commands.zh-CN.md)。
+## Manager 操作步骤
 
-## 服主：在 Manager 中生成和安装
+打开 SDGO Mod Manager 左侧的「AI 机体清单」：
 
-打开 SDGO Mod Manager 左侧的“AI 机体清单”：
+1. **配置目录与位置**：展开顶部「先选择游戏目录与现有配置」（或「目录与配置位置」），填写：
+   - **「原生服务器 INI（二选一）」**：Manager 直接从数据库读取目录表。
+   - **「配套客户端目录」**：Manager 从中读取客户端机体和 NPC 表。
+   - **「生成目录」**、**「配套 Mod 包或框架 stage 目录」**（导出玩家包时使用）、**「客户端安装目录」**与 **「BattleServer 安装目录」**。
+   - *（隐藏开发字段）*：点击左下角「显示开发信息」后才会显示**「目录表 JSON 来源目录（二选一）」**、**「已解包的配套 gdrs 目录」**、**「服主机体分级规则 JSON（可选）」**与**「上一版 catalog.json（更新时使用）」**。
+   点击「保存位置设置」。
+2. **检查并生成目录**：
+   - 点击「检查目录」，只输出核对报告，不生成安装包。
+   - 点击「生成配套清单」，在输出目录生成可安装的客户端与服务端目录，并记录 `catalog.json` 编号分配账本。
+   - 更新时务必保留 `catalog.json`（Manager 会自动沿用上一次生成的版本，或在开发字段指定「上一版 catalog.json」），避免复用已下线机体的旧 NPC 编号。切勿把某位服主生成的目录提交到公开仓库。
+3. **安装到服务端与客户端（需重启生效）**：
+   - 先关闭目标客户端与所有参战的 `BattleServer` 进程。
+   - 分别点击「安装到所选客户端」和「安装到所选 BattleServer」（每个参与扩充 AI 房间的 `BattleServer` 都需要安装）。
+   - 重新启动服务端和客户端后生效。
+4. **导出玩家更新包**：
+   - 点击「导出玩家更新包」，下载 `SDGO-AI-catalog-client.zip` 分发给玩家。
+   - 服务器与所有参战客户端必须使用同一次生成的目录，并同时启用或关闭；未安装本附加包的客户端不要加入扩充 AI 房间。
 
-1. 选择原生服务器 INI，Manager 直接从数据库读取目录表。
-2. 选择配套客户端目录，Manager 会从中读取机体和 NPC 表。
-3. 使用 JSON 导出、已解包的 `gdrs` 目录或分级规则文件时，先点“显示开发信息”，这些字段才会出现。
-4. “检查”只输出报告；“生成”在新目录中生成可安装的目录。
-5. 关闭目标进程后，分别“安装到客户端”和“安装到 BattleServer”。每个参与的 BattleServer 都要安装。
-6. “导出玩家包”生成给玩家的客户端增量包。
+## 分级规则与自定义 JSON
 
-服务器和所有参战客户端必须使用同一次生成的目录，并同时启用或关闭。没有安装本附加包的客户端不要进入扩展机体房间。
+默认只收录 `tbl_Units` 中 `SallyReady=1` 且 `HP > 0` 的可出击机体，按等级分组：`C→LV1`、`B→LV2`、`A→LV3`、其他 `S→LV4`、`SS/SR→LV5`。
 
-生成目录中的 `catalog.json` 是编号分配记录。在 Manager 中再次生成时会自动以上一次生成的目录为上一版；
-使用命令行时**必须手动传入**。已移除机体的编号会继续保留，
-避免日后把旧 NPC 编号分给别的机体。不要把某位服主生成的目录提交到代码仓库或当作通用默认值。
-
-## 玩家：安装导出的包
-
-先安装匹配的框架和 AI 功能，关闭游戏，把包解压到 `GOnline.exe` 旁边，然后运行一次：
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\Install-AiCatalog.ps1
-```
-
-它只补齐本 Mod 需要的符号定义，遇到冲突会拒绝写入并保留原文件备份。之后照常用原启动器。玩家无需 Python。
-
-## 分组和服主规则
-
-默认只收 `tbl_Units` 中 `SallyReady=1` 且 HP>0 的机体，分组为 C→LV1、B→LV2、A→LV3、其他 S→LV4、SS/SR→LV5。
-这是机体池分组，不是实测的 AI 难度。
-
-规则文件可参考 `backend/ai_catalog.rules.example.json`：
+若要排除特定机体、手动调整池等级或指定原生 NPC 模板，点击左下角「显示开发信息」后，在**「服主机体分级规则 JSON（可选）」**中指定规则文件。格式可参考仓库中的 `backend/ai_catalog.rules.example.json`：
 
 ```json
 {
@@ -55,70 +42,43 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Install-AiCatalog.ps1
 }
 ```
 
-编号只是格式示例。`templates` 只能指向服务器和客户端都有的原生 AI NPC 模板。默认按武器类型、等级和 HP 选择原生
-AI 脚本，主武器为空时偏向射击模板。AI 使用原有效初始武器，否则用第一个有效武器；这只改 AI 的私有副本，不影响玩家机体。
+- `exclude`：从所有 AI 随机池排除的机体编号列表。
+- `levels`：指定某台机体放入 `1`–`5` 中的哪一级随机池。
+- `templates`：为机体指定客户端与服务端**同时存在**的原生 AI NPC 模板编号（未指定时，系统按武器类型、等级和 HP 自动选择脚本）。
 
-### 通用案例：让新训练机进入指定 AI 等级池
+注意：`ai_catalog` 不是模型或机体导入器，填入不存在的编号不会凭空生成机体。修改规则后先点「检查目录」确认无缺项，再点「生成配套清单」并重新安装两端。
 
-先通过机体导入把虚构“训练测试机”及其武器、技能和资源应用到同一数据库与配套客户端。
-AI 清单不是模型导入器；也不能把一个未知机体 ID 放进规则后就创建它。
-在开发信息里提供一份自己的规则文件，只对目标实际机体设置 `levels`，需要时选择两端均存在的 `templates`。
-上方 JSON 的编号均为格式示例，不是可在任意客户端使用的模板。
+## 玩家安装与开关
 
-先“检查”确认新根形态没有缺项，再“生成”新目录。更新时保留上一版 `catalog.json` 的编号分配账本，
-然后将本次生成的相同目录安装到参与的客户端与每个 BattleServer，按提示重启。
-玩家收到的是“导出玩家包”，不是作者的规则 JSON、SQL 导出或基线资源。
-房间指令 `!ai e1 lv3` 表示从 LV3 池选一个敌人，不保证恰好抽到某台训练机；需要固定验证时使用相应测试工具，
-不要通过删除其他机体或改玩家库存来制造这个结论。
-
-## 开关与卸载
-
-本附加包默认关闭，在 Manager 中开关；修改后重新启动相应进程，不支持对局中热卸载。关闭后 `coop_ai` / `pvp_ai`
-继续使用各自原来的 `LevelN` 设置，不需要恢复数据库或改回等级池。它不随 Base / Full 包自动安装。
-
-## 命令行（可选）
-
-不使用 Manager 时，服主工具需要 Python 3.10+。`--source` 是解压后的独立包根目录，从源码测试时可用
-`build/catalog/stage/Release`：
+玩家须先安装配套框架与 AI 功能（`coop_ai` / `pvp_ai`），关闭游戏后把 `SDGO-AI-catalog-client.zip` 解压到 `GOnline.exe` 同级目录，运行一次：
 
 ```powershell
-python .\backend\ai_catalog.py --db-export "D:\OwnerData\GOnlineGame" --client-gdrs "D:\OwnerData\gdrs" --generate --out ".\my-roster"
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Install-AiCatalog.ps1
+```
+
+安装脚本只补齐本 Mod 所需的符号定义并备份原文件，遇到冲突会拒绝覆盖。之后照常用原启动器进入游戏，玩家无需 Python。
+
+本附加包默认关闭；在 Manager 切换开关后重新启动对应客户端和 `BattleServer` 即可（不支持对局中热卸载）。关闭后，`coop_ai` / `pvp_ai` 自动恢复各自原有的 `LevelN` 配置。
+
+## 技术细节
+
+### 命令行工具（可选）
+
+不使用 Manager 时需要 Python 3.10+（`--source` 为解压后的独立包根目录，源码环境可用 `build/catalog/stage/Release`）：
+
+```powershell
+python .\backend\ai_catalog.py --db-export "D:\Example\OwnerData\GOnlineGame" --client-gdrs "D:\Example\OwnerData\gdrs" --generate --out ".\my-roster"
 python .\backend\install_ai_catalog.py install --role server --target "D:\Server\BattleServer1" --source "." --catalog ".\my-roster\server\sdgo\mods\ai_catalog\catalog.bin"
 python .\backend\install_ai_catalog.py install --role client --target "D:\Games\SDGO" --source "." --catalog ".\my-roster\client\sdgo\mods\ai_catalog\catalog.bin"
 python .\backend\export_ai_catalog.py --source "." --catalog ".\my-roster\client\sdgo\mods\ai_catalog\catalog.bin" --out ".\players.zip"
 ```
 
-更新时加 `--previous-catalog ".\my-roster\catalog.json"` 并使用新的输出目录；不加 `--generate` 时只输出 `audit.json`
-和 CSV 规划。也可用 `--connection-env SDGO_SQL_CONNECTION` 从本机环境变量中的 ODBC 连接字符串读取（需 `pyodbc`
-和 SQL Server 驱动）。`install_ai_catalog.py` 还支持 `disable`、`enable`、`uninstall`、`recover` 和 `--host-exe`
-（重命名的同版本服务器副本）。卸载恢复首次安装前的文件；受管文件已被其他更新器改过时会拒绝覆盖。
+更新时加 `--previous-catalog ".\my-roster\catalog.json"` 并使用新输出目录；不加 `--generate` 只输出 `audit.json` 与 CSV 规划。也可用 `--connection-env SDGO_SQL_CONNECTION` 从环境变量读取 ODBC 连接串（需 `pyodbc`）。`install_ai_catalog.py` 还支持 `disable`、`enable`、`uninstall`、`recover` 与 `--host-exe`。
 
-## 开发者说明
+### 运行时机制、逆向与构建测试
 
-支持 `GOnline-54BE1568-00C97000` 和 `BattleServer-548A891D-0046C000`。运行时不连接数据库、不插入
-`tbl_NpcData` / `tbl_UnitNpc`、不修改加密游戏包。
-
-- 服务器只在构造扩展 AI（`battle.build_ai_pilot`）时提供额外的 NPC 记录和私有机体副本，异常或嵌套调用后恢复线程上下文。
-  已安装的 `coop_ai` / `pvp_ai` 会获得可选的目录桥接 DLL，它们的 `mod.ini` 和设置不变。
-- 客户端在最后一份 NPC 表加载后（`grid.load_npc_table`），把目录记录注册到当前进程的原生查找树和校验表
-  （`grid.make_node`、`grid.insert_node`、`grid.register_record`），因此绕过 `grid.find`、直接查树的原生创建函数也能找到。
-  记录和节点使用游戏自身的分配器，由正常的表析构释放。
-- 注册前预检全部源机体指纹和编号冲突，有冲突或源数据变化时放弃本次注册，不覆盖原记录；创建函数遇到缺失或不同的
-  目录记录会拒绝创建。
-
-相关逆向结论：
-
-- 客户端 `FUN_00414090` 依次把 `0237/0242/0243/0244/0246/0245` 作为 type 2 机体数据加载，把
-  `0020/0105/0128/0162/0198/0222` 作为 type 41 NPC 数据加载；目录在 `0222.gdt` 加载后注册。
-  `FUN_004230D0` 解析 598 字节的 NPC 记录，跳过 security level 非零的记录。NPC 记录布局见
-  [任务 AI 僚机](coop-wingmen.zh-CN.md#增加更多僚机机体)。
-- 原生客户端创建函数会内联查树，不经过 `grid.find`，因此必须注册到原生树，单纯 detour `grid.find` 不够。
-  原生 `Find` 用 AL 返回 bool，失败时 EAX 高位未定义。
-- `BattleServer.exe` 的 `0x00485720` 先按 NPC ID 查记录，再按其机体 ID 查数据，任一步缺失即失败，之后还读取机体的
-  武器/技能引用，所以服务端和客户端的数据必须配套。
-- 普通玩家机体在服务端 `tbl_UnitNpc` 中没有对应项，这由服务端私有副本补上。完整 LV 池若写成单行 `LevelN=`
-  会超过 `coop_ai` / `pvp_ai` 1024 字节的 INI 读取缓冲区，因此改由可选 provider 提供等级池。
-
-构建与打包：`cmake --build build/catalog --config Release`，然后 `python tools/package_ai_catalog.py`。
-测试：`test_ai_catalog.py`、CTest 的 `ai_catalog_integration`，以及需要自备 EXE 的 `ai_catalog_native_test`（服务器）
-和 `ai_catalog_client_map_test`（客户端）。
+- **支持宿主**：`GOnline-54BE1568-00C97000` 与 `BattleServer-548A891D-0046C000`。运行时不连接数据库，不写 `tbl_NpcData` / `tbl_UnitNpc`，不修改加密游戏包。
+- **服务端（`battle.build_ai_pilot`）**：仅在构造扩充 AI 时提供额外 NPC 记录与私有机体副本，并在异常后恢复线程上下文。`BattleServer.exe` `0x00485720` 会依次查找 NPC 与机体及其武器／技能引用，因此两端数据必须一致。
+- **客户端（`grid.load_npc_table`）**：`FUN_00414090` 依次加载机体表（`0237/0242/0243/0244/0246/0245`）与 NPC 表（`0020/0105/0128/0162/0198/0222`），`FUN_004230D0` 解析 598 字节 NPC 记录并跳过安全级别非零的条目。由于原生创建函数会内联查树而不走 `grid.find`，本 Mod 通过游戏自身分配器调用 `grid.make_node`、`grid.insert_node` 和 `grid.register_record` 将记录注册进原生树与校验表。NPC 记录布局详见[任务 AI 僚机](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/coop-wingmen.zh-CN.md#增加更多僚机机体)。
+- **不使用 INI 单行配置的原因**：完整等级池写成单行 `LevelN=` 会超出 `coop_ai` / `pvp_ai` 的 1024 字节 INI 缓冲区，因此改为通过可选 provider 桥接提供。
+- **构建与测试**：`cmake --build build/catalog --config Release` 后运行 `python tools/package_ai_catalog.py`；测试涵盖 `test_ai_catalog.py`、CTest `ai_catalog_integration`、`ai_catalog_native_test`（服务端）和 `ai_catalog_client_map_test`（客户端）。

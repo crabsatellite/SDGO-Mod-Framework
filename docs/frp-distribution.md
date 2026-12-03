@@ -1,23 +1,86 @@
 # FRP connectivity
 
-Optional networking tools, configured by the server owner. Use your normal game
-launcher after installing the owner's client profile.
-中文与完整命令：[FRP 联机分发指南](frp-distribution.zh-CN.md)
+[简体中文](frp-distribution.zh-CN.md) · [Back to the feature index](../README.md)
 
-| Part | Host |
-|---|---|
-| `net_route` | Every participating client |
-| `agent_udp_pool` | Agent servers |
-| `agent_relay_log_fix` | Recommended core fix on Agent servers |
+Allow players to connect to your server through Sakura FRP or other TCP/UDP port forwarding. This feature is off until configured by the server owner. Players use their existing game launcher and do not need a Sakura account, Python, or a special launch script.
 
-The owner supplies public endpoints and the matching UDP tunnels, generates the
-owner/player configuration, and distributes only the client-side profile to
-players. Service addresses and tunnel ports are not built into the mod.
+| Mod | Runs on | Role |
+|---|---|---|
+| `net_route` (**`客户端网络映射`**) | Every participating client | Maps configured logical game endpoints to public FRP addresses; see [endpoint routes](net-route.md) |
+| `agent_udp_pool` (**`Agent UDP 端口池`**) | Every AgentServer | Binds a bounded contiguous pool of local UDP ports |
+| `agent_relay_log_fix` (**`Agent 中继日志修复`**) | Every AgentServer | [Relay log fix](agent-relay-log-fix.md), required when the UDP pool is active |
 
-Owners edit the profile and export the player connection package in **FRP 配置与分发**
-(FRP configuration) in SDGO Mod Manager. The standalone `frp/` kit includes installers and the
-same profile generator. Address mapping details: [net_route](net-route.md). Developer tests:
-[FRP build and verification](frp-testing.md).
-The feature is disabled until configured. Runtime category `network` and feature
-`frp-distribution` switches control the networking mods together. The core relay
-log fix remains in `fixes` and is managed separately.
+## Method A: SDGO Mod Manager (Recommended)
+
+### Server owner setup
+
+1. **Start your tunnels:** Create and run your TCP login tunnel and UDP pool tunnels in Sakura FRP (or your forwarding tool) first. Each local UDP pool port needs its own UDP tunnel; public ports do not need to be consecutive.
+   For example, if your server uses `192.0.2.10` with login TCP port `15001` and Agent UDP pool `10001..10004`, map them to your actual public endpoints (replace the example host and ports below with your own):
+
+   | Protocol | Server local target | Public tunnel endpoint |
+   |---|---|---|
+   | TCP | `192.0.2.10:15001` | `node.example.invalid:25001` |
+   | UDP | `192.0.2.10:10001` | `node.example.invalid:26017` |
+   | UDP | `192.0.2.10:10002` | `node.example.invalid:27103` |
+   | UDP | `192.0.2.10:10003` | `node.example.invalid:28842` |
+   | UDP | `192.0.2.10:10004` | `node.example.invalid:29531` |
+
+2. **Configure AgentServer in Manager:** Stop AgentServer, open **SDGO Mod Manager**, click **`添加目录`** (Add folder) to add your `AgentServer` folder, open **`游戏功能`** (Game features), turn on **`Agent UDP 端口池`** (Agent UDP port pool), click **`设置`** (Settings), set **`端口池起始端口`** (First port) to `10001` and **`端口池容量`** (Pool size) to `4`, and click **`保存设置`** (Save settings). Verify **`Agent 中继日志修复`** (Agent relay log fix) is active under **`修复归档`** (Fix archive), then restart AgentServer.
+3. **Set FRP file locations:** Open **`服主工具`** (Owner tools) -> **`FRP 配置与分发`** (FRP configuration and distribution). Expand **`先选择游戏目录与现有配置`** (Select game folder and existing config), choose paths for **`服主 FRP 端点配置 JSON`** (Owner FRP profile JSON) and **`客户端配置包输出目录`** (Client config package output folder), and click **`保存位置设置`** (Save location settings).
+4. **Enter endpoints & UDP pool:**
+   - Under **`服主端点配置`** (Owner endpoint config), fill **`游戏登录逻辑 IP`** (`192.0.2.10`), **`游戏登录逻辑端口`** (`15001`), **`Sakura TCP 地址`** (`node.example.invalid`), **`Sakura TCP 端口`** (`25001`), and **`Agent 逻辑 UDP IP`** (`192.0.2.10`, matching the IP your native Agent advertises to clients).
+   - Under **`UDP 端口池`** (UDP port pool), click **`添加 UDP 端口`** (Add UDP port) to add each row (`10001` -> `node.example.invalid:26017`, `10002` -> `27103`, `10003` -> `28842`, `10004` -> `29531`).
+5. **Save and export:** Click **`保存配置`** (Save configuration) and then **`导出玩家配置包（先保存）`** (Export player connection package, saving first) in the bottom bar to download `SDGO-player-connection.zip`. Distribute `SDGO-player-connection.zip` to players (or include the updated `config.ini` in your [owner profile](owner-updates.md)).
+
+### Player setup
+
+1. Install the framework in Manager (or bind the owner's profile under **`更新`** -> **`服主配置与内容更新`**).
+2. Close the game, extract `SDGO-player-connection.zip` directly into your client folder (next to `GOnline.exe`, so `sdgo/mods/net_route/config.ini` is written in place). Do **not** use **`导入配置包`** (Import config package) for `SDGO-player-connection.zip`, because this small zip contains only `config.ini` without `mod.ini`.
+3. Open Manager -> **`游戏功能`** (Game features), turn on **`客户端网络映射`** (Client network routing), and start the game normally with your existing launcher.
+
+## Method B: Standalone `frp/` PowerShell Kit
+
+If you are not using Manager, open the `frp\` folder inside the `SDGO-ModFramework` release package (or standalone FRP kit) in PowerShell. Stop the target client and AgentServer processes first.
+
+1. Copy and edit `owner-tools/owner-profile.example.json` with your logical service address, UDP pool, and public endpoints, then generate the client and Agent configs:
+
+   ```powershell
+   python owner-tools/make_frp_profile.py --profile my-owner-profile.json --out D:\ExampleFeed\frp-export
+   ```
+
+   Without Python, copy `payload/client/mods/net_route/config.example.ini` and `payload/agent/mods/agent_udp_pool/config.example.ini` to `config.ini` and edit them directly.
+2. Install onto each AgentServer (passing `-Profile` is required on first install):
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\install_frp.ps1 -Target D:\SDGO-Server\Agent1 -Role Agent -Profile D:\ExampleFeed\frp-export\agent\sdgo\mods\agent_udp_pool\config.ini
+   ```
+
+3. Install onto a player client:
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\install_frp.ps1 -Target D:\Games\SDGO -Role Client -Profile D:\ExampleFeed\frp-export\client\sdgo\mods\net_route\config.ini
+   ```
+
+4. For later endpoint updates, send players `player-profile.zip` (generated alongside the export) to extract into their game folder and restart the game.
+
+To uninstall only the FRP mods via CLI without removing the rest of the framework:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install_frp.ps1 -Target D:\Games\SDGO -Role Client -Uninstall
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install_frp.ps1 -Target D:\SDGO-Server\Agent1 -Role Agent -Uninstall
+```
+
+## Troubleshooting
+
+- **Only configured endpoints are mapped:** Unknown P2P destinations are not redirected; native direct/relay selection still decides when Agent is used.
+- **Restart after edits:** Endpoint and DNS changes require restarting the game client or AgentServer to take effect.
+- **Diagnostic conflict:** Leave **`网络诊断（发包日志）`** (`net_probe`) turned off during routing sessions, as both Mods hook `sendto`.
+- **Sakura step-by-step guide:** See [Sakura FRP setup guide](sakura-frp-setup.zh-CN.md).
+
+## Technical details
+
+- **Configuration files & precedence:** Client routes live in `sdgo/mods/net_route/config.ini`; Agent pool settings live in `sdgo/mods/agent_udp_pool/config.ini`. When `config.ini` exists, its `[settings]` section is authoritative without per-key mixing; otherwise `[settings]` in `mod.ini` is read. `config.example.ini` is a template only.
+- **Limits:** Up to `32` total routes (`Route1`..`Route32`), with at most `31` UDP pool ports (`1024..65535`).
+- **Incremental kit integrity & rollback:** `install_frp.ps1` verifies `SHA256.json` checksums across binaries and metadata, rejects framework downgrades, appends only missing FRP symbol sections (`GOnline-54BE1568-00C97000`, `AgentServer-548A86BC-000D7000`), and backs up replaced files to `sdgo/install-receipts/`.
+- **Login & Winsock coverage:** `net_route` supplies `LoginIPv4` / `LoginPort` at the verified `CommandLineToArgvW` call site without altering launcher files or trailing arguments.
+- **Developer build & test commands:** See [FRP build and verification](frp-testing.md).

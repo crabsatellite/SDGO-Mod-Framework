@@ -1,52 +1,65 @@
 # Shop rental and Unicode labels
 
-[简体中文](shop-labels.zh-CN.md)
+[简体中文](shop-labels.zh-CN.md) · [Back to the feature index](../README.md)
 
-Client fix for `GOnline-54BE1568-00C97000`. Shop sale options such as the Thai `7วัน` turn into
-question marks in this client. The fix shows clear labels such as "7-day rental" and "permanent" in
-the hover details, purchase window and gift window, and can show Chinese option names exported by
-the server's shop catalog. Prices, currency, durations and purchases are unchanged.
+Makes shop sale options readable in `GOnline-54BE1568-00C97000` by replacing question-mark Thai text with clear labels such as "7-day rental" and "permanent", numeric item quantities, and optional Chinese names from the shop catalog.
 
 | mod | host | part |
 |---|---|---|
 | `shop_labels` | client | the whole feature |
 
-## Install
+## What it does
 
-It is installed with the core fixes of the client framework, so players receive it with their server
-owner's client package or update. A standalone `SDGO-ShopLabels-Patch` package with its own `Install.ps1` is also
-available; see the [Chinese guide](shop-labels.zh-CN.md).
+In the unpatched client, shop sale options (such as the Thai `7วัน`) are decoded through code page 874 and turn into question marks. With `shop_labels` active, hover details, the purchase window, and the gift window show readable rental/permanent tags and numeric counts, and can display custom Chinese option names exported by the server's shop catalog. Prices, currencies, durations, and purchase handling are unchanged.
 
-## Settings
+This is not a global font or chat fix, and it cannot recover product names already stored as question marks in the database. The activity capsule currency label is handled by the separate [capsule currency fix](capsule-currency-fix.md).
 
-Under **商城物品显示** in SDGO Mod Manager; restart the game after saving.
+## Installation and settings
+
+Installed automatically with the client framework (or via the server owner's client package or update). Unlike automatic fixes in **`修复归档`** (Fix archive), this Mod appears directly under **`游戏功能`** (Game features) in SDGO Mod Manager because it has user-configurable settings.
+
+Open **`游戏功能`** -> **`商城物品显示`** -> **`设置`** (Settings), adjust the options below, click **`保存设置`** (Save settings), and restart the client:
 
 | Manager label | key | default | meaning |
 |---|---|---|---|
-| 显示租赁物品标签 | `ShowRental` | 1 | show the actual rental duration |
-| 显示永久物品标签 | `ShowPermanent` | 1 | mark permanent units as permanent |
-| 使用自定义中文名称 | `UseUnicodeOverrides` | 1 | read option names from `display.ini` |
+| **`显示永久物品标签`** | `ShowPermanent` | `1` | mark permanent items as permanent |
+| **`显示租赁物品标签`** | `ShowRental` | `1` | show the actual rental duration |
+| **`使用自定义中文名称`** | `UseUnicodeOverrides` | `1` | read custom option names from `display.ini` |
 
-`display.ini` is the UTF-16LE file exported by the [shop catalog](shop-catalog.md). When the rental or
-permanent label is enabled for an option, that label is shown. Otherwise a custom name is used, and only
-while the option's ID, category, duration, price and currency still match.
+When server-owner tools are visible, the detail view also provides **`打开服主管理`** (Open owner management) to jump straight to **`商城商品`** (Shop catalog).
 
-This is not a global font or chat fix, and it cannot recover product names already stored as question
-marks in the database. The activity capsule currency label is handled by the separate
-[capsule currency fix](capsule-currency-fix.md).
+### Custom option names (`display.ini`)
 
-Log line when active: `rental/permanent labels enabled; <n> Unicode option overrides; prices and currency untouched`.
+`sdgo\mods\shop_labels\display.ini` is a UTF-16LE file (also exported by the [shop catalog](shop-catalog.md)). When `ShowRental` or `ShowPermanent` applies to an option, that tag is shown; otherwise, a matching entry in `display.ini` supplies the custom Chinese name—only while all numeric business fields (`Category`, `Validity`, `Payment`, `Price`) still match the live option:
 
-## Developer notes
+```ini
+; Save as UTF-16LE
+[option:3806]
+Category=1110549
+Validity=7
+Payment=2
+Price=9900
+Text=租赁 7 天
+```
 
-The native grid lookup returns a single byte in `AL` and can leave pointer residue in the upper `EAX`
-bits, so callers must use a byte return type.
+## Logs and troubleshooting
 
-The client converts sale option names with code page 874 (Thai), which turns them into question marks.
-The mod hooks `shop.buy_options.populate`, `shop.gift_options.populate` and `shop.tooltip.option` to
-record which option rows are being drawn, and `text.ansi_to_wide` to replace the CP874 conversion of
-those rows only. The rental flag comes from the option category's client metadata (GridData type `0x22`, byte `+0x6D`, looked up
-through `shop_labels.grid_data` / `shop_labels.grid_find`); the duration comes from the option's numeric validity.
-Other text conversions are passed to the original function.
+When active, `sdgo\logs\sdgo.log` records:
 
-Count-based offers recover quantities from numeric metadata. Hover tables use compact labels such as 租赁7天 or 30天; buy/gift dropdowns retain full labels and native formatted prices.
+```text
+shop_labels: rental/permanent labels enabled; <n> Unicode option overrides; prices and currency untouched
+```
+
+An invalid `display.ini` logs `invalid shop display configuration`. Stale overrides whose ID or numeric fields no longer match are ignored automatically.
+
+## Technical details
+
+The client converts sale-option names with code page 874 (Thai). The mod hooks `shop.buy_options.populate`, `shop.gift_options.populate`, and `shop.tooltip.option` to track which option rows are being populated, and `text.ansi_to_wide` to replace CP874 conversion only for those rows (passing all other text conversions to the original function). The rental flag comes from option category metadata (`GridData` type `0x22`, byte `+0x6D` via `shop_labels.grid_data` / `shop_labels.grid_find`; callers must use a single-byte return type because `AL` can leave pointer residue in upper `EAX` bits). Count-based offers recover numeric quantities from metadata; hover tables use compact labels while buy/gift dropdowns keep full labels and native formatted prices.
+
+For standalone patching with `SDGO-ShopLabels-Patch`, close the target game and run:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Install.ps1 -Target "D:\Games\SDGO"
+```
+
+Optional flags: `-ConfigFile "D:\Share\runtime-display.ini"` imports `display.ini` during install; `-Uninstall` removes the mod (backing up configuration to `sdgo\shop-backups\`) while preserving shared framework files.

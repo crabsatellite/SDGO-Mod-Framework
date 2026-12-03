@@ -1,118 +1,108 @@
 # Co-op mission wingmen
 
-AI pilots join your team in co-op missions the way the game's AI battle modes add their
-bots. They fly with the game's own AI battle bot AI, score real kills and can be shot down.
-中文：[coop-wingmen.zh-CN.md](coop-wingmen.zh-CN.md)
+[简体中文](coop-wingmen.zh-CN.md) · [Back to the feature index](../README.md)
+
+Add AI pilots to your team in co-op missions. They join at mission start, fight with the game's AI battle bot AI, count toward kills and hits, and can be targeted or shot down just like real teammates.
 
 ![Mission AI wingmen](coop-wingmen-demo.webp)
 
-| mod | host | part |
+- **Server owner configures:** room-command requirement, default wingman count, squad size, default pool level, and `lv1`–`lv5` pools under **`任务 AI 队友 · 服务端`** (Co-op mission wingmen · Server).
+- **Players & hosts configure:** room-title commands (host) and optional enemy targeting behavior under **`任务 AI 队友 · 客户端`** (Co-op mission wingmen · Client). Players receive `mission_ai` from the server owner's client package or update.
+
+| Component | Installed on | Role |
 |---|---|---|
-| `coop_ai` | battle server | adds the AI pilots to the room when the mission starts |
-| `mission_ai` | client | spawns them in the mission, runs their AI, lets enemies target them |
+| `coop_ai` | Battle servers | Adds AI pilots to the co-op room when the mission starts |
+| `mission_ai` | Every participating client | Spawns wingmen, runs host-side AI, and lets mission enemies target them |
 
-Both halves are needed: `coop_ai` on the battle servers and `mission_ai` on the clients.
-Players without the client part do not see the wingmen.
-
-* [Use](#use)
-* [Settings](#settings)
-* [Adding more bot units](#adding-more-bot-units)
-* [Logs and troubleshooting](#logs-and-troubleshooting)
-* [How it works](#how-it-works)
+Both halves are required. Players without `mission_ai` will not see the wingmen. When PvP AI (`pvp_ai` / `match_ai`) is also installed, keep both sets from the same framework release because they share mission lifecycle hooks.
 
 ## Use
 
-Put a command in the co-op mission room title:
+Put a command in the co-op mission room title; changes apply starting from the next round:
 
-| title | effect |
+| Title | Effect |
 |---|---|
-| `!ai` | fill the free player slots with wingmen |
-| `!ai hard` | fill free slots with Hard wingmen |
-| `!ai2` | two wingmen (still capped by the free slots) |
-| `!ai3 lv4` | three wingmen from the level 4 pool |
-| `!ai3 inf` | three wingmen with unlimited respawns |
-| `!ai3 player` | three wingmen using the mission's player life allowance (the default) |
-| no `!ai` | no wingmen (unless `RequireRoomCommand=0`) |
+| `!ai` | Fill free player slots with wingmen |
+| `!ai hard` | Fill free slots with Hard wingmen (requires [Battle AI](battle-ai.md)) |
+| `!ai2` | Add 2 wingmen (capped by free slots) |
+| `!ai3 lv4` | Add 3 wingmen from the level-4 pool |
+| `!ai3 inf` | Add 3 wingmen with unlimited AI respawns |
+| `!ai3 player` | Add 3 wingmen sharing the mission's player life allowance (default) |
+| No `!ai` | No wingmen (unless **`仅带 !ai 的房间启用`** is turned off) |
 
-* Wingmen normally share the current mission's player life allowance. Add `inf` after `!ai` for unlimited AI respawns, or `player` to select the default explicitly. The game's respawn delay still applies. AI can respawn while humans are waiting to respawn.
-* As soon as every human has exhausted their native lives, the mission fails even if AI are alive. The original mission failure and damage/kill gates apply. Objective, protected-target and timer failures also keep their native rules.
-* Room-title changes apply from the next round. Update the server and all clients together through the server owner's client package or update. With PvP AI installed, use matching `pvp_ai` and `match_ai` components because they share mission lifecycle hooks. Restart updated hosts; the existing two-second setting reload does not reload DLL code.
-* Wingmen are added when the mission starts. They are AI pilots on your team, added by the
-  battle server the same way the AI battle modes add theirs, so the game treats them as
-  real participants: their kills count, enemies' hits on them count, and they are destroyed
-  like any unit.
-* They fight with the game's own AI battle bot AI (the `VSAI_*` scripts of the AI battle
-  bots), on the room host's client.
-* The squad never exceeds `SquadSize` (4) players: wingmen = SquadSize minus humans, or
-  fewer if `!aiN` asks for fewer.
-* Levels pick from the AI battle bot units (`tbl_NpcData` 3604001–3604030). Default pools:
-  `lv1` Dynames, Nadleeh, Exia, Sword Calamity, Launcher/Sword Strike, Deathscythe Hell,
-  Blitz, Berga-Giros, Palace Athene; `lv2` Brave, Blu Duel, Aile Strike, Vigna Ghina,
-  Gundam (MC), Hyaku Shiki; `lv3` mobile armors (Val-Walo, Big-Zam, Psycho Gundam,
-  Apsalus II); `lv4`/`lv5` Strike Freedom, Zeta (awakened), Crossbone X3, Sandrock,
-  Infinite Justice, Seravee, Master Gundam, Deathscythe Hell (EW), Heavy Arms (EW), Neue Ziel.
-  Without `lvN` the room uses `DefaultLevel` (2).
-* Mission enemies normally only target human players; the client mod lets an enemy switch
-  to a wingman that is closer than its current target (`EnemiesTargetWingmen`).
-* Melee enemies whose scripts only search for human players also find wingmen.
-* When a stage moves the players to a new area (`PlayerWarp`), living wingmen move with them.
+### Key rules in mission play
 
-With [Battle AI](battle-ai.md) enabled, locally controlled wingmen can use loaded map propulsion
-devices through the same native movement flow as PvP AI. Ownership is checked against the actual
-mission participants, so mission enemies and protected NPCs keep their own scripts. Routes read the
-current geometry again after a mission script hides or restores an obstacle.
+- **Lives & failure:** By default (`player`), wingmen share the mission's player life allowance. Add `inf` after `!ai` for unlimited AI respawns (native respawn delay still applies, and AI can respawn while humans are waiting). However, **as soon as all humans run out of native lives, the mission fails immediately** even if AI wingmen are still alive; objective, protected-target, and timer rules remain unchanged.
+- **Squad size:** Total players never exceed **`任务总席位`** (Squad size, default `4`): wingmen = `SquadSize` minus humans, or fewer if `!aiN` asks for fewer.
+- **Pools (`lv1`–`lv5`):** Without `lvN`, rooms use **`默认 AI 等级`** (Default AI level, default `2`). Default pools draw from the game's AI battle bots:
+  - `lv1`: Dynames, Nadleeh, Exia, Sword Calamity, Launcher/Sword Strike, Deathscythe Hell, Blitz, Berga-Giros, Palace Athene.
+  - `lv2`: Brave, Blu Duel, Aile Strike, Vigna Ghina, Gundam (MC), Hyaku Shiki.
+  - `lv3`: Mobile armors (Val-Walo, Big-Zam, Psycho Gundam, Apsalus II).
+  - `lv4` / `lv5`: Strike Freedom, Zeta (awakened), Crossbone X3, Sandrock, Infinite Justice, Seravee, Master Gundam, Deathscythe Hell (EW), Heavy Arms (EW), Neue Ziel.
+- **Targeting, melee & warps:** Mission enemies normally target humans only; `mission_ai` lets enemies switch to a closer wingman (including melee-only enemy scripts). When a stage warps players to a new area, living wingmen move with them. With [Battle AI](battle-ai.md) enabled, locally controlled wingmen can also use map propulsion pads and re-plan around toggled obstacles.
 
-## Longer names and combined commands
+### Long titles and combined commands
 
-With the [extended-title client, Agent and Battle Mods](room-titles.md) enabled and an updated
-`coop_ai`, commands are read from the full title, up to 128 Unicode scalars / 512 UTF-8 bytes.
-For example, `Weekend mission with friends !ai3 lv4 !rand` requests level-4 wingmen and,
-when `room_random` is installed and enabled, randomizes the humans each round.
-Existing free-slot limits and `mission_ai` client requirements still apply.
-Keep `lv4`, `inf` or `player` inside the `!ai` argument span, before `!rand`.
-Without the title extension, the native limit remains 20 bytes.
-See [combined commands](room-commands.md) for both mission and PvP examples.
+With [extended room titles](room-titles.md) enabled across client, Agent, and Battle servers, `coop_ai` reads commands from the full title (up to 128 Unicode scalars / 512 UTF-8 bytes), e.g., `Weekend mission with friends !ai3 lv4 !rand`. With [per-round random loadouts](room-random.md) enabled, humans randomize each round while wingmen keep their pools. Keep `lv4`, `inf`, or `player` after `!ai` and before `!rand`. Without the title extension, the native 20-byte limit applies. See [combined commands](room-commands.md).
 
-## Settings
+## Settings in Mod Manager
 
-Edit them in SDGO Mod Manager under **任务 AI 队友 · 服务端** (battle server) and
-**任务 AI 队友 · 客户端** (client). Log switches appear after **显示开发信息**. The values are
-stored in the `[settings]` section of each `mod.ini`; values cannot carry inline comments.
+### BattleServer (`任务 AI 队友 · 服务端`)
 
-`coop_ai`, battle server, `sdgo\mods\coop_ai\mod.ini` (changes need a battle server restart):
+1. Open SDGO Mod Manager, select your BattleServer directory, and go to **`游戏功能`** (Game features).
+2. Open **`任务 AI 队友 · 服务端`** (Co-op mission wingmen · Server) → **`设置`** (Settings):
+   - **`仅带 !ai 的房间启用`** (Require `!ai` in room title): enabled by default. Turn off to add wingmen to every co-op mission automatically.
+   - **`默认队友数量`** (Default wingman count): `0`–`3` (default `0`, which fills all free slots).
+   - **`任务总席位`** (Squad size): `1`–`4` (default `4`).
+   - **`默认 AI 等级`** (Default AI level): `1`–`5` (default `2`) when no `lvN` is in the title.
+   - **`等级 1 机体池`** – **`等级 5 机体池`** (Level 1–5 unit pools): comma-separated NPC IDs.
+3. Click **`保存设置`** (Save settings) and **restart the BattleServer**.
 
-| key | default | meaning |
-|---|---|---|
-| `RequireRoomCommand` | 1 | 1: only rooms whose title has `!ai`; 0: every co-op mission |
-| `DefaultCount` | 0 | wingmen for a bare `!ai`; 0 fills the free slots |
-| `SquadSize` | 4 | player slots of a co-op room; wingmen never exceed SquadSize minus humans |
-| `DefaultLevel` | 2 | level when the title has no `lvN` |
-| `LogRoom` | 1 | developer: log the lobby room and title at every mission start |
-| `Level1`..`Level5` | see file | NPC data ids per level; ids not in the AI-NPC list are skipped |
+> **Owner recipe — Auto-fill wingmen in every mission without `!ai`:**
+> Under **`任务 AI 队友 · 服务端`**, turn **off** **`仅带 !ai 的房间启用`**, keep **`默认队友数量`** at `0` and **`任务总席位`** at `4`, click **`保存设置`**, and restart the BattleServer. Every co-op mission will now automatically fill empty slots with AI wingmen (e.g., 1 human gets 3 wingmen; 2 humans get 2 wingmen), while hosts can still write `!ai2`, `!ai3 lv4 inf`, etc. in the title when they want a specific count or rule.
 
-`mission_ai`, client, `sdgo\mods\mission_ai\mod.ini` (applies within 2 seconds, even
-mid-mission):
+### Client (`任务 AI 队友 · 客户端`)
 
-| key | default | meaning |
-|---|---|---|
-| `EnemiesTargetWingmen` | 1 | 1: an enemy may switch to a wingman closer than its target |
-| `EnemyAggroRange` | 2500 | farthest wingman an enemy switches to |
-| `LogCombat` | 0 | developer: 1 logs every wingman's HP and target every 5 s |
+1. Open SDGO Mod Manager, select the game client, and go to **`游戏功能`** (Game features).
+2. Open **`任务 AI 队友 · 客户端`** (Co-op mission wingmen · Client) → **`设置`** (Settings):
+   - **`敌人可以攻击 AI 队友`** (Enemies can target AI wingmen): enabled by default; lets enemies switch to a wingman closer than their current target.
+   - **`敌人索敌距离`** (Enemy aggro range): default `2500`; farthest distance at which an enemy switches to a wingman.
+3. Click **`保存设置`** (Save settings). Both settings are marked **`即时生效`** (Hot reload) and take effect within **2 seconds**, even mid-mission.
 
+Developer log switches (**`记录房间日志`** on server, **`记录 AI 战斗日志`** on client) appear after clicking **`显示开发信息`** (Show developer info).
+
+<a id="adding-more-bot-units"></a>
 ## Adding more bot units
 
-The level pools can only use NPCs that the battle server knows as AI battle bots. A battle
-server builds that list when it starts: every row of `GOnlineGame.dbo.tbl_NpcData` whose
-`NpcDataID` is between **3604001 and 3607000** becomes an AI bot (the stock database has 30,
-3604001–3604030). The mods never write to the database; a pool id that is not in the list
-is skipped, and the battle server log says
-`no NPC of LevelN is in the server's AI-NPC list` if a whole pool is missing.
+The easiest way to add your server's playable or custom units to the `lv1`–`lv5` pools (for both co-op wingmen and PvP AI) is **`AI 机体清单`** ([AI mech catalog](ai-catalog.md)), which generates a paired client/server catalog directly in Mod Manager without hand-editing database rows or encrypted `.gdt` files.
 
-A new bot unit needs three things that match each other:
+If you are authoring standalone NPC bot entries manually instead of using **`AI 机体清单`**, the BattleServer only accepts `tbl_NpcData` entries with `NpcDataID` in **3604001–3607000** paired with matching client table `0198` records; see the manual SQL and binary layout in [Technical details](#technical-details).
 
-1. **A server database row** in `tbl_NpcData` with a new `NpcDataID` in the range.
-   `UseUnitID` is the unit it flies; `UseUnitHP`, `NpcPoint` and `NpcUnitLevel` set its
-   strength. The simplest start is a copy of an existing bot:
+## Troubleshooting
+
+Check `sdgo/logs/sdgo.log` in the BattleServer or game directory:
+
+- **No `coop_ai: mission start` line (when `LogRoom=1`):** `coop_ai` is not loaded on that BattleServer, or the room is not a co-op mission.
+- **`wingmen not requested`:** The room title has no `!ai` while **`仅带 !ai 的房间启用`** is enabled.
+- **`no NPC of LevelN is in the server's AI-NPC list`:** None of the pool's IDs exist in `3604001–3607000` in that server's database.
+- **Client log says `matching match_ai lifecycle bridge is required`:** Install paired `mission_ai` and `match_ai` components from the same release and restart the game.
+- **Wingmen vanish or never revive:** Update both server and client AI components from the same release, restart updated hosts, and start a new round (`inf` removes only the AI respawn quota).
+- **Wingmen appear for host but not a teammate:** That teammate's client is missing `mission_ai`, or its log shows `creating NPC N failed` because its table `0198` lacks NPC record `N`.
+
+## Technical details
+
+### INI keys and developer settings
+
+Values are stored in `[settings]` of each `mod.ini` (no inline comments):
+
+- **`coop_ai`** (`sdgo/mods/coop_ai/mod.ini`, BattleServer restart required): `RequireRoomCommand` (`1`), `DefaultCount` (`0`), `SquadSize` (`4`), `DefaultLevel` (`2`), `Level1`..`Level5`, and developer flag `LogRoom` (`1`).
+- **`mission_ai`** (`sdgo/mods/mission_ai/mod.ini`, hot-reloaded within 2 seconds): `EnemiesTargetWingmen` (`1`), `EnemyAggroRange` (`2500`), and developer flag `LogCombat` (`0`, logs each wingman's HP and target every 5 seconds).
+
+### Manual NPC bot registration (`tbl_NpcData` & `.gdt` `0198`)
+
+When building a battle server's AI-NPC list at startup, every row in `GOnlineGame.dbo.tbl_NpcData` with `NpcDataID` in **3604001–3607000** is registered (stock DB has `3604001`–`3604030`). Pool IDs absent from this list are skipped. Adding a manual bot unit requires:
+
+1. **Server database row** in `GOnlineGame.dbo.tbl_NpcData` (stock bots use AI units `3607001`–`3607030`):
 
    ```sql
    INSERT INTO GOnlineGame.dbo.tbl_NpcData
@@ -123,113 +113,25 @@ A new bot unit needs three things that match each other:
    FROM GOnlineGame.dbo.tbl_NpcData WHERE NpcDataID = 3604001;
    ```
 
-   The unit (`UseUnitID`) must exist in the server's unit data. The stock bots use the
-   dedicated AI units 3607001–3607030; a different, non-AI unit has not been tested.
+2. **Client NPC record** in encrypted `GPackData` table `0198` (598-byte rows) plus matching unit entries in tables `0199` and `0245`:
 
-2. **A client NPC record** with the same id. Every player's client needs it, or it cannot
-   spawn the unit. NPC records live in the client's grid data, table `0198` (inside
-   `GPackData`, encrypted). Rows are 598 bytes:
-
-   | offset | field |
+   | Offset | Field |
    |---|---|
-   | `0x00` | NPC data id (u32), e.g. 3604031 |
-   | `0x05` | display name (UTF-16) |
-   | `0x69` | unit id (u32), e.g. 3607001 |
-   | `0x6D` | AI script name (UTF-16): one of the AI battle bot scripts, `VSAI_Gunfighter_01`–`10`, `VSAI_Infighter_01`–`07`, `VSAI_Tanker_01`–`05`, `VSAI_Stoker_01`–`08` |
-   | `0xE5` | HP (u32) |
+   | `0x00` | NPC data ID (`u32`), e.g. `3604031` |
+   | `0x05` | Display name (UTF-16) |
+   | `0x69` | Unit ID (`u32`), e.g. `3607001` |
+   | `0x6D` | AI script name (UTF-16): `VSAI_Gunfighter_01`–`10`, `VSAI_Infighter_01`–`07`, `VSAI_Tanker_01`–`05`, or `VSAI_Stoker_01`–`08` |
+   | `0xE5` | HP (`u32`) |
 
-   The unit must exist in the client's unit tables as well (the AI units are in tables
-   `0199` and `0245`). This repository has no grid data editor; any tool that decrypts and
-   rewrites the client's `.gdt` tables can do it.
+3. **Pool entry:** Add the ID to `Level1`..`Level5` in `sdgo/mods/coop_ai/mod.ini` (and `pvp_ai/mod.ini` if shared) and restart the BattleServer.
 
-3. **A pool entry**: add the id to a `LevelN=` line in the battle server's
-   `sdgo\mods\coop_ai\mod.ini`, then restart the battle servers (they load the NPC table and
-   the mod settings at start).
+<a id="how-it-works"></a>
+### Architecture & reverse-engineering notes
 
-Check: the battle server log shows `slot N: AI pilot ... (NPC 3604031) joined on team 1`, and
-the room host's client log shows `AI participant ... joined as object ... (NPC 3604031 ...)`.
+Addresses are virtual addresses at preferred base `0x00400000`; symbol names refer to `symbols/<host key>.ini`.
 
-## Logs and troubleshooting
-
-Battle server (`sdgo\logs\sdgo.log` in the battle server folder):
-
-```
-coop_ai: mission start: lobby room 1 (user 6228) title '!ai3 lv4', 1 human(s), 0 AI; wingmen requested
-coop_ai: slot 1: AI pilot 80000002 (NPC 3604014) joined on team 1
-coop_ai: 3 wingmen added (level 4)
-```
-
-Client (`sdgo\logs\sdgo.log` in the game folder):
-
-```
-mission_ai: AI participant 80000002 joined as object 1014 (NPC 3604014, team 1, slot 1, AI runs here)
-mission_ai: mission 1: 3 wingmen
-```
-
-| symptom / log line | meaning |
-|---|---|
-| no `coop_ai: mission start` line (with `LogRoom=1`) | `coop_ai` is not loaded on that battle server (check the top of its log), or the room is not a co-op mission |
-| `wingmen not requested` | the room title has no `!ai` and `RequireRoomCommand=1` |
-| `no NPC of LevelN is in the server's AI-NPC list` | that battle server's database has none of the pool's ids in 3604001–3607000; see [Adding more bot units](#adding-more-bot-units) |
-| client log says `matching match_ai lifecycle bridge is required` | install the paired `mission_ai` and `match_ai` components from the same framework package and restart the game |
-| wingmen never revive or disappear after death | update both server and client AI components from the same framework version, restart updated hosts, and start a new round; `inf` removes only the AI quota |
-| server adds wingmen, a client log has no `AI participant` line | that client does not have `mission_ai` |
-| client: `AI participant ...: creating NPC N failed` | that client has no NPC record N (client table `0198`) |
-| your adjutant speaks when a wingman uses its special | update `battle_ai`: since 1.16.20 the host's adjutant no longer voices AI pilots' specials; its log shows `adjutant line withheld for AI pilot` when it keeps a line off |
-
-## How it works
-
-Addresses are virtual addresses at the preferred base 0x00400000; the symbol names refer to
-`symbols/<host key>.ini`.
-
-The game already has AI participants: in AI battle (room mode 11, `0x004B79D0`) the battle
-server adds one AI pilot per human, in AI battleship (mode 12, `0x004B88E0`) also AI pilots
-on the human team. Each is a full pilot record with an id that has bit 31 set, built from an
-NPC of the server's AI-NPC list. Because the server knows them, their hits, kills and
-deaths go through the normal battle code. The wingmen reuse exactly that.
-
-**Server (`coop_ai`).**
-
-* Co-op missions are room modes 5, 8 and 10: the modes the battle-start dispatcher
-  (`0x004B9BF0`) exempts from team checks and the client runs as `CMissionMode`. For them the
-  dispatcher sets up the humans (`0x004B6EB0`), then announces the start
-  (`battle.start_notify`, `0x004B61E0`). `coop_ai` detours that announcement and, for a
-  mission room, adds the wingmen right before it. (`SDBattlePlus.dll` detours the call site
-  at run time but still calls the announcement.)
-* The title is not in the battle room. It is read from the lobby room: a human pilot id is
-  looked up in the lobby proc's map (`battle.lobby_proc` + 0x14, under its lock at + 0x38),
-  and the room record's title is at + 0x53 (length) / + 0x54.
-* For each wingman: pick a unit from the level pool that is in the AI-NPC list
-  (`battle.ai_npc_list`, filled from `tbl_NpcData` ids 3604001–3607000 when the server
-  starts), build the pilot with `battle.build_ai_pilot`, write the slot table, then run the
-  per-slot setup of the AI modes with team 1 (`battle.pilot_reset`, `pilot_state_*`,
-  `battle.setup_ai_pilot`). The announcement then includes the new slots.
-
-The server reuses the original pilot respawn, refresh and state functions. Only the exact wingman selected by this Mod's infinite-policy call bypasses the native life-quota gate. Human death statistics and respawn timing stay native. The mission life scan considers humans and immediately enters the original failure block when none have a life remaining.
-
-**Client (`mission_ai`).**
-
-* The client puts the room's AI participants into `room+0x3C` (records of 0x344 bytes), but
-  `CMissionMode::Init` only spawns the humans. `mission_ai` detours it and, afterwards, spawns
-  each AI record with the steps of `CAINormalGameMode::Init`'s AI loop (`0x004049B3`):
-  start point (`um.find_start_point`), `mode.create_npc` on the room master (a CNPC that
-  runs the Lua AI named by its NPC data, the AI battle bots' `VSAI_*` scripts) or
-  `mode.create_remote_npc` elsewhere, `um.set_player_info`, the NPC name, `um.add_ai_unit`,
-  and the server id at `unit+0x2B68`; then `um.calculate_team`.
-* A wingman killed by native combat retains its registered client object. Original revival notifications resolve the same pilot/object identity and restore its native AI lifecycle. The mission and PvP components share these hooks through `include/sdgo/mission_ai_lifecycle.h`.
-* The player count stays at the humans: mission scripts loop over `GetPlayer(1..n)`, which
-  only knows humans.
-* Some `VSAI_*` melee families only call `SearchLockOnlyPlayer`. For registered wingmen the script
-  redirects that call to the native `SearchLockPlayer` mission search, which still applies side, range and line-of-sight checks.
-* When a stage script calls the native `PlayerWarp`, locally simulated living wingmen use the
-  same warp to the humans' actual destinations and their old attack/move requests are cleared.
-  Dead wingmen are not revived, remote copies are not taken over and `GetNumPlayer()` is unchanged.
-* AI battle mode and its relatives derive from `CMissionMode` and spawn their AI themselves;
-  `mission_ai` only acts on a plain `CMissionMode` (checked by vtable).
-* `mission_ai.lua` runs in the game's Lua 5.0 state each frame of a mission. Mission enemy
-  scripts pick targets through the global `SearchLockPlayer`, which only considers humans;
-  the script wraps it so an enemy may switch to a wingman closer than its target.
-  `SDGO_Wingmen()` returns the wingmen's object ids. Edits to the script or `mod.ini` apply
-  within 2 seconds, even mid-mission.
-* Tests: `mods/mission_ai/test/sim_mission.lua` drives `mission_ai.lua` against a mock of the
-  game's script API (see [framework.md](framework.md#building-testing-packaging)).
+- **Native AI pilot reuse:** In AI battle (room mode 11, `0x004B79D0`) and AI battleship (mode 12, `0x004B88E0`), the server adds full pilot records with bit 31 set, built from `battle.ai_npc_list`. Wingmen reuse this exact representation so hits, kills, and deaths go through normal battle code.
+- **Server (`coop_ai`):** Co-op missions are room modes 5, 8, and 10 (exempt from team checks in `0x004B9BF0` and run as `CMissionMode` on clients). After human setup (`0x004B6EB0`), `coop_ai` detours `battle.start_notify` (`0x004B61E0`), reads the lobby room title via `battle.lobby_proc` (`+0x14`, locked at `+0x38`, title length `+0x53` / text `+0x54`), builds each AI pilot (`battle.build_ai_pilot`, `battle.pilot_reset`, `pilot_state_*`, `battle.setup_ai_pilot`) on team 1, and lets `battle.start_notify` broadcast the expanded roster. Infinite respawn (`inf`) only bypasses the native life-quota gate for the targeted wingman; human life scanning still triggers immediate mission failure when all humans reach 0 lives.
+- **Client (`mission_ai`):** `CMissionMode::Init` normally spawns only humans even when AI records exist in `room+0x3C` (0x344-byte records). `mission_ai` detours `CMissionMode::Init` (verified by vtable so AI modes 11/12 are untouched) and spawns each AI record using `CAINormalGameMode::Init`'s sequence (`0x004049B3`: `um.find_start_point`, `mode.create_npc` on host or `mode.create_remote_npc` elsewhere, `um.set_player_info`, `um.add_ai_unit`, server ID at `unit+0x2B68`, and `um.calculate_team`).
+- **Lifecycle, scripts & warp:** Wingmen retain their registered client object on death and share respawn hooks with `match_ai` via `include/sdgo/mission_ai_lifecycle.h`. `GetPlayer(1..n)` and `GetNumPlayer()` stay human-only. Melee `VSAI_*` scripts calling `SearchLockOnlyPlayer` are redirected for registered wingmen to `SearchLockPlayer` (keeping side, range, and LoS checks). `PlayerWarp` moves locally simulated living wingmen to human destinations and clears stale move/attack requests. `mission_ai.lua` wraps `SearchLockPlayer` each frame (`SDGO_Wingmen()` returns wingman object IDs) and hot-reloads with `mod.ini` within 2 seconds.
+- **Unit test:** `mods/mission_ai/test/sim_mission.lua` runs `mission_ai.lua` against a mocked script API (see [framework.md](framework.md#building-testing-packaging)).

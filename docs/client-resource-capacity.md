@@ -1,20 +1,31 @@
 # Client resource capacity
 
-[简体中文](client-resource-capacity.zh-CN.md)
+[简体中文](client-resource-capacity.zh-CN.md) · [Back to the feature index](../README.md)
 
-In Mod Manager, select a DIY client and use **客户端 LAA** after closing that client. Manager supports the registered 32-bit game image and checks its complete original digest before changing the PE flag. Running the same action again restores the original bytes. Managed clients follow their server owner's runtime package.
+Large custom maps and multi-part archives can exceed the default 32-bit client's 2 GiB memory limit or the legacy 128 MiB single-archive loader. SDGO Mod Manager provides two complementary features to handle them: **Large Address Aware (`LAA`)** for 32-bit memory headroom on 64-bit Windows, and the **64-bit live resource worker (`resource_worker`)** for streaming large map archives.
 
-On 64-bit Windows, LAA lets the 32-bit game use up to 4 GiB of virtual address space. Map compilation and import run in the 64-bit Manager. Build a publication in **地图与任务导入**, or choose **从磁盘安装地图 ZIP** for an existing publication. Manager verifies and stages the archive from disk, then installs it while the selected client is closed. Large publications use up to 32 native archive parts and 2 GiB of archive data in total. Restart the client after installation and apply the matching server plan for new maps.
+## Enabling Client LAA (4 GiB address space)
 
-## Live resource worker
+By default, **`客户端 LAA`** is shown only for DIY-managed clients (clients that follow a server owner's runtime package inherit their LAA state from that package). To reveal and toggle **`客户端 LAA`**:
 
-New map publications above 128 MiB of native archives declare `resource_worker` 1.0.0 and `map_catalog` 0.8.0 as requirements. Mod Manager 1.16.56 or later is required on the playing client. Mod Manager shows the requirement on compilation and checks it before installation. Keep the worker enabled in the client profile when distributing one of these packages.
+1. In Manager's left sidebar, click **`更新`** (Updates), go to **`整合包维护与服主发布`** (Modpack maintenance & owner publishing), select your client directory, choose **`服主 DIY：自行接管维护与发布`** (Owner DIY) and click **`保存维护方式`** (Save maintenance mode) — or click **`接管为服主 DIY`** if shown.
+2. Return to **`游戏功能`** (Game features) and select that client in the top **`管理对象`** dropdown.
+3. **Close the game client completely**, then click **`客户端 LAA`** in the top summary bar and confirm.
+4. Manager checks the registered 32-bit executable's full original SHA-256 digest before toggling the PE LAA flag (letting it use up to 4 GiB of virtual address space on 64-bit Windows). Click **`客户端 LAA`** again later to restore the original executable bytes.
+
+## 64-bit live resource worker & large map ZIPs
+
+- **When it is required**: New map publications whose native archives exceed **128 MiB** automatically declare `resource_worker >= 1.0.0` and `map_catalog >= 0.8.0` and require a matching 64-bit Mod Manager on the player's machine. Manager alerts you on compilation and checks this requirement before installation. Keep **`64 位资源后台`** (`resource_worker`) enabled in your client profile when distributing large maps.
+- **Compiling & installing large map ZIPs**: Map compilation and import run inside the 64-bit Manager. In **`地图与任务导入`** (Map and mission import), click **`编译全部启用的地图`** to build a publication, or click **`从磁盘安装地图 ZIP`** (Install map ZIP from disk) to stage and install an existing archive from disk while the client is closed (supporting up to **32 native archive parts** and **2 GiB** total archive data). Restart the client after installation and apply the matching server plan.
 
 | Component | Relationship |
 | --- | --- |
-| Map Catalogue | Requests the worker for marked map packages. Existing packages retain their original loading path. |
-| 64-bit Mod Manager | Runs the session worker from the game directory. The worker validates, decompresses and caches individual resources during play. |
-| Capsule, Unit and Operator catalogues | Share the native resource broker when active. Use matching framework programmes. Their own archives keep their existing loading paths, and installing these Mods is optional for maps. |
-| Map server policy and LAA | Separate features. The map still needs its matching server plan. LAA can be configured independently of the worker. |
+| **`地图与任务导入`** (`map_catalog`) | Automatically launches the 64-bit worker when mounting marked map packages; smaller/older packages keep their existing loading path. |
+| **64-bit Mod Manager (`resource_worker`)** | Runs the session worker from the game directory to validate, decompress, and cache individual map resources on demand during play. |
+| **Capsule, Unit, and Operator catalogs** | Share the native resource broker when active; their own archives keep their existing loading paths and remain independent of maps. |
+| **Map server policy & LAA** | Separate concerns: new maps still require their server plan, and **`客户端 LAA`** can be toggled independently of `resource_worker`. |
 
-The worker starts when a marked map package is mounted. If it cannot start, the client leaves that package unregistered. If it disconnects during play, already mounted maps can read the exact sealed original entries for the rest of that session. The engine's per-resource, model and graphics limits still apply.
+## Technical details
+
+- **PE LAA toggle**: Toggling **`客户端 LAA`** verifies the host executable's exact registered baseline digest before flipping `IMAGE_FILE_LARGE_ADDRESS_AWARE` (`0x0020`) in the PE file header (`Characteristics`), avoiding blind patching of modified binaries.
+- **Worker lifecycle & session fallback**: The 64-bit worker process starts on demand when a marked map package is mounted. If the worker fails to launch, the client leaves that package unregistered. If the worker disconnects mid-session after a map is already mounted, the client can still read the exact sealed original entries for the remainder of that session. Native per-resource, model, and GPU limits continue to apply.

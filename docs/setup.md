@@ -12,193 +12,149 @@ The framework is developed and tested against the SD Gundam Online Ultimate Repa
 屮仔丿 ([video BV1Qa4y1z7eW](https://www.bilibili.com/video/BV1Qa4y1z7eW/)); both the client and the servers come from that pack. This project does not
 distribute the pack or any game files.
 
-The framework only touches code it can verify. Each exe build has a *host key*,
-`<exe name>-<TimeDateStamp>-<SizeOfImage>`, and a matching file in `sdgo\symbols\`:
-
-| exe | host key | known distributions |
+| Executable | Target role | Known distribution |
 |---|---|---|
-| GOnline.exe | `GOnline-54BE1568-00C97000` | SD Gundam Online Ultimate Repack v1.2 (published by 屮仔丿, and the client it is based on) |
-| BattleServer.exe | `BattleServer-548A891D-0046C000` | the same pack's servers (BattleServer1..N folders) |
-| AgentServer.exe | `AgentServer-548A86BC-000D7000` | Native Agent relay hosts |
-| WorldServer.exe | `WorldServer-548A86E3-0010C000` | Native World account initialization and settlement host |
+| `GOnline.exe` | Game client | SD Gundam Online Ultimate Repack v1.2 (and its base client) |
+| `BattleServer.exe` | Battle server (`BattleServer1..N`) | Same repack server bundle |
+| `AgentServer.exe` | Agent relay server | Native Agent relay hosts |
+| `WorldServer.exe` | World server | Native World account initialization and settlement host |
 
-The install scripts print the host key of your exe. With another build the framework still
-loads, logs that no symbol file matches and keeps every mod disabled, so the game is
-unaffected. See [Other game builds](#other-game-builds).
+The framework only patches executables it can verify. If your executable is a different build, the framework still loads safely, logs that no matching symbol file was found, and keeps all Mods disabled so the game is unaffected. See [Other game builds](#other-game-builds) and [Technical details](#technical-details).
 
 ## Install
 
-Requirements: Windows with Windows PowerShell 5.1 (built in). No VC++ redistributable is
-needed. Download `SDGO-ModFramework-<version>.zip` from the
-[latest release](https://github.com/crabsatellite/SDGO-Mod-Framework/releases/latest), extract it,
-then open PowerShell in the extracted folder.
+### Method 1: SDGO Mod Manager (Recommended)
 
-### Client (features with a client component)
+1. Download `SDGO-ModFramework-<version>.zip` from the [latest release](https://github.com/crabsatellite/SDGO-Mod-Framework/releases/latest) and extract it, or open **0_更新与管理** if Manager is already in your client folder.
+2. Close any running game client or server you plan to manage, launch **SDGO Mod Manager.exe**, and click **`添加目录`** (Add folder) to add your client folder (`GOnline.exe`) and any server folders (`BattleServer`, `AgentServer`, `WorldServer`).
+3. Manager installs the framework automatically and lists available Mods under **`游戏功能`** (Game features). Use each card's switch—or **`批量开关`** (Batch switches) at the bottom—to turn features on or off.
+4. For configurable features, click **`设置`** (Settings), adjust values, click **`保存设置`** (Save settings), and restart the corresponding game client or server for changes to take effect.
+
+Players connecting to a server owner's package can import the owner's configuration under **`更新`** (Updates) -> **`服主配置与内容更新`** (Owner configuration and content updates); see [owner updates](owner-updates.md).
+
+For WorldServer new-account defaults (5,000 GB, 0 MB, Corporal 1, and at most one automatic starter unit gift), open **`游戏功能`** (Game features) on the WorldServer entry, select **`新账号默认配置`** (New account defaults) -> **`设置`** (Settings), click **`保存设置`** (Save settings), and restart WorldServer. Existing pilots and hangars keep their data; test with a fresh account (see [new-account starter profile](new-account-profile.md)).
+
+### Method 2: PowerShell scripts (CLI)
+
+Requirements: Windows with built-in Windows PowerShell 5.1 (no VC++ redistributable needed). Extract `SDGO-ModFramework-<version>.zip` and open PowerShell in the extracted folder.
+
+#### Client
+
+Close the game first, then run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install_client.ps1 -GameDir "D:\Games\SDGO"
 ```
 
-`-GameDir` is the folder that contains `GOnline.exe`. Close the game first.
+`-GameDir` is the folder containing `GOnline.exe`.
 
-* How the game is started does not matter (any launcher, a shortcut, GOnline.exe directly):
-  Windows loads `d3d9.dll` from GOnline.exe's own folder, and the framework finds all of its
-  files relative to GOnline.exe.
-* Other mods are left alone. Plugins loaded through other DLLs (for example `dinput8.dll` +
-  `SDPlus.dll` in the Ultimate Repack) keep working. If the folder already has a `d3d9.dll`
-  from another mod (a graphics wrapper, say), the installer renames it to `d3d9_chain.dll`
-  and chains it, so both run.
-* Re-running the script updates an existing install. It keeps `sdgo\sdgo.ini`, and installs
-  each mod's new `mod.ini` with your own values written back (`[mod] enabled` and every
-  `[settings]` value that differs from the new file); the output lists them.
-  `-OverwriteConfig` installs both as they are in the package.
+* Launch method does not matter (any launcher, shortcut, or `GOnline.exe` directly): Windows loads `d3d9.dll` from `GOnline.exe`'s folder.
+* Existing mods and plugins (such as `dinput8.dll` + `SDPlus.dll` in the Ultimate Repack) keep working. If another `d3d9.dll` already exists, the installer renames it to `d3d9_chain.dll` and chains it.
+* Re-running the script updates an existing install while preserving your enabled switches and changed settings. Pass `-OverwriteConfig` to restore bundled defaults.
+* Manual copy: copy the contents of `client\` into the game folder next to `GOnline.exe` (overwrites bundled config files).
+* Check: after starting the game, `sdgo\logs\sdgo.log` starts with `core: SDGO core started by d3d9 loader ...`, `symbols: N of N verified`, and one `loaded <mod>` line per active Mod.
 
-Manual install: copy the contents of `client\` into the game folder (next to GOnline.exe).
-This replaces `sdgo.ini` and every `mod.ini` with the package's.
+#### Battle server
 
-Check: after the game has started, `sdgo\logs\sdgo.log` begins with
-`core: SDGO core started by d3d9 loader ...`, `symbols: N of N verified` and one
-`loaded <mod>` line per mod.
-
-### Battle server (whoever hosts the server)
-
-Only needed for features that list the battle server. Stop the battle servers, then:
+Needed only for features that run on BattleServer. Stop the battle servers, then run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install_server.ps1 -ServerRoot "D:\SDGO-Server\Server"
 ```
 
-`-ServerRoot` is either one battle server folder (with `BattleServer.exe`) or the folder
-that holds several (`BattleServer1`, `BattleServer2`, ...). `-Only BattleServer3` limits it to
-named folders. Start the battle servers again afterwards. How they are started (a server
-manager, batch files, a service) does not matter. An existing `winmm.dll` is chained, and an
-update keeps the settings, the same way as on the client. Manual install: copy the contents
-of `server\` into each battle server folder.
+`-ServerRoot` can be a single folder with `BattleServer.exe` or a parent folder containing `BattleServer1`, `BattleServer2`, and so on (use `-Only BattleServer3` to target one folder). Start the battle servers again afterwards. An existing `winmm.dll` is chained and existing settings are preserved.
 
-### Agent servers
+#### Agent server
 
-Use the same server installer with the Agent role for networking tools, the relay log fix and the Agent part of
-[friend unit gifts](friend-unit-gift.md):
+Use the same server installer with `-Role Agent` for FRP networking tools, the relay log fix, and the Agent side of [friend unit gifts](friend-unit-gift.md):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install_server.ps1 -ServerRoot "D:\SDGO-Server\Server\AgentServer1" -Role Agent
 ```
 
-The default role is Battle. Owner/player profile preparation is covered by the
-[FRP distribution guide](frp-distribution.md).
+Owner/player FRP profile setup is covered in the [FRP distribution guide](frp-distribution.md).
 
-### World servers
+#### World server
 
-WorldServer core fixes use the same installer with `-Role World` (stop that
-WorldServer first):
+Stop WorldServer first, then run with `-Role World`:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install_server.ps1 -ServerRoot "D:\SDGO-Server\Server\WorldServer" -Role World
 ```
 
-Base and Full packages include the default-enabled World core fixes:
-[new-account policy](new-account-profile.md), [rank repair](rank-progression-fix.md) and the server part
-of the [friend list fix](friend-list-fix.md) (its client part ships with the client framework). Full
-packages also include World gameplay features such as automatic hangar capacity, the collection capsule,
-the shop catalog and friend unit gifts (off until the owner enables them in Manager). Install on each independent World instance, restart World, and check `loaded` plus
-the `new-account defaults active` line in `sdgo/logs/sdgo.log`.
+Base and Full packages include the default-enabled World core fixes ([new-account policy](new-account-profile.md), [rank repair](rank-progression-fix.md), and the server part of [friend list fix](friend-list-fix.md)). Full packages also include World gameplay features such as automatic hangar capacity, collection capsule, shop catalog, and friend unit gifts (off until enabled in Manager). Restart WorldServer and verify `loaded` and `new-account defaults active` in `sdgo\logs\sdgo.log`.
 
-New-account defaults are 5,000 GP, zero cash and Corporal 1, with at most one automatic
-unit gift from first profile creation. Change them under **新账号默认配置** in SDGO Mod Manager,
-then restart World. `InitialUnitLimit=0` removes only those automatic gifts; normal starter selection and
-later unit acquisition remain available. Existing pilots and hangars keep their data;
-test with a fresh account (see [new-account starter profile](new-account-profile.md)).
-
-To disable one feature, switch it off in the Manager and restart World. Use `-Role World -Uninstall`
-only when removing the entire World framework.
+To disable one feature, turn its switch off in Manager and restart the server. Use `-Role World -Uninstall` only when removing the entire World framework.
 
 ## Uninstall
+
+To turn off a single Mod, toggle it off in Manager (or in **`批量开关`** (Batch switches) to disable a whole category) and restart the game or server.
+
+To remove the entire framework from a folder:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install_client.ps1 -GameDir "D:\Games\SDGO" -Uninstall
 powershell -ExecutionPolicy Bypass -File .\install_server.ps1 -ServerRoot "D:\SDGO-Server\Server" -Uninstall
 ```
 
-This removes the loader DLL and `sdgo\` (to the Recycle Bin) and puts a chained
-`d3d9.dll`/`winmm.dll` back under its original name. To turn a single mod off instead, set
-`<mod id>=0` under `[mods]` in `sdgo\sdgo.ini`.
-
-## Configuration
-
-`sdgo\sdgo.ini` (one per exe folder):
-
-| section / key | meaning |
-|---|---|
-| `[core] log_level` | 0 debug, 1 info (default), 2 warn, 3 error |
-| `[loader] chain_d3d9` / `chain_winmm` | another DLL to forward to instead of the system copy, relative to the exe folder (set by the installers) |
-| `[mods] <id>=0` | turn a mod off |
-
-Each feature's guide names its configuration file. Mods with a separate `config.ini`
-read its `[settings]` first; without that file they read `[settings]` in `mod.ini`.
-The new-account policy uses `sdgo/mods/new_account_profile/config.ini`. The updater
-preserves declared owner configuration files.
+This moves the loader DLL and `sdgo\` to the Recycle Bin and restores any chained `d3d9.dll` or `winmm.dll` to its original name.
 
 ## Troubleshooting
 
-All diagnostics go to `sdgo\logs\sdgo.log` next to the exe (the previous run is
-`sdgo.prev.log`). Framework messages:
+Diagnostics are written to `sdgo\logs\sdgo.log` next to the executable (the previous run is saved as `sdgo.prev.log`).
 
-| log line | meaning |
+| Log message | Meaning |
 |---|---|
-| no `sdgo.log` at all | the loader did not run: the DLL is not next to the exe, or another program replaced it |
-| `no symbol file for host ...` | unsupported exe build; every mod stays off and the game is unaffected |
-| `symbol X rejected: byte +N is .., expected ..` | the code at that address differs (another patch or a different build); mods that need X stay off |
-| `required symbol X ...` / `0 of N mods active` | a mod could not start because a symbol it needs failed |
+| No `sdgo.log` created | The loader DLL did not run: it is missing next to the executable or was replaced by another program |
+| `no symbol file for host ...` | Unsupported executable build; all Mods stay off and the game is unaffected |
+| `symbol X rejected: byte +N is .., expected ..` | Bytes at that address differ (another patch or different build); Mods requiring `X` stay off |
+| `required symbol X ...` / `0 of N mods active` | A Mod could not start because a required symbol failed verification |
 
-Messages of a particular feature are listed in its guide.
+Feature-specific messages are listed in each feature's guide.
+
+## Technical details
+
+### Host keys and symbol files
+
+Each executable build has a PE *host key* formatted as `<exe name>-<TimeDateStamp>-<SizeOfImage>` and a matching file under `sdgo\symbols\`:
+
+| Executable | Host key |
+|---|---|
+| `GOnline.exe` | `GOnline-54BE1568-00C97000` |
+| `BattleServer.exe` | `BattleServer-548A891D-0046C000` |
+| `AgentServer.exe` | `AgentServer-548A86BC-000D7000` |
+| `WorldServer.exe` | `WorldServer-548A86E3-0010C000` |
+
+The CLI install scripts print your executable's detected host key.
 
 ### Other game builds
 
-A different `GOnline.exe`, `BattleServer.exe`, `AgentServer.exe` or `WorldServer.exe` needs its own `sdgo\symbols\<host key>.ini`
-with addresses and signatures found for that build; see
-[docs/framework.md](framework.md#symbol-files). Until then the framework loads and does
-nothing.
+A different `GOnline.exe`, `BattleServer.exe`, `AgentServer.exe`, or `WorldServer.exe` build requires its own `sdgo\symbols\<host key>.ini` with verified addresses and byte signatures for that build (see [symbol files](framework.md#symbol-files)). Until then, the framework loads and leaves every Mod disabled.
 
-## Building from source
+### Configuration files and package layout
 
-Visual Studio 2022 (C++ tools) and CMake 3.20 or newer and Python 3.10+ (build tools only); both targets are 32-bit.
+Each host directory has `sdgo\sdgo.ini`:
 
-```bash
+| Section / Key | Meaning |
+|---|---|
+| `[core] log_level` | `0` debug, `1` info (default), `2` warn, `3` error |
+| `[loader] chain_d3d9` / `chain_winmm` | Another DLL to forward to instead of the system copy, relative to the executable folder |
+| `[categories] <category>=0` | Disable an entire category (`fixes`, `gameplay`, `network`, `development`) |
+| `[features] <feature>=0` | Disable all Mods of a complete feature (for example `pvp-ai=0`) |
+| `[mods] <id>=0` | Disable an individual Mod (for example `net_probe=0`) |
+
+Category and feature switches cannot force-enable a Mod whose own manifest is disabled. Diagnostics are off by default. Multi-host features require matching switches on each relevant host.
+
+Mods with a separate `config.ini` read `[settings]` from `config.ini` first and fall back to `[settings]` in `mod.ini` when `config.ini` is absent. For example, new-account defaults live in `sdgo/mods/new_account_profile/config.ini`. Declared user config files and `sdgo/mods/<id>/` layout are preserved across updates. `CONTENTS.md` and `sdgo/catalog.json` record the features included in a package.
+
+### Building from source
+
+Requires Visual Studio 2022 (C++ tools), CMake 3.20+, and Python 3.10+ (for build tools). Both client and server targets are 32-bit (`Win32`):
+
+```powershell
 cmake -S . -B build -G "Visual Studio 17 2022" -A Win32
 cmake --build build --config Release
-powershell -ExecutionPolicy Bypass -File tools\package.ps1     # dist\SDGO-ModFramework-<version>.zip
+powershell -ExecutionPolicy Bypass -File tools\package.ps1     # outputs dist\SDGO-ModFramework-<version>.zip
 ```
 
-The install scripts also install straight from a build:
-`tools\install_client.ps1 -GameDir ... -Source build\stage\Release\client`.
-
-
-## Category and feature switches
-
-In each relevant host's `sdgo/sdgo.ini`:
-
-```ini
-[categories]
-gameplay=0
-[features]
-pvp-ai=0
-[mods]
-net_probe=0
-```
-
-A zero disables that category, complete feature, or individual mod. A category or
-feature switch cannot turn a mod on when its own manifest is disabled. Existing
-configurations without these sections keep their previous behaviour. The
-categories are `fixes`, `gameplay`, `network`, and `development`. Diagnostics are
-off by default. Apply a multi-host feature's switches on each relevant client/server.
-
-## Package contents and updates
-
-The framework is shared by all features: client `d3d9.dll`, server `winmm.dll`,
-`sdgo/core.dll`, symbol files and `sdgo/sdgo.ini`. Mod directories remain at
-`sdgo/mods/<id>/`; categories do not change their loading paths.
-
-`CONTENTS.md` and `sdgo/catalog.json` list the features actually selected for the
-package. A feature can include several client/server mods. Updates keep your
-mod switches, settings, declared user config files and other installed mods.
-Use `-OverwriteConfig` only when you intend to restore bundled defaults.
+The install scripts can also install directly from a build stage: `tools\install_client.ps1 -GameDir ... -Source build\stage\Release\client`.

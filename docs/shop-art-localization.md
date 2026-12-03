@@ -2,36 +2,28 @@
 
 [简体中文](shop-art-localization.zh-CN.md) · [Back to the feature index](../README.md)
 
-`shop_art_localization` translates text that is baked into verified shop
-artwork and therefore cannot be handled by the normal shop text dictionary.
+Translates rank text baked directly into supported shop artwork that cannot be handled by normal shop text localization.
 
-## Use
+| mod | host | part |
+|---|---|---|
+| `shop_art_localization` | client | overlays verified paint artwork with Chinese rank text |
 
-Install it through the server owner's client package or update. **商城图片文字汉化** in SDGO Mod Manager
-can be enabled or disabled independently; it is on by default. Restart the client after changing it.
-Ordinary names and descriptions use [Chinese shop localization](shop-localization.md).
+## What it does
 
-## Coverage
+Some shop items bake Thai rank text directly into their image asset rather than storing it as text. `shop_art_localization` currently covers the verified grey paint can: the original can, chevron, and black label strip remain intact while the Thai rank text is covered and the native shop row displays **上士及以上** ("Staff Sergeant or above").
 
-The supported artwork is the verified grey paint can. Its original can, chevron and
-black label strip remain in place; the Thai rank text is covered and the native
-shop row displays **上士及以上** ("Staff Sergeant or above"). Prices, currencies,
-purchase requirements, product records and server checks are unchanged.
-Unknown artwork is left untouched.
+Prices, currencies, purchase requirements, product records, and server checks are unchanged; unknown artwork is left untouched. Ordinary item names and descriptions are handled separately by [Chinese shop localization](shop-localization.md).
 
-If the label is absent, confirm that the Mod is enabled, restart the client and
-check that the product still uses the supported artwork. A client build with a
-different native signature disables the Mod instead of applying an unverified
-overlay.
+## Installation and controls
 
-## Developer notes
+Install through the server owner's client package or update (or Mod Manager). Unlike automatic fixes in **`修复归档`** (Fix archive), this Mod appears directly under **`游戏功能`** (Game features) as **`商城图片文字汉化`** with a simple ON/OFF toggle (enabled by default) and no extra parameters.
 
-The exact mapping is `sprs/17825.spr`. The overlay uses children owned by the original shop dialog. They accept no
-input and follow the visibility of the corresponding `Goods3DRender` row, so
-page changes, category changes, searches, empty rows and reopening the shop use
-the normal native lifecycle. No replacement SPR, TXR or other game asset is distributed.
+Toggle it on or off in **`游戏功能`** and restart the client for the change to take effect.
 
-Rows `0` through `7` use
-`ModShopArtBackground{row}` and `ModShopArtText{row}`. Both children have input
-disabled. The text child contains exactly `上士及以上`; both are visible only
-while the matching verified artwork row is visible.
+## Logs and troubleshooting
+
+If the Chinese label does not appear, confirm **`商城图片文字汉化`** is enabled under **`游戏功能`**, restart the client, and verify the item still uses the supported grey paint-can artwork. A client build with a different native signature disables the Mod instead of applying an unverified overlay.
+
+## Technical details
+
+The exact artwork match is `sprs/17825.spr`. The overlay attaches input-disabled native children (`ModShopArtBackground{row}` and `ModShopArtText{row}` for rows `0` through `7`) owned by the original shop dialog and tied to the visibility of each `Goods3DRender` row, so paging, category switching, searches, empty rows, and reopening the shop follow the native lifecycle. `ModShopArtText{row}` displays `上士及以上` only when the matching verified artwork row is visible; no replacement `.spr`, `.txr`, or other game assets are distributed.

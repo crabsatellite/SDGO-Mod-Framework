@@ -1,5 +1,9 @@
 # Snapshot-bound record ID requests
 
+[Back to unit family import](unit-import.md)
+
+Developer specification for planning non-colliding native record IDs and updating declared reference fields before an importer acquires server locks; players and server owners do not configure this directly.
+
 `owner.units.relocation.plan` is a pure planning step for an importer transaction.
 It does not discover a server, read an INI, connect to a database, reserve an ID,
 publish resources, or write a native tree. The caller supplies exact request and

@@ -1,139 +1,70 @@
 # Battle contribution rewards
 
-[完整中文安装教程](battle-rewards.zh-CN.md) · [Rule tables](battle-reward-design.md)
+[完整中文安装教程](battle-rewards.zh-CN.md) · [Rule tables](battle-reward-design.md) · [MB progression](solo-mb-progression.md) · [Feature index](../README.md)
 
-BattleServer mod wired to the native final settlement. It computes GB/MB from the outcome, kills,
-effective damage, assists and, in missions, minion and Boss contribution; PvP MVP earns extra MB.
-Owners adjust the multipliers in SDGO Mod Manager; players keep their normal client and launcher.
+`battle_rewards` replaces native BattleServer G-point (GB) payouts with contribution-based **GB and MB** rewards calculated from match outcome, kills, effective damage, assists, and (in missions) minion kills and Boss contribution, plus an MB bonus for PvP MVP.
 
-The optional [MB progression preset](solo-mb-progression.md) adds mission MB floors
-and configurable daily/weekly milestones. It is off by default. Its public initial
-values are 100 MB for the daily first match, 400 extra for three daily matches and
-1,000 extra for twelve weekly matches. Existing owner-authored settings are preserved.
+- **Who configures it:** The server owner installs and configures everything in **SDGO Mod Manager** (**`战斗奖励`**). Players use the normal game client and launcher with no client Mod required.
+- **Hot reload:** Base multiplier, full policy JSON, human multipliers, gathering bonuses, and daily/weekly MB milestones take effect on new settlements **without restarting BattleServer**.
 
-## Human multipliers and gathering rewards
+## Core formula & daily double interaction
 
-In **Battle rewards → Human multipliers and gathering rewards**, optionally enable
-a twelve-entry multiplier table, one entry for each human count from 1 through 12.
-Without it the existing `1.1^(human count - 1)` rule remains in effect. AI and
-spectators do not count. The table multiplies ordinary contribution rewards along
-with the base/event multipliers and participation factor; fixed bonuses are separate.
+```text
+final GB / MB = floor(
+    1x base & contribution reward * base multiplier * double-time factor
+    * human multiplier * active-duration factor
+)
+```
 
-Gathering rewards are disabled by default and have no public payout preset. Add a
-rule, choose its human threshold, PvP/PvE scope, per-match/daily/weekly period and
-fixed GB/MB amounts, then enable it. Set the minimum active time, contribution
-requirement and UTC offset for the group. Each counted human and the recipient
-must meet those participation conditions. The server supplies this data; browser
-previews cannot submit a match for payment.
+- **AI matches vs. PvP:** PvP with AI teammates/opponents uses the same payout tier as human-only PvP. AI and spectators never count toward the human multiplier or receive currency.
+- **Human multiplier:** Default is `1.1^(effective humans - 1)` (`1×` for 1 human, `1.1×` for 2, `1.21×` for 3, `1.331×` for 4), or you can enable a custom 1–12 human multiplier table.
+- **Active duration:** Full scaling is reached at `180` active seconds by default (`45` seconds = `25%`, so low short-round payouts are normal). Matches under `30` active seconds grant `0`, and native short-match / quit eligibility checks still apply. Zero kills still receive the outcome floor if active and eligible.
+- **With [Daily double rewards](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/daily-rewards.md):** When `daily_rewards` is enabled on BattleServer, `battle_rewards` runs afterward, recomputes GB from its own 1× rules, and applies the `1×` or `2×` daily window factor once to both GB and MB (it never double-multiplies). Pilot and unit EXP remain doubled by `daily_rewards`. See [Rule tables](battle-reward-design.md) for full 1× PvP and mission tables.
+- **Optional MB progression:** See [MB progression](solo-mb-progression.md) for configurable daily/weekly MB milestones (off by default; public initial values: **`100 / 400 / 1,000 MB`**).
 
-Eligibility is per account. Friends who have claimed this week's reward do not
-prevent a later friend from claiming their own share. All BattleServers sharing
-the same wallet deduplicate the rule/account/period. Days start at local midnight
-and weeks on Monday at the selected offset, using the original match-end time.
-Retries do not duplicate payment. Rule IDs identify claims; keep an ID when editing
-amounts to retain that period's claimed state. Creating a new ID creates a separate reward.
+## Setup and management in Manager
 
-Fixed gathering bonuses do not multiply. GB and MB use the native wallet procedures
-in one transaction, so a failed payment rolls back both currencies and the claim.
-The separate GB payment is not constrained by the ordinary 65,535 settlement field.
-Online balances use the native notification paths; disconnected players refresh
-their balance through normal login or shop queries.
+1. Open **SDGO Mod Manager.exe** and select **`服主工具`** (Owner tools) → **`战斗奖励`** (Battle rewards).
+2. Under **Directory & config paths**, select your rewards workspace, `WorldServer.ini`, the stopped BattleServer target, and the extracted framework/rewards kit, then click **`保存位置设置`** (Save location settings).
+3. Click **`检查安装 / 更新`** (Check install / update). Resolve any blockers, make sure the target BattleServer is stopped, and click **`按检查结果安装`** (Install per reviewed plan).
+4. Click **`启动钱包服务`** (Start wallet service) in the same panel, then start BattleServer normally.
+5. Wait until the top banner turns green (confirming BattleServer loaded the matching policy revision and the wallet worker heartbeat is healthy). Use **`保存并发布配置`** (Save & publish config) for the base multiplier or **`保存并发布完整规则`** (Save & publish full policy) to hot-reload live rules without restarting BattleServer.
 
-Install the matching Battle Mod and Manager/wallet worker before enabling these
-rules. Gathering requires native v3 participant snapshots; older pending v1/v2
-jobs retain their original behavior and never invent gathering eligibility.
+Keep Manager running while servers are live so the wallet worker delivers queued MB and gathering awards. If Manager restarts or disconnects temporarily, BattleServer still computes contribution payouts and queues durable jobs on disk until the same workspace reconnects. To stop the worker before changing paths or shutting down, click **`停止钱包服务`** (Stop wallet service). See [SDGO Mod Manager](mod-manager.md).
 
-## Install and manage in the Manager
+## Tutorial: Weekend Gathering Bonus
 
-Open **SDGO Mod Manager.exe** and choose **战斗奖励** (battle rewards). Select the existing reward
-workspace, native server INI, the stopped BattleServer target and the extracted framework/reward kit.
-Click **检查安装 / 更新** (check install/update), resolve any blockers, then apply the reviewed plan.
-The installer keeps configuration, symbols and recovery receipts and adds only this feature's
-versioned wallet objects; native wallet procedures and balances are not modified.
+Use **`人数倍率与周期聚会奖励`** (Human multipliers & periodic gathering rewards) to give players a fixed currency bonus when playing together with friends (disabled by default; fixed amounts do not multiply by base, event, or human multipliers):
 
-Start the Manager-owned wallet service in the same panel, then start the game server normally.
-Multipliers, rules and previews are edited there and apply to later settlements without restarting
-BattleServer. The panel shows a connection only when the policy, native settlement and wallet
-heartbeat are all confirmed. See the [Manager guide](mod-manager.md).
+1. Open **`战斗奖励`** in Manager and scroll to **`人数倍率与周期聚会奖励`**.
+2. Check **`启用周期聚会奖励`** (Enable periodic gathering rewards).
+3. Set **`本人及计数真人的最低有效秒数`** (Minimum active seconds for recipient & counted humans, e.g. `180`), **`周期时区（UTC分钟偏移）`** (e.g. `480` for UTC+8), and keep **`本人及计数真人必须有实际战斗贡献`** checked.
+4. Click **`添加聚会规则（初始不发币）`** (Add gathering rule), then configure the new rule:
+   - **`规则名称`** (Rule title): `周末四人小队补给` (or `Weekend 4-player squad bonus`)
+   - **`启用本条规则`**: Checked
+   - **`奖励周期`** (Reset period): **`每周首次`** (`week`, resets Monday `00:00` at the configured offset)
+   - **`最低真人数`** (Minimum humans): `4`
+   - **`固定 GB`** / **`固定 MB`**: e.g. `10000` GB and `500` MB
+   - Scope checkboxes: check **`适用于对战（含AI对战）`** and/or **`适用于任务`**
+5. Click **`保存人数与聚会规则`** (Save human & gathering rules).
 
-Keep the Manager running to deliver queued cash awards. It restores enabled services and reconnects
-broken database sessions. The worker first verifies and persists the native
-ledger identity separately from its short-lived heartbeat. Later Manager pauses, updates or restarts
-do not cancel contribution calculation or durable jobs: Battle uses the frozen match policy and the
-verified binding. An uninitialized or mismatched wallet, invalid policy or failed durable write still
-rejects custom settlement and reports the cause. Update Manager and start its wallet service before
-updating each stopped, idle BattleServer.
+Each account tracks its own claim across all BattleServers sharing the wallet, so players who already claimed this week's bonus can still play with friends who have not claimed theirs yet.
 
-A listening BattleServer port alone does not mean the wallet has recovered. Saved jobs remain queued
-while the panel reports a disconnected worker; restoring the same workspace processes them automatically
-without waiting for a nightly batch. For unattended operation, add the existing Manager and workspace
-to the operating system's normal startup configuration.
+## Disabling, historical GB compensation, and removal
 
-The default time factor reaches its full value at 180 active seconds. A 45-second round receives 25%
-of that factor, so a small short-round GB amount alone does not demonstrate an outage.
+- **Disable:** Stop the affected BattleServer, toggle `battle_rewards` off in Manager, save, and restart BattleServer.
+- **Historical GB compensation:** When complete combat snapshots were unavailable, administrators can compensate verified native credits against comparable healthy settlements using `max(0, target - already_paid)` (normalized by event multiplier and rounded down once). Prepare a private plan per [GB compensation plan](battle-reward-design.md#gb-compensation-plan).
 
-## Delivery and recovery
+## Technical details
 
-GB replaces the native final amount and continues through the normal World/wallet path. The complete
-policy GB goes into the native base reward row and superseded legacy GB bonus rows are cleared, so the
-animated and skipped result screens show the same total. Pilot/unit EXP and other systems' rewards
-are unchanged.
-
-MB uses durable jobs and a database receipt keyed by match and account, calling the native
-`sp_PocketGC_IO`. A lost response can be retried without a second credit. The worker then reads the
-current MB and sends the normal `0x064B` balance update through the Agent; offline players see the new
-balance at their next login or shop cash query. Keep queued jobs and receipts during recovery.
-Brief Windows sharing conflicts during job reads or archival are retried with a fixed limit. Persistent
-failures remain visible and are never treated as successful payment. Reconnection cannot silently
-replace the verified ledger identity or weaken account, policy-hash and receipt deduplication.
-
-To stop the worker, use **停止本 Manager 的钱包服务** in the reward panel; it only stops the worker this
-Manager started.
-
-## Historical GB compensation
-
-When complete combat snapshots are unavailable, an administrator can compensate verified battle
-payments using comparable healthy settlements under the same GB rules. Normalize each sample by
-its event multiplier, take the exact average, then multiply by the affected battle's event factor and
-round down once. Pay only `max(0, target - already_paid)`. Larger original payments are kept.
-This is an administrative compensation, not an exact reconstruction of kills, damage or MVP.
-Older fallback settlements without a captured intent cannot be reconstructed exactly. Legitimate
-short-round rewards must not be classified as missing payments merely because their amounts are low.
-
-The source checkout and reward owner toolkit include a maintenance command (Python 3.10+, `pyodbc`
-and a SQL Server ODBC driver). Prepare and review a private plan using the
-[recovery plan format](battle-reward-design.md#gb-compensation-plan), then preview it:
+- **Wallet & packet flow:** GB replaces the native base reward row and clears superseded legacy GB bonus rows so animated and skipped result screens match. MB and gathering bonuses enqueue durable jobs (requires native v3 snapshots for gathering; v1/v2 jobs retain original behavior) and execute transactionally via `sp_PocketGC_IO` / `sp_PocketGP_IO` with `(match, account, policy_hash)` / `(account, rule_id, period)` deduplication, then push `0x064B` balance updates through Agent (or refresh on next login/shop query).
+- **Mod settings (`sdgo/mods/battle_rewards/config.ini`):** `RuntimeDirectory`, `InstanceId`, `GpPolicy` (`replace` / `native`), `Trace` (`0` / `1`).
+- **Maintenance CLI & developer tests:**
 
 ```powershell
 python tools/recover_battle_reward_gb.py --plan "D:\SDGO-Owner\Recovery\gb-plan.json" --server-ini "D:\SDGO\Server\WorldServer\WorldServer.ini"
-```
-
-The preview validates the arithmetic without database writes. Add `--apply` to execute the reviewed
-plan. Execution checks the selected database's file scope, wallet identity, healthy sample receipts
-and original native credits, then uses the unchanged `sp_PocketGP_IO` to credit the difference.
-The batch is transactional. Each original payment has an immutable compensation receipt; retrying
-the same plan pays nothing again, while changing already-applied terms is rejected. Keep the private
-plan and database receipts, and refresh the GB balance through a normal game login after compensation.
-
-## Disable or remove
-
-Close the BattleServer, switch the feature off in the Manager and start the server again. To remove
-it, plan a scoped uninstall and then add `--apply`:
-
-```powershell
 python tools/install_battle_rewards.py --battle-dir "D:\SDGO\Server\BattleServer1" --workspace "D:\SDGO-Owner\Rewards" --uninstall
-```
-
-The framework, other mods, queue, configuration and wallet history are kept. Rewards already paid are
-not rolled back.
-
-## Developer tests
-
-```powershell
 cmake -S . -B build -A Win32
 cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
 ```
-
-Default checks use the real core/mod DLLs, synthetic native frames and an isolated ledger. Optional
-native SQL checks need a local server INI and permission to create and drop scratch databases.

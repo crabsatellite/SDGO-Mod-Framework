@@ -1,15 +1,20 @@
 # Configured network endpoint routes
 
-`net_route` is a client mod for the supported GOnline build. It
-translates configured TCP/UDP destinations and restores the logical source of
-UDP replies. It does not change packet payloads or provide a new battle relay.
+[简体中文](net-route.zh-CN.md) · [FRP connectivity](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/frp-distribution.md) · [Back to the feature index](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/README.md)
 
-Use the [incremental distribution kit](frp-distribution.zh-CN.md) to update the
-framework while preserving other mods and user settings. Owners supply their own endpoints; players
-receive the public profile and use the existing launcher. No Sakura account,
-Python, .NET, or special launch script is needed on players' computers.
+**`客户端网络映射`** (`net_route`) is a client Mod that translates configured TCP/UDP destinations to the server owner's Sakura FRP (or other port-forwarding) public endpoints and restores the expected logical source address on incoming UDP packets. It is off by default and does not start, stop, or embed `frpc`.
 
-Connection settings live in `sdgo/mods/net_route/config.ini`:
+## How players use it
+
+1. Install the framework in **SDGO Mod Manager** (or bind the owner's profile under **`更新`** -> **`服主配置与内容更新`**).
+2. If the server owner gives you `SDGO-player-connection.zip`, close the game and extract it directly into your client folder so `sdgo/mods/net_route/config.ini` is placed inside `sdgo/` (do **not** use **`导入配置包`** for this zip, as it contains only `config.ini`).
+3. In Manager, select your client under **`游戏功能`** (Game features), turn on **`客户端网络映射`** (Client network routing), and launch the game with your normal launcher.
+
+## Advanced editing in Manager (Developer mode)
+
+Normally, owners generate `config.ini` through **`服主工具`** -> **`FRP 配置与分发`** (see [FRP connectivity](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/frp-distribution.md)). To inspect or edit individual fields in Manager, click **`显示开发信息`** (Show developer info) at the bottom left, open **`客户端网络映射`** -> **`设置`** (Settings) to expose the 36 route fields (`LoginIPv4`, `LoginPort`, `RouteCount`, `Trace`, and `Route1`..`Route32`), click **`保存设置`** (Save settings), and restart the game.
+
+Example `sdgo/mods/net_route/config.ini` with 2 routes:
 
 ```ini
 [settings]
@@ -21,57 +26,22 @@ Route1=tcp,192.0.2.10,15001,your-node.example.invalid,25001
 Route2=udp,192.0.2.10,10001,your-node.example.invalid,26017
 ```
 
-`mod.ini` remains the developer manifest and enabled switch. If `config.ini` is
-absent, legacy `[settings]` in the manifest still works. A present config is
-authoritative, with no per-key mixing. Leave both login fields empty for legacy
-route-only behavior. Otherwise the numeric login tuple must have an exact TCP
-route. The verified native `CommandLineToArgvW` call sees this configured login;
-all other argument parsing and trailing launcher arguments remain unchanged.
-The existing launcher's own event/permission requirements still apply.
+Each `RouteN` entry has 5 comma-separated fields: `protocol,logical_ipv4,logical_port,external_host,external_port`.
 
-The host forwards TCP to its actual login listener and every UDP pool port to
-its actual Agent socket. Add independent TCP rules only for observed client
-connections. Server database and inter-service ports are not player routes.
-Friends receive public connection settings, never the owner's FRP credentials.
+- **Protocols:** lowercase `tcp` or `udp`. TCP and UDP routes are matched separately.
+- **Logical endpoint:** exact unicast IPv4 (`1..65535` port) used by the game (no wildcards).
+- **External endpoint:** public IPv4 or DNS hostname (resolved once at client startup) and tunnel port (`1..65535`).
+- **Uniqueness:** `RouteCount` is `1`–`32`. Logical keys must be unique per protocol; UDP routes cannot map to the same external IP/port, while multiple TCP logical aliases may share one gateway.
 
-Each `RouteN` has five comma-separated fields:
+## Troubleshooting
 
-| field | meaning |
-|---|---|
-| `tcp` / `udp` | Lower-case transport name. TCP and UDP rules are distinct. |
-| logical address | Exact numeric IPv4 address used by the game. No wildcard. |
-| logical port | 1–65535, used by the game. |
-| external host | IPv4 or DNS hostname, resolved to one IPv4 at startup. |
-| external port | 1–65535, allocated to the Sakura tunnel. |
+- **Mod fails to load:** Invalid syntax, duplicate logical keys, colliding UDP external endpoints, or a login tuple missing its exact TCP route causes the Mod to reject loading cleanly before installing hooks.
+- **Enable trace logging:** Set `Trace=1` (`诊断日志`) in developer settings and restart to log route definitions, the first 8 operations per route, and the first 32 unmatched destinations in `sdgo\logs\sdgo.log` (payloads and login fields are never logged).
+- **Hook conflict with `net_probe`:** Keep **`网络诊断（发包日志）`** (`net_probe`) turned off when using **`客户端网络映射`**, since both hook `sendto`.
+- **DNS or port updates:** Restart the client whenever `config.ini` or tunnel DNS records change.
 
-`RouteCount` is 1–32. Each logical key must be unique per transport.
-UDP rules cannot resolve to the same external IP/port, because their replies
-would be ambiguous. Several TCP logical aliases may share one external gateway.
-The profile generator keeps `login` and `login.aliases` on their shared gateway;
-optional top-level `tcp` entries each provide an independent external endpoint.
-TCP logical keys are unique across all three groups, while different TCP rules
-may still use the same physical endpoint. All TCP and UDP rules together must
-fit the 32-route limit. Invalid configuration rejects the mod before hooks are
-installed. Restart the client after changing configuration or DNS records.
+## Technical details
 
-`Trace=1` logs route definitions, the first eight outgoing/incoming operations per
-route and the first 32 unmatched destinations. Payloads and login fields are not
-logged. Unknown destinations keep the original behavior. `Trace=0` keeps startup
-diagnostics without per-operation logging.
-
-The mod owns the EXE's `connect`, `sendto` and `recvfrom` imports. Disable the
-diagnostic `net_probe` for routing sessions, or leave it at its default disabled
-setting. If another mod owns an import, the core rolls back the entire failed
-`net_route` load. No partial translation is accepted. DLL callers and dynamically
-looked-up APIs are outside this IAT hook's coverage.
-
-The current transport preserves return values, flags, nonblocking behavior and
-Winsock errors. UDP reply translation includes zero-length messages, `MSG_PEEK`
-and the sender returned with a truncated `WSAEMSGSIZE` datagram. Local bind ports
-are left to the game. The main observed network path uses these imports.
-
-For Sakura background behavior, the mod does not start, stop, reconfigure or
-embed frpc. The host continues to use the official Sakura launcher/service.
-
-For the host's bounded native Agent UDP pool and configuration generator, see
-[the Sakura setup guide](sakura-frp-setup.zh-CN.md).
+- **Config precedence:** `config.ini` `[settings]` replaces `mod.ini` `[settings]` wholesale when present (no per-key mixing). Leaving `LoginIPv4` and `LoginPort` empty keeps legacy route-only behavior; when set, `net_route` supplies them at the verified `CommandLineToArgvW` call site while preserving trailing launcher arguments and events.
+- **Winsock IAT coverage:** `net_route` hooks `GOnline.exe`'s `connect`, `sendto`, and `recvfrom` IAT imports (without modifying local bind ports, packet payloads, or nonblocking/error semantics; UDP source restoration covers zero-length datagrams, `MSG_PEEK`, and truncated `WSAEMSGSIZE` replies). Calls from separate DLLs or dynamically resolved via `GetProcAddress` are outside IAT hook coverage.
+- **Server-side UDP pool:** See [Sakura setup guide](sakura-frp-setup.zh-CN.md) and [FRP build and verification](frp-testing.md).

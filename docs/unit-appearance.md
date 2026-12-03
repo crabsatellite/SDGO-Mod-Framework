@@ -2,83 +2,67 @@
 
 [简体中文](unit-appearance.zh-CN.md) · [Feature index](../README.md)
 
-**SDGO Mod Manager → 机体外观** (Unit appearance) provides independent RGB paint and free surface sticker switches. Editing stays in the native paint and emblem pages. Colors and placements belong to each owned unit and are shared with viewers using the companion module.
+Customize per-unit **RGB paint** and up to **20 layers of free surface decals** directly inside the game's native Paint and Emblem factory pages. Colors and decal placements are saved per owned unit instance and synced to other players using the companion module.
 
-Thanks to [Bilibili user (UID 6664566)](https://space.bilibili.com/6664566) for inspiring the custom unit appearance feature.
+Thanks to [Bilibili user (UID 6664566)](https://space.bilibili.com/6664566) for inspiring custom unit appearance.
 
-## Installation and settings
+- **Who configures it:** The server owner enables the client and WorldServer components in **SDGO Mod Manager** (and sets decal stock consumption / layer cap). Players customize their units in the in-game factory.
 
-In Manager, install the client and World components and their communication dependencies, and enable Unit appearance. Select RGB paint and/or free stickers, save, and restart the corresponding programs when prompted. Communication uses the friend-unit-gift carrier; gifting itself can remain disabled.
+## Setup in SDGO Mod Manager
 
-Imports and updates through the companion Manager migrate the old RGB/sticker enablement to the corresponding switches and archive the old programs outside loading directories. Existing colors, placements and revisions retain their original records. Disabling a component stops its editing and display without deleting data; enabling it restores the saved appearance. Enable the corresponding component on both client and World to edit and save.
+Both the client and WorldServer modules **default to off** and require the friend-gift carrier (`friend_unit_gift_client` on the client and `friend_unit_gift_server` on Agent/World; gifting itself can stay disabled).
 
-Do not manually install the legacy DLLs alongside this module. Explicit conflicts prevent duplicate loading. Viewers with RGB disabled see native palette colors; viewers with free stickers disabled see native fixed sticker positions.
+1. **Client (`机体外观`, `unit_appearance_client`):**
+   - Enable **`启用机体外观`** (Enable unit appearance, default **off**).
+   - Toggle **`启用 RGB 涂装`** (Enable RGB paint) and **`启用自由贴花`** (Enable free surface decals) as desired, then save.
+2. **WorldServer (`机体外观 · World 服务端`, `unit_appearance_server`):**
+   - Enable **`启用机体外观`** (Enable unit appearance, default **off**).
+   - Toggle **`启用 RGB 涂装`** and **`启用自由贴花`** to match.
+   - Optionally configure **`新增或换用贴花时消耗纹章库存`** (Consume sticker stock when adding or swapping decals, default on) and **`每台机体的自由贴花上限`** (Free decal layer cap per unit, `1`–`20`, default `20`).
+   - Save settings and **restart both WorldServer and the client**.
+
+Both client and WorldServer must have a feature enabled to edit and save it. Viewers with RGB or free decals disabled see native palette colors or the three native decal slots. Never install legacy `rgb_paint_*` or `surface_decal_*` DLLs alongside `unit_appearance_*`; Manager automatically migrates legacy settings and declares conflicts to prevent duplicate loading.
 
 ## RGB paint
 
 ![Enter RGB from the native palette, edit and return to native paint](rgb-paint-demo.webp)
 
-1. Select Paint in the factory to open the native palette. Click “RGB 取色” to enter RGB editing, wait for server colors, and select a region swatch on the left.
-2. Drag the hue strip, color square or R/G/B sliders. Channels range from 0 to 255; numeric fields apply with Enter, and the hex field accepts six digits such as `#FF0048`. Invalid input preserves the color; Esc cancels input.
-3. “清洗当前区域” restores the selected region's original material; “还原全部” restores the last confirmed palette.
-4. Select “保存涂装”, review, and confirm again. Success requires the server acknowledgement. Leaving discards unsaved edits; an uncertain save triggers a fresh read without automatically overwriting data.
+1. In the factory, open the native Paint page and click **`RGB 取色`** (RGB color picker) below the right inventory. Wait for server colors to load.
+2. Select **`区域 1`** through **`区域 6`** (Region 1..6) on the left, then drag the hue strip, color square, or R/G/B sliders (`0`–`255`), or enter numeric / 6-digit hex values such as `#FF0048` (`Enter` applies, `Esc` cancels).
+3. Click **`清洗当前区域`** (Reset current region) to restore that region's original material, or **`还原全部`** (Restore all) to revert to the last confirmed palette.
+4. Click **`保存涂装`** (Save paint), review the preview, and click **`确认保存`** (Confirm save). Leaving discards unsaved edits; click **`原生涂装`** (Native paint) to return to the native palette.
 
-The RGB entry sits below the right inventory, with space around the pagination frame, and moves with the panel during page transitions. “原生涂装” returns to native palette controls. Reopening the paint page defaults to the native palette again; server color updates preserve the selected mode. Changing stock paint invalidates the previous RGB configuration for that unit. Colors apply in the lobby, room, battle and transformed models of the same unit. Separate instances of the same model keep separate records. Native transparency, cloaking, textures and gloss remain controlled by the original materials.
+- Changing native stock paint invalidates a unit's previous RGB configuration.
+- Colors apply in the lobby, waiting room, battle, and transformed forms for that specific unit instance, while native transparency, cloaking, textures, and gloss remain untouched.
 
-RGB mode owns clicks and drags on its controls and suspends mouse handling in the covered inventory, preventing accidental item drags. Gestures retain their release event outside the controls. Native inventory input resumes after switching to native paint and releasing the mouse. The preview area remains interactive. This input isolation coexists with OC.
-
-## Free surface stickers
+## Free surface decals
 
 ![Manage twenty layers, preview corner wrapping and restore worn ink in the native page](surface-decals-demo.webp)
 
-1. Open “编辑自由贴花” on the native emblem page. Layers, Properties and the owned-sticker library share one panel; the model preview remains interactive.
-2. Select an eligible owned sticker and click the model to place it. Up to 20 independent layers are supported, separately from the three native equipment slots. Existing saved native-slot placements migrate to linked layers.
-3. Scroll, page or drag the layer list, or use Top / Up / Down / Bottom. Higher rows cover lower ones. Duplicate creates a new layer; Delete changes the draft. Individual visibility and the native-slot display can be toggled.
-4. Properties adjusts rotation, size, local scratched wear and scratch seed. Corner wrapping follows touching fixed armor surfaces, including separate parts with an unambiguous seam. Returning wear to 0% restores the original ink without changing its asset. Left-click places; right-drag rotates and tilts. Orbit mode also supports left-drag.
-5. Request a save quote, review each sticker's required quantity and current stock, then confirm. Returning to editing costs nothing. Only the server acknowledgement completes the save. Cancel or leaving discards the draft.
+1. On the unit's native Emblem page, click **`编辑自由贴花`** (Edit free decals). The panel switches between **`图层`** (Layers), **`属性`** (Properties), and **`纹章库`** (Emblem library) while keeping the 3D preview interactive.
+2. Open **`纹章库`**, choose an eligible owned emblem, and left-click the model to place it (up to 20 independent layers, separate from the three native slots; existing free native placements migrate to linked layers).
+3. In **`图层`**, drag rows or click **`置顶` / `上移` / `下移` / `置底`** (Top / Up / Down / Bottom) to reorder, toggle individual visibility or native slots, or duplicate/delete draft layers.
+4. In **`属性`**, adjust rotation, size, wear, and **`更换划痕`** (Change wear pattern); toggle **`贴合拐角`** (Wrap corners) vs. **`平面投影`** (Flat projection) to wrap across touching fixed armor seams. Right-drag orbits/tilts the camera, or switch to **`调整视角`** (Orbit view) to use left-drag rotation.
+5. Click **`核对并保存`** (Review & save) to inspect required emblem stock and counts, then click **`确认保存`** (Confirm save) (or **`返回编辑`** to continue editing at no cost).
 
-In **Manager → Unit appearance (World)**, operators configure consumption and a 1–20 layer limit. By default, adding, duplicating or replacing a sticker costs one item per new layer. Transform, order, visibility and wear edits are free. Reusable mode still requires ownership, native equipment or a server unlock, plus native eligibility. Restart World after changing policy. Lower limits retain existing layers while preventing further increases above the limit.
-
-Inventory deduction, design revision and the durable confirmation receipt commit together. Replaying the same confirmation token cannot charge twice. After interrupted communication, resolve that request before treating a draft as saved. Both appearance components require 0.2.0 or later; communication dependencies are `friend_unit_gift_client` 0.1.11 and `friend_unit_gift_server` 0.1.4 or later. Viewers also need the enabled companion; old clients display only the native three slots.
-
-Wrapping starts at the hit surface and crosses only touching armor seams with a verified fixed relationship. Moving joints, air gaps and ambiguous seams use separate placements; duplicate a layer to decorate both sides. Native item replacements update linked layers and preserve independent layers. An incompatible form never borrows another geometry's anchor. Reflective armor is supported. Each projected material group follows its actual native opacity, including friendly-character fades and cloaking; hidden parts, zero opacity and special blend/depth passes remain hidden.
-
-Owners can add images through [Custom sticker import](sticker-import.md). The imported first-placement size applies when creating a new layer; saved placements keep their edited size. The owner's matching client content provides the image to other viewers.
-
-At game exit, process termination reclaims the sticker and wear-texture caches without calling graphics cleanup after driver worker threads have stopped. Cache eviction and explicit cleanup during normal operation still release textures.
+- **Stock & wear rules:** By default, adding, duplicating, or swapping a decal consumes one item per new layer; moving, resizing, rotating, reordering, hiding, and editing wear are free (returning wear to `0%` restores clean ink). When consumption is disabled, players must still own, have equipped, or have unlocked that emblem. Lowering **`每台机体的自由贴花上限`** preserves existing layers above the cap while blocking further additions.
+- **Custom emblems:** Server owners can add custom decal images via [Custom sticker import](sticker-import.md); matching client content delivers the artwork to all viewers.
 
 ## Troubleshooting and AI handoff
 
-Placement mode uses left clicks or drags for positioning and the right button for orbiting. Orbit mode restores left-button rotation. This input ownership is maintained during model loading and native preview replacement. Failed placement distinguishes an unready model, a click outside the model viewport and a missed surface; the preview/save prompt means the draft accepted the position.
+| Symptom | What to check |
+| --- | --- |
+| No **`RGB 取色`** or **`编辑自由贴花`** button | Confirm **`启用机体外观`** and the sub-switch are enabled on **both** Client and WorldServer, `friend_unit_gift_*` dependencies are installed, and both sides restarted. |
+| Left-click does not place a decal | Wait until the 3D model finishes loading, click directly on the armor surface (not outside the viewport), and make sure you are not in **`调整视角`** mode. |
+| Layer action buttons disabled | An empty layer list intentionally disables Duplicate, Delete, Ordering, and Save while keeping **`属性`**, **`纹章库`**, Add, and Cancel active. If all controls freeze, update the client Mod and restart. |
+| Stuck on match loading | Inspect the room's BattleServer and [multiplayer loading synchronization](loading-sync-fix.md). |
 
-An empty layer list disables duplication, deletion, ordering and saving; Properties, Library, Add and Cancel remain clickable. If the editor opens but all of those buttons are unresponsive, update the unit appearance client and restart the game.
+When reporting issues via Manager's **Copy for AI**, include client/World Mod versions, affected page, reproduction steps, whether both sub-features are enabled, and anonymized screenshots (no credentials or databases).
 
-Check both hosts' component switches, communication dependencies, host compatibility and restart prompts in Manager. For loading waits, inspect the room's BattleServer and [multiplayer loading synchronization](loading-sync-fix.md).
+## Technical details
 
-Use the feature's Copy for AI or bug-report entry. Include client/World versions, the affected page, reproduction steps and messages. State whether both components are enabled, whether the issue occurs only in rooms, and whether stickers or forms changed. Hide account details in screenshots; exclude credentials, databases and complete game assets.
-
-## Developer notes
-
-Sticker-texture and wear-mask destructors check Windows `RtlDllShutdownInProgress`, resolved during module initialization. Process termination skips native texture destruction and D3D `Release`; ordinary object destruction and dynamic unload retain their cleanup paths. If the query is unavailable, destructors conservatively leave reclamation to process termination while explicit runtime cleanup remains available.
-
-`unit_appearance_client` keeps RGB material and sticker projection components separate internally and installs hooks only for enabled components. `unit_appearance_server` prepares all enabled components before one authenticated extension registration, then dispatches the original commands according to their switches. Unassigned commands inside the combined range return an invalid-argument result. Existing RGB and legacy decal records and commands remain compatible. Additional tables store independent designs, sticker unlocks and idempotent commit receipts. Native records remain authoritative for ownership, stock colors and equipped stickers.
-
-Rooms bind complete unit identities through actual player slots, allowing fewer player slots than visual-pool entries, and apply appearance after asynchronous loading. RGB retains dormant transformed-model identities. Sticker anchors record part, geometry, triangle and barycentric coordinates; identity is never guessed from model type or sticker matches. Native controls are resolved only after page activation and dialog visibility.
-
-Cutscene RGB identity observation runs at the complete join of the optional alternate-model branch. Units without an alternate model retain the original actor return path. When the alternate model was styled, the observer recovers its verified actor, frame and palette context after native argument cleanup. A hook's overwritten instructions must not contain an interior entry from another native branch.
-
-Battle sticker visibility checks the material groups covered by the projected triangles and follows each group's native opacity. The native cubemap flag denotes reflection; hidden parts and special blend/depth passes do not receive projections. Both native-sticker suppression and projected drawing use the same eligibility check. RGB inventory input intercepts the verified virtual update slot and forwards to the native update body, preserving OC's observer on that body.
-
-Manager's `consolidates` contract maps legacy modules to registered boolean switches and requires explicit conflicts. Imports, programme updates and profile installs reuse their transactions and backups; reinstalling preserves the unified module's choices. Development-only native observers check exact unit identity, server records, current-scene six-region materials and sustained sticker drawing. Captured frames still require inspection for occlusion and actual placement.
-
-The editor does not load fixed-width native button skins. Custom backgrounds and hit regions share the same layout. Window mouse messages use coordinates scaled to the window and panel position; a button activates only when pressed and released within the same enabled control. Releasing outside, losing focus or leaving the page cancels the click. Layer drags and sliders retain pointer capture; the native entry keeps its own skins and events.
-
-### Independent decal protocol
-
-Cross-part projection derives fixed groups from native parent links, the complete current clip binding and local tracks. One equal pose never establishes fixed ownership. Bone and animated-node boundaries remain separate. Export roundoff uses a fixed absolute tolerance; array and metadata stability still require bitwise checks. Derived vertices return to each part's own local coordinates. Every native draw rechecks ownership and bounds relative pose drift; binding changes, unknown data or excessive drift stop cross-part drawing while retaining the valid primary projection. Derived parts add neither layers nor item charges.
-
-See `include/sdgo/layered_decal.h` and `layered_decal_wire.h` for the model and validation. Each stable layer ID carries a sticker identity, native/independent source, visibility, rigid-part/geometry/triangle anchor, barycentrics, size, rotation, wrapping, wear and seed. Array order is bottom-to-top; an index is never an inventory identity. Reserved native IDs must match actual equipped slots and cannot impersonate free independent layers.
-
-Authenticated commands are `0x1022` GET, `0x1023` QUOTE, `0x1024` COMMIT and `0x1025` paged owned catalogue. Schema 3 uses a 40-byte header and 72 bytes per layer: 1480 bytes for twenty layers, and at most 1768 bytes for a full quote. The native fixed carrier size is unchanged. Canonicalize native float values before quoting; do not truncate or fragment. Quotes bind actor, unit, revision, canonical draft and policy to a short-lived token. Retries reuse that token.
-
-Never index beyond the original three native decal materials. Independent textures use the native resource loader and bounded caches. Real consumer behavior, rendered assets and inventory readback remain separate acceptance requirements; mocked replies and placeholder artwork do not prove them.
+- **Exit cleanup safety:** Decal-texture and wear-mask destructors query Windows `RtlDllShutdownInProgress` (resolved at module init) to skip native D3D `Release` during process termination after driver threads stop, while preserving normal cache eviction and unload cleanup.
+- **Architecture & consolidation:** `unit_appearance_client` separates RGB material and decal projection hooks internally; `unit_appearance_server` registers one authenticated extension range (`friend_unit_gift` carrier) and dispatches commands by active switches, keeping `dbo.sdgo_mod_rgb_paint`, legacy `dbo.sdgo_mod_surface_decal`, and independent layer/unlock/idempotent receipt tables compatible. Manager's `consolidates` contract migrates legacy `rgb_paint_*` / `surface_decal_*` flags and enforces conflicts.
+- **RGB input & cutscene hooks:** RGB mode intercepts the verified virtual update slot to block covered inventory drags while forwarding OC observers. Cutscene RGB observation attaches at the complete join of the alternate-model branch without spanning interior branch targets.
+- **Independent decal wire protocol (`0x1022`–`0x1025`):** Commands `0x1022` GET, `0x1023` QUOTE, `0x1024` COMMIT, and `0x1025` paged owned catalogue (`include/sdgo/layered_decal.h`, `layered_decal_wire.h`). Schema v3 uses a 40-byte header plus 72 bytes per layer (`1480` bytes for 20 layers; max `1768` bytes for a full quote) inside the unchanged fixed carrier. Quotes canonicalize float values and bind actor, unit, revision, draft, and policy to an idempotent short-lived token.
+- **Cross-part seam math & rendering:** Fixed armor groups are derived from native parent links, full animation clip bindings, and local tracks (never a single equal pose), keeping bones/moving joints separate and projecting derived vertices in each part's local space with per-draw drift bounds. Battle visibility checks covered material groups, honors native opacity/cloaking/cubemap reflection, and never indexes beyond the three native decal material slots.

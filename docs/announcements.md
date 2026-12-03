@@ -1,114 +1,42 @@
 # Scheduled announcements
 
-[简体中文](announcements.zh-CN.md) · [Back to the feature index](../README.md)
+[简体中文](announcements.zh-CN.md) · [Back to the feature index](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/README.md)
 
-Shows owner notices and a daily news digest on the login page and in game. By default the digest appears once at
-login and in-game notices are off.
+Display server-owner notices and a daily news digest on the login screen (in the native announcement drawer) and inside the game (in the native left-side GM text panel). By default, the daily news digest appears once at login and in-game notices are off.
 
-## Use
+## Panel layout and separate save buttons
 
-Open **SDGO Mod Manager → Owner tools → 公告与展示规则**, select the client directory,
-then add a rule and save all rules. The client loads saved rules automatically;
-Manager can be closed afterwards. Install the server owner's client package or
-update on each player's machine to distribute the shared rules.
-The panel can also export the saved announcement package. Other clients can
-install it through Manager's standard package import after closing the game.
-The package includes the Mod, rules and login pages; local counts stay local.
+Open **SDGO Mod Manager → 服主工具 → 公告与展示规则** (Announcements & display rules):
 
-The login location embeds Windows' web control in the client's original announcement drawer,
-with its native open and close buttons. The
-in-game location uses the original left-side GM text panel, including its native
-animation and pagination. Rules support titles and plain text; text is escaped
-for the login page. Authored rules start empty. Dynamic public news is enabled
-by default and can be disabled independently of authored announcements.
+1. **Setup**: Expand **`先选择游戏目录与现有配置`** / **`目录与配置位置`**, pick **`要配置的游戏客户端目录`** (Game client directory to configure), and click **`保存位置设置`** (Save locations).
+2. **Two independent sections and save buttons**:
+   - **Top card — `每天变化的资讯` (Daily dynamic news)**: Configure news settings and click **`保存资讯设置`** (Save news settings). Click **`立即获取并预览`** (Fetch now & preview) to warm the cache immediately, or **`启动 Manager 定时更新`** / **`停止 Manager 定时更新`** (Start/Stop Manager periodic refresh).
+   - **Lower area — Manual notices**: Set the global **`时区（留空跟随服务器本地；中国时间填 480）`** (Timezone; leave empty for server-local, e.g., `480` for UTC+8), add or edit notices, and click **`保存全部公告规则`** (Save all notice rules) in the bottom save bar.
+   - **Hot reload**: Once the announcements Mod is installed (a client restart is only needed on initial Mod install or upgrade), **saved rules and news settings reload automatically into the running client within ~1 second**—no client restart required.
+
+## Quickstart: publish a maintenance notice (4 steps)
+
+1. Scroll below the **`每天变化的资讯`** card and click **`新增公告`** (Add notice).
+2. Expand the new rule, ensure **`启用此公告`** (Enable this notice) is checked, fill in **`标题`** (Title) and **`正文（最多 960 字，游戏内自动分行翻页）`** (Body; up to 960 chars), and choose **`展示位置`** (**`登录界面公告`** login screen and/or **`游戏内左侧公告`** in-game GM panel).
+3. Select **`触发事件（任一满足）`** (Trigger events: enter location, timer, login, lobby, room, battle start, battle end), **`星期`** (Weekdays), daily time window (`00:00`–`00:00` = all day; cross-midnight counts under the start day's date/weekday), and display limits (`0` = unlimited).
+4. Click **`保存全部公告规则`** (Save all notice rules) in the bottom bar. To share the saved configuration with other clients, click **`导出已保存的公告配置包`** (Export saved announcement package) to download `SDGO-announcements.zip`; players close the game and install it via **`导入配置包`** (Import config package) under **`游戏功能`**.
 
 ## Dynamic news
 
-The same panel provides daily news, technology headlines, active Epic game
-giveaways and an occasional historical item. It previews the current cache,
-edits sources, categories, weekdays, daily windows, triggers and display limits,
-and offers a manual refresh. Manual notices win ties at the same priority.
+The **`每天变化的资讯`** card fetches daily news (**`每日新闻`**), tech headlines (**`科技资讯`**), active Epic giveaways (**`游戏限免`**), and today in history (**`历史上的今天`**):
 
-The login digest defaults to three news and two technology headlines, once per
-day and process, displayed for 25 seconds. In-game notices are disabled by default
-and no in-game triggers are selected. New authored rules also select only the login
-location, with a limit of one per day and process. Enable in-game notices and choose
-triggers explicitly to use them. Their optional limits are five cards per day, three
-per process, with at least ten minutes between cards and ten seconds per native page.
-The lobby-only restriction remains available and can
-be changed in the panel; otherwise a room/battle trigger waits for the lobby.
-Intervals and read state belong to the client installation, not a server account.
+- **Default behavior**: Login briefing shows 3 news + 2 tech headlines once per day/launch for 25 seconds; in-game tips are off by default (and when enabled, **`仅在大厅显示资讯`** keeps prompts in the lobby). Manual notices always beat dynamic news at equal priority.
+- **Caching & giveaway accuracy**: Clients fetch asynchronously on a bounded background thread (default every 6 hours, 48-hour max cache lifetime). Failed sources fall back to recent valid cache; expired news, mismatched history dates, and inactive/permanent-free giveaways are excluded. Giveaway validity is checked strictly against explicit start/end timestamps rather than trusting an upstream `is_free_now` flag, and offer deadlines stay separate from cache expiration.
+- **API sources**: Expand **`资讯来源（免费公共实例／自建接口）`** to list up to three fallback root URLs compatible with the open-source [60s API](https://github.com/vikiboss/60s) (HTTPS without URL credentials/tokens, or literal loopback HTTP for local endpoints; pick public instances from the [public list](https://docs.60s-api.viki.moe/7306811m0) or self-host). No account, hangar, or battle data is ever uploaded.
+- **Manager background refresh**: Stop the **`公告资讯更新`** service (**`停止 Manager 定时更新`**) before switching the configured client directory.
 
-Clients perform bounded background fetches when their cache needs refreshing;
-the render/login thread does not wait for the network. The default refresh
-interval is six hours and content lifetime is at most 48 hours. Source failure
-retains recent cache; expired news, mismatched history dates and inactive/future
-giveaways are excluded. Giveaway validity uses the explicit start/end timestamps,
-not an upstream `is_free_now` flag. The actual offer deadline is distinct from
-the cache expiration time. Dates and source names are retained; a previous-day
-digest is never relabeled as today's news.
+## Display rules, limits, and timezone
 
-Two keyless community instances of the open-source [60s API](https://github.com/vikiboss/60s)
-are configured for ordered fallback. Public instances have no availability
-guarantee. Choose compatible instances from the project's
-[public list](https://docs.60s-api.viki.moe/7306811m0), or a self-hosted endpoint.
-The upstream main demo domain is intended for development and is not a default
-production source. Public endpoints must use HTTPS without URL credentials or
-query tokens; literal loopback HTTP is also available for local endpoints.
-Responses have size, structure and timeout limits, and fetched text is escaped
-before it enters the login page. No account, inventory or battle data is sent.
+- **Priority & timing**: Higher **`优先级（0–100，越大越先）`** runs first (ties broken by editor order, and **`上移`** / **`复制`** / **`删除`** adjust order/clones). An already visible native notice finishes before the next starts; queued event notices expire if their time window closes while waiting.
+- **Shared client-local counters**: Session, daily, and total limits are tracked per client installation (shared across login and in-game locations for the same rule). Editing text keeps counts; use **`复制`** for a fresh rule identity with independent counts.
+- **Timezone**: Leaving **`时区`** empty uses the server-local timezone of the machine running Manager; entering a numeric UTC offset (e.g. `480` for UTC+8) overrides it explicitly and distributes that resolved offset to clients.
 
-The optional **公告资讯更新** service uses the normal Manager background-services
-controls. It keeps the selected installation's cache warm while Manager is open;
-the client's own finite fetches remain available after Manager closes. Stop this
-service before changing the selected client directory. Source/cache status and
-article preview stay in the announcement panel.
+## Technical details
 
-## Display rules
-
-Each rule combines an optional date range, selected weekdays and a daily time
-window with one or more events: entering the location, periodic evaluation,
-successful login, entering a lobby or room, battle start and battle end. Events
-are alternatives; date, weekday, time, interval and count limits must all match.
-Login rules use entering the login location and periodic evaluation. The other
-events belong to the in-game location. A window includes its start and excludes
-its end. Equal times mean all day; a window crossing midnight belongs to the
-date and weekday on which it starts. The configured UTC offset defines dates.
-
-Higher priority runs first, with editor order breaking ties. Native notices
-already being shown finish first. Event notices wait while the panel is busy,
-and expire if their time window closes before they can be shown. The interval
-sets the minimum time between displays of the same rule. In-game duration is
-per native text page; login duration is for the whole notice. An active native
-page finishes its display when the triggering window ends.
-
-## Limits
-
-Per-start, per-day and lifetime limits are optional; **0 means unlimited**.
-Counts belong to this client installation, persist locally for daily/lifetime
-limits, and are shared between both locations for the same rule. They are not
-account-level server statistics. Editing text keeps the rule's counts. Copy a
-rule to create a new identity with independent counts. Login counts require the
-native browser to expose the actual visible document; game counts require the
-original GM renderer to consume the queued notice.
-The limits count automatic delivery. The native login buttons also allow a
-player to reread the current notice. Server-originated immediate GM broadcasts
-continue through the original broadcast queue.
-
-## Configuration files and compatibility
-
-Shared authoring inputs are `rules.json`, `runtime.ini`, `news-settings.json`,
-`news.ini` and generated manual `pages`
-under the Mod directory. Framework updates preserve authored rule files.
-Counters and fetched cache/pages remain under `sdgo/local-state` and are not
-included in the exported configuration package. Saving
-uses a revision check to prevent overwriting another editor's changes. Changes
-apply to subsequent display decisions; an already displayed notice completes
-its native animation. The supported client build is checked through verified
-symbols. Login notices use the Windows ATL/WebBrowser components; in-game text
-uses a separate native path. Installing or updating the Mod requires restarting
-the client; saved rules then reload automatically.
-
-## Timezone
-
-An unset announcement timezone follows the local timezone of the server running this server owner’s Manager. A numeric UTC-minute offset is an explicit instance override (for example, 480 for UTC+8). Saving or exporting resolves that server-local offset for the distributed client configuration.
+- **Files**: Shared authoring inputs live in `rules.json`, `runtime.ini`, `news-settings.json`, `news.ini`, and generated `pages/` under the Mod directory (preserved across framework updates). Local counters and fetched cache/pages stay under `sdgo/local-state` and are excluded from `SDGO-announcements.zip`.
+- **Native integration**: Login notices embed Windows ATL/WebBrowser controls inside the native announcement drawer (plain text is HTML-escaped); in-game notices queue into the native GM text renderer while leaving server-originated immediate GM broadcasts untouched. Supported client builds are verified via symbols, and saves use revision checks to prevent concurrent overwrites.

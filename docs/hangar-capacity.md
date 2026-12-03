@@ -1,66 +1,38 @@
 # Automatic native hangar capacity
 
-[简体中文](hangar-capacity.zh-CN.md)
+[简体中文](hangar-capacity.zh-CN.md) · [Back to the feature index](../README.md)
 
-`hangar_capacity` is a WorldServer Mod that ensures at least **1200 total hangar
-slots** before the native inventory-capacity query completes. New and existing
-accounts use the same policy. The ordinary client initializes its own native
-pages; no client Mod, launcher, new port or FRP configuration is needed.
+`hangar_capacity` is a WorldServer Mod that automatically ensures **at least 1200 hangar slots** for both new and existing accounts on login. Players use their ordinary client with no client Mod, extra ports or special launcher required.
 
-Install a build containing `hangar_capacity` with the normal server installer:
+| Item | Details |
+|---|---|
+| Who configures it | Server owners |
+| Where | WorldServer (`hangar_capacity`) |
+| Effect | Guarantees at least `1200` hangar slots on each account's next login |
 
-```powershell
-powershell -ExecutionPolicy Bypass -File install_server.ps1 -ServerRoot "D:\Server\WorldServer" -Role World
-```
+## Setup
 
-Install into a stopped instance. The feature defaults to **off**: turn on
-**自动机库容量** for that WorldServer in SDGO Mod Manager, then start it normally.
-The two timeouts are developer settings shown after **显示开发信息**.
-The host's own `<exe-name>.ini` must contain `[DB Game] DBName`; the Mod borrows
-the already authenticated native SQL session and does not copy credentials.
-SQL table read/update and slot-pool insert rights are required.
+1. Install a server build containing `hangar_capacity` into a stopped WorldServer directory (for example, `powershell -ExecutionPolicy Bypass -File install_server.ps1 -ServerRoot "D:\Server\WorldServer" -Role World`).
+2. Confirm that the server's `<exe-name>.ini` contains `[DB Game] DBName` and that its SQL login has read, capacity-update and slot-pool insert permissions.
+3. Open **SDGO Mod Manager**, select that WorldServer under **`管理对象`** (Target host), and go to **`游戏功能`** (Game features).
+4. Switch on **`自动机库容量`** (Automatic hangar capacity) — it defaults to **off**.
+5. Restart WorldServer.
 
-The first inventory load for each account performs a bounded, transactional
-policy: validate the database/schema/getter signature, fill missing slot numbers
-1..1200, and raise that account's `ExpandSlotCount` to 1176 if lower. Native total
-capacity is **24 + ExpandSlotCount**. Larger valid saved values are retained;
-this feature creates no capacity above 1200. It creates no owned-unit rows.
-Native SQL procedures, inventory, wallets and active-unit selections are not rewritten.
+## How it behaves
 
-Failures roll back the policy and use the native database-failure reply rather
-than publishing a partially prepared inventory. The same account can retry.
-Transaction/implicit-transaction sessions and incompatible database layouts are
-rejected. Error logs omit account identities, SQL text and credentials.
-It also rejects enabled DML triggers on the two capacity tables, and
-identity/computed slot or expansion columns, so an unknown database addon cannot
-silently change unrelated data through this policy.
+- **Applies on next login:** Capacity is checked and raised right before an account's initial inventory allocation. Already logged-in players see `1200` slots on their next normal login; live sessions are not resized mid-login.
+- **Non-destructive:** Accounts that already have `1200` or more slots keep their larger capacity. The Mod never creates units, never alters wallets or active sortie selections, and never shrinks capacity if you disable or uninstall it later.
+- **No custom capacities above 1200:** Online growth and capacities beyond `1200` are not supported by this Mod.
 
-| Setting | Default | Meaning |
-|---|---:|---|
-| `LockTimeoutMs` | 1000 | SQL policy lock wait, 0..5000 ms |
-| `QueryTimeoutSeconds` | 3 | Per-command timeout, 1..10 seconds; must exceed lock wait |
+## Technical details
 
-Capacity is applied before the client's initial inventory allocation. An
-already initialized client sees the new policy on its next normal login;
-a live inventory is not resized. Disabling/uninstalling stops
-future policy calls. Added slots and acquired units remain saved, with no
-automatic shrinking or destructive rollback.
-
-The unique native count adapter is separate from the rank and starter-profile
-hook sites. Hangar Manager's native 1200-slot preference remains applicable.
-Custom capacities above 1200 and online growth are not supported.
-
-Developers can run the opt-in SQL suite against a locally cached SQL Server
-Docker image. It creates a new ownership-labeled container with no published
-ports, uses temporary random credentials, and removes only that container:
-
-```powershell
-python tests/run_hangar_capacity_sql_test.py --build-dir "D:/Source/build" --config Release --work-root "D:/Source/buildwork/hangar-capacity-sql" --image "<local-sql-image>"
-```
-
-Build `hangar_capacity_sql_emit`, `hangar_capacity_sql_test`, `hangar_capacity`
-and `sdgo_core` first. This fixture never reads a real WorldServer INI or connects
-to an existing game database.
-
-The [native contract](investigations/hangar-capacity-native.md) records the
-1200-slot boundary, packet/adapter ABI and symbol verification command.
+- **Database policy & native formula:** On each account's first inventory-capacity query, `hangar_capacity` borrows the authenticated native SQL session (without copying or logging credentials) inside a bounded transaction: it validates the database name, schema and native capacity getter signature, fills missing slot numbers `1..1200` in `tbl_UserUnitSlotNumberList`, and raises `ExpandSlotCount` to `1176` if lower (native total capacity is `24 + ExpandSlotCount`).
+- **Safety checks & rollback:** Any active/implicit transaction, enabled DML trigger on the two capacity tables, identity/computed capacity column, or schema mismatch causes an immediate rollback and returns the native database-failure reply so the account can safely retry without partial state. Error logs omit account identities, SQL text and credentials. The hook site is independent of rank and starter-profile hooks, and works alongside `hangar_manager`.
+- **Developer settings (`mod.ini`, visible under `显示开发信息`):**
+  - **`容量事务锁等待（毫秒）`** (`LockTimeoutMs`, default `1000`, `0–5000` ms)
+  - **`容量命令超时（秒）`** (`QueryTimeoutSeconds`, default `3`, `1–10` s; must satisfy `LockTimeoutMs < QueryTimeoutSeconds * 1000`)
+- **SQL test suite & contract:** Build `hangar_capacity_sql_emit`, `hangar_capacity_sql_test`, `hangar_capacity` and `sdgo_core`, then run against a locally cached SQL Server image:
+  ```powershell
+  python tests/run_hangar_capacity_sql_test.py --build-dir "D:/Source/build" --config Release --work-root "D:/Source/buildwork/hangar-capacity-sql" --image "<local-sql-image>"
+  ```
+  See the [native contract](investigations/hangar-capacity-native.md) for the 1200-slot boundary, packet/adapter ABI and symbol checks.

@@ -2,74 +2,46 @@
 
 [简体中文](native-data-guard.zh-CN.md) · [Back to the feature index](../README.md)
 
-## What it does
+Prevents client crashes caused by missing unit data or premature page/room actions during login inventory sync, and keeps crash reports accurate.
 
-Fixes client crashes when unit data is missing or unit management is still waiting for data, and keeps crash logs accurate. The client Mod `native_data_guard` handles these cases:
+| mod | host | part |
+|---|---|---|
+| `native_data_guard` | client | the whole feature |
 
-- Funnel mount names accept indices 1–6. Other indices return the game's empty result, so an invalid mount cannot read outside the name array.
-- Multi-target beam damage keeps the native twelve-target bank shared by both hit-collection passes. When the earlier pass has filled the bank, the sorted actor pass follows its original finish path before another damage write can overwrite the stack.
-- Missing name records use `未命名` (unnamed) in the two native display formats. Valid names keep their original records.
-- If a unit's primary information record is unavailable, the detail page skips that refresh before either its normal or transform readers can dereference null. A later native selection or refresh uses the original display path once the record exists.
-- A missing derived record during unit-information refresh follows the game's existing zero-denominator path and retains the default percentage instead of reading a null pointer.
-- When a model has no optional transform metadata, its base-model loading continues through the original finalization and completion steps.
-- Native exception reporting walks a separate context copy, so its exception address, access type, module range and registers remain the original pre-walk values.
-- Access violations also retain readable live host instruction bytes, including installed hooks. The verified model-node dispatch fault adds a bounded window of node pointer values; an unmatched layout or unreadable range stops that diagnostic read.
-- When unit management waits for inventory data, the service keeps its own native-cloned message instead of retaining the dispatcher's temporary object.
-- Model material lookups check the actual native container before reading a slot. Missing optional decal materials advance to the next slot while retaining the model's original commit and finalization path. This shared lookup protects unit presentations used by the encyclopedia, capsule previews and other native pages.
-- Room cameras accept only the native 0–29 sample range. An invalid drag or slider result retains the prior selection. A missing model or invalid camera state skips that frame's camera update; later ready frames use the original update normally.
-- During login inventory sync, bottom-bar navigation, the top channel buttons and the encyclopedia all wait for the current native receiver to finish. My Room can still start the original slot-count request. As soon as the client allocates the inventory and requests its first page, My Room also waits, even while the cursor is zero. This keeps two native receivers from fetching the same page and triggering the “abnormal game environment” shutdown warning. Changing the page or inventory owner cancels a stale request.
-- Joining a room from the live room list uses the same inventory completion boundary. Repeated early clicks retain the last room identity; after loading, the current list is searched again before the original join business runs once. A room that disappears, an ambiguous list or a changed page/session cancels the stale request.
+## What it fixes
 
-These protections do not supply missing models, add units, change weapons, or alter battle rewards. They cover the named data paths; unrelated client faults need their own diagnosis.
+The client mod `native_data_guard` guards several native data and UI-lifecycle paths that can crash or disconnect the unpatched game:
 
-## Use
+- **Funnel mount names:** accepts only valid mount indices 1–6; invalid indices return an empty name instead of reading past the table.
+- **Multi-target beam damage:** ends hit settlement cleanly when a piercing beam hits more than 12 targets instead of crashing out of bounds.
+- **Missing unit names and info records:** displays `未命名` (unnamed) when a name record is missing, skips a detail-page refresh when a unit's primary record is unavailable, and keeps the default percentage when a derived record is missing.
+- **Incomplete model metadata:** allows base-model loading to finish normally when optional transform metadata is absent, and skips missing optional decal-material slots across unit previews (encyclopedia, capsule previews, and similar pages).
+- **Room camera bounds:** constrains room camera selection to indices 0–29 and skips frame updates while the camera model or state is not ready.
+- **Unit management & login inventory sync:** prevents crashes while unit management waits for data, and makes bottom-bar navigation, top channel buttons, the encyclopedia, My Room (once pagination starts), and room-list joins wait until initial login inventory sync finishes—preventing duplicate requests and the "abnormal game environment" shutdown warning. Changing pages or sessions cancels stale pending requests.
+- **Accurate crash reports:** isolates stack-walking context changes so crash logs record the original exception address, access type, registers, and live instruction bytes at the fault site.
 
-Install the server owner's client package or update. The Mod starts automatically on the supported client and appears under **修复归档** (fix archive) in Mod Manager. It has no gameplay settings. Restart the client after installing or updating it.
+These guards do not supply missing models, add units, change weapons, or alter battle rewards; unrelated crashes still require separate investigation.
 
-The supported host is `GOnline-54BE1568-00C97000`. The framework checks the named instruction signatures before activation. A different client or a conflicting patch must be reviewed before use.
+## Installation and status
 
-## Logs
+This fix installs automatically with the client framework (or via the server owner's client package or update) and takes effect after restarting the client. In SDGO Mod Manager it appears under **`修复归档`** (Fix archive) as **`原生数据与生命周期崩溃修复`** with **`自动生效`** (Automatic) and no user settings.
 
-The framework log contains `native data guards active` when activation succeeds. Missing names, information records and optional transform records produce bounded warnings. Valid data does not produce a warning per frame. A native exception also records the original pre-walk registers and access address in the framework log.
+It targets `GOnline-54BE1568-00C97000` and verifies all required instruction signatures before activating; unsupported builds or conflicting patches are skipped. For troubleshooting, click **`显示开发信息`** (Show developer info) to temporarily toggle it off and restart the client.
 
-`base information unavailable` identifies a skipped primary-record refresh and includes the unit ID. After loading, select the unit again or reopen unit management. If the warning persists, the server owner needs to check the unit's client resources; the guard does not create missing content.
+## Logs and troubleshooting
 
-For another crash, retain the current native exception log and both current and previous framework logs before restarting repeatedly. Match the session and timestamps; copied client folders can contain historical exception records from another installation.
+- `native data guards active`: confirms activation in `sdgo\logs\sdgo.log`.
+- `base information unavailable`: a detail-page refresh was skipped for a unit whose primary record was missing (logged with the unit ID). Reselect the unit after loading finishes; if it persists, the server owner needs to check that unit's client resources.
+- `wait-room camera sample` / `wait-room camera data is not ready`: bounded warnings when an out-of-range camera index was rejected or a camera frame was deferred.
+- For any remaining crash, keep the native exception log together with both `sdgo\logs\sdgo.log` and `sdgo\logs\sdgo.prev.log` before restarting repeatedly, and verify timestamps match the current installation.
 
-`wait-room camera sample` identifies a rejected camera index. `wait-room camera data is not ready` means the current update was deferred until a later frame. Both warnings are bounded. Missing material slots are counted by the developer observer without logging every lookup.
+## Technical details
 
-## Developer notes
-
-The funnel lookup's original condition admits any signed index because it uses an OR instead of the intended bounded range. A signature-checked two-byte branch correction sends invalid indices to its existing empty-result path.
-
-The two display-name callers are checked by return address. Their silent preflight reproduces the native type-2/type-24 lookup key; a missing record receives a packed immutable text record with text at byte 13. Other callers and valid records retain native lookup behavior.
-
-The model-loading guard acts after primary model loading, at the optional transform-record read. It preserves the live x86 context and continues at the original finalizers on a null record. It does not skip the entire loading job or replace a unit with a different one.
-
-The information-page guard acts at the first read after the derived-record lookup. A null result supplies a zero record only to the displaced native read, so the following code takes the game's existing default-percentage branch. Valid records and the original formula are unchanged.
-
-The whole-detail entry separately preflights the primary type-2 key at receiver `+0x114` with the native silent lookup. The shipped error path otherwise retains a null base record, reads it at `+0x13C` in transform mode, or passes it to later detail readers. A miss returns without modifying the receiver or invoking those readers. Successful lookups delegate once to the original function; there is no failure latch, so later callbacks can refresh normally. The original secondary transform lookup and its base-record fallback remain unchanged.
-
-The unit-management lifecycle guard acts only on the verified deferred-message slot. It invokes the message's native clone virtual before the dispatch callback returns, deep-copies that owned message when the service is copied, and releases a still-pending copy during replacement or teardown. Replacement, service copy and teardown each use independent ownership; the shipped loading-completion path continues to clone the message into its queue and destroy the service-owned copy once.
-
-The exception-report guard wraps the native writer and, only for that thread and invocation, redirects the writable `DBGHELP!StackWalk` `ContextRecord` to an independent copy. The original writer retains its stack trace and report flow, while the walk can no longer mutate the registers printed afterward.
-
-`native_data_guard_actual_dll` exercises the built DLL and its actual site stubs, including deferred-message save, replacement, service copy, normal completion and teardown. When this Mod is installed, the native GameTest bootstrap also exercises the host's funnel, name-format and information-refresh functions before continuing through its authenticated room/battle flow. The information refresh uses private display receivers and checks the original default-percentage output without editing a live unit or table. `SdgoNativeDataGuardGetStatusV1` and `V2` preserve their existing observer ABIs; `SdgoNativeDataGuardGetStatusV3` adds read-only counters for deferred native message copies, replacements, copy failures, native completions and currently outstanding owned messages.
-
-The actual-DLL test also covers missing primary records in both detail modes, an unavailable grid, an empty lookup result, unchanged page state, and resumption on a later valid callback. The native bootstrap invokes the real whole-detail entry with private receivers and an unavailable key in both modes. `SdgoNativeDataGuardGetStatusV4` adds the skipped primary-record count while retaining the earlier exports.
-
-The material guard validates the two native CModel vector triplets and delegates valid lookups, including the separate shared-resource branch, once to the original implementation. Its decal-result site skips only the unavailable slot and continues at the original loop increment, before the original finalizers. It does not replace materials or alter asset identifiers. `native_material_guard_actual_dll` executes the built lookup and x86 result-site branches with empty, short, malformed and valid containers.
-
-The wait-room camera reads a 30-sample table. Both the selection setter and frame update enforce that range; no out-of-range value is written back and no fallback sample is invented. The camera model must also exist before the native update runs. The same update is reached by the native wait-room main states rather than being restricted to a single menu button.
-
-`SdgoNativeDataGuardGetStatusV5` adds unavailable-material, skipped-decal, rejected-camera-index and skipped-camera-update counters while retaining V1–V4. The native bootstrap exercises the genuine hooked entries with private material, selection and unloaded-room receivers; it does not modify a live unit, camera selection or data table.
-
-The initial-inventory guard reads the native `CUnitInfo+0x20` completion flag. It acts at the bottom menu and encyclopedia entry, before navigation changes the packet consumer. My Room remains available to start initial loading. Once an inventory page has advanced the native cursor, a My Room click waits for completion so the new page cannot send a second request for the same cursor. The original server error handling stays in effect.
-
-A pending menu action retains only the application, inventory owner, source page and action number. After normal native frame updates and validation, it resolves the currently registered menu and control and delegates through the original menu callback, preserving its parent and starter-busy checks. A rebuilding, temporarily disabled or busy menu can wait; changing the application, inventory or page cancels stale intent. The encyclopedia opens once at the same completion boundary. No temporary message or widget pointer is retained.
-
-`SdgoNativeDataGuardGetStatusV6` adds waiting, resume and catalog-cancellation counters while retaining earlier exports. Actual-DLL tests cover capacity and pagination phases, MyRoom bootstrap, busy callbacks, rebuilt menus and changed page/owner identities. The separate native `early_navigation_before_inventory` scenario checks genuine terminal replies, completion flags, guard triggers, target readiness and normal recovery.
-
-The room-row join entry is guarded separately from the navigation that opens the list. A pending join retains the room ID and the application, inventory and page-owner identities, never a list index or service pointer. Resume resolves a unique live list and finds that ID again, so row reordering or service reconstruction cannot select a different room. Original room availability and join checks remain in the native business function. The actual-DLL tests include row reordering, replacement services, missing or duplicate rooms, cancellation and unchanged x86 call boundaries.
-
-The native beam path shares a twelve-entry damage/message bank between an earlier hit pass and the subsequent sorted actor pass. Only the first pass originally checked the accumulated count. The guard checks the same count before the second pass calls the damage writer, and rejoins the original finish path when the bank is full. It preserves target ordering, the in-range damage calculation and the caller's cleanup. It does not repair a corrupted stack after the write. `SdgoNativeBeamTargetGuardGetStatusV1` separately reports the capacity and the number of bounded loops. The actual-DLL test covers counts 0, 1, 10, 11, 12, 13 and 255; mixed-pass exhaustion; stack-cookie protection; and unchanged GPRs, stack, flags, x87/SIMD state and thread error. These ABI tests do not establish a particular imported skill's combat behavior.
+- **Funnel mount check:** a signature-checked two-byte branch fix corrects the original `OR` condition so signed indices outside 1–6 take the existing empty-result path.
+- **Display names:** return-address-scoped preflights reproduce the native type-2/type-24 key and substitute a packed immutable text record (`未命名`) at byte 13 on misses.
+- **Model & derived-record guards:** the model-loading guard preserves the live x86 context and jumps to the original finalizers when the optional transform record is null; the info-page guard supplies a zero record to the displaced read so the existing zero-denominator branch runs.
+- **Whole-detail entry:** preflights the primary type-2 key at receiver `+0x114` using the native silent lookup and returns early without mutating the receiver when absent (preventing null reads at `+0x13C` in transform mode or downstream readers), with no failure latch so later valid callbacks succeed.
+- **Unit-management lifecycle & exception context:** clones deferred messages via the native clone virtual on dispatch, deep-copies on service copy, and releases pending copies on replacement or teardown. Exception reporting redirects `DBGHELP!StackWalk`'s `ContextRecord` to a thread-local copy so pre-walk registers remain intact, while capturing readable live host bytes and bounded model-node dispatch pointers when applicable.
+- **Material & room-camera guards:** validates the two native `CModel` vector triplets and skips only unavailable decal slots before the original loop increment; both the 30-sample camera setter and frame update enforce `0..29` and require a valid camera model.
+- **Initial inventory & room-join boundary:** reads `CUnitInfo+0x20` to defer bottom-bar, encyclopedia, My Room (post-cursor-advance), and room-row join actions, storing only application/inventory/page identities (plus room ID for joins) rather than widget or list-index pointers, and resolving live targets on completion.
+- **Multi-target beam bank & observers:** checks the accumulated count in the shared 12-entry damage/message bank before the second sorted actor pass writes damage, jumping to the original finish path when full. Read-only observer exports `SdgoNativeDataGuardGetStatusV1` through `V6` and `SdgoNativeBeamTargetGuardGetStatusV1` report guard counters without mutating game state.

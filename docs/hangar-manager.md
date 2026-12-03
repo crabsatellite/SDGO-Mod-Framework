@@ -1,100 +1,82 @@
 # Hangar manager
 
-[简体中文](hangar-manager.zh-CN.md)
+[简体中文](hangar-manager.zh-CN.md) · [Back to the feature index](../README.md)
 
 ![Duplicate-unit exchange preview and cancellation](hangar-manager-demo.webp)
 
-The client mod `hangar_manager` adds **Sort** and **Exchange duplicates** buttons next to the lock and
-dismantle buttons on the game's unit-management page. Everything happens in that native page; there is
-no separate window, overlay or hotkey, and the Manager does not need to stay open. Sorting and GB batch
-exchange run on the server, so the owner installs the server adapter first.
+`hangar_manager` adds **`一键整理`** (Sort) and **`重复兑换`** (Exchange duplicates) buttons directly on the game's **`机体管理`** (Unit management) page, next to the native lock and dismantle controls. There is no separate window, overlay or hotkey, and **SDGO Mod Manager** does not need to stay open while playing.
 
-## Sort
+| Item | Details |
+|---|---|
+| Who configures it | **Owners** install the server channel once; **players** enable the client Mod and set preferences |
+| Where | Client (`hangar_manager`) + Server channel (**`机库整理与批量回收服务端`**) |
+| Effect | Sorts all units on the server and batch-exchanges duplicate units for GB or EXP capsules |
 
-The server orders all units by grade (S/A/B/C), sub-level, unit number, acquisition time and instance
-ID, changing only slot numbers. Locks, sortie units, decks, training and other unit data are kept.
-Sorting also raises the registered capacity in six-slot blocks to fit the inventory, up to 1200
-(an imported inventory larger than `24 + ExpandSlotCount` can crash the native login slot writer).
-The page shows "sorting on the server" until the server answers; the hangar then refreshes in place with the new order (no re-login). If the server refuses, nothing changes and the page says so; only when its answer or the refreshed slot pages cannot be confirmed does the page ask you to log in again.
+## Owner setup: install the server channel
 
-## Exchange duplicates
+Sorting and GB batch exchange run inside a server-side SQL transaction, so the server owner installs the server channel first (no WorldServer restart required):
 
-- Copies are counted by unit number; at least two of each are kept by default (`KeepCopies`, 1–20),
-  and protected copies count toward that. Paint variants count as the same unit; lock any copy you
-  want to keep.
-- Locked, sortie, deck, rental and trained units are never exchanged. Units loaded by the installed
-  `unit_catalog` are added automatically when their native grade has one unambiguous reward rule;
-  unknown or conflicting grades are skipped.
-- Choose native GB or the native item reward (usually experience capsules). The server's
-  `tbl_UnitGradeInfo` and native dismantling decide the actual reward.
-- Preview and the first confirmation delete nothing; two confirmations are required.
+1. Open **SDGO Mod Manager** and click **`我是服主：显示服主工具`** (I am the owner: show owner tools) if **`服主工具`** (Owner tools) is collapsed.
+2. Open **`服主工具`** -> **`机库整理与批量回收服务端`** (Hangar sort & batch recycle server).
+3. Choose the server INI that contains **`DB Game`**, **`DB Member`**, and **`DB StoreBilling`** on the same SQL instance, then click **`保存位置设置`** (Save path settings).
+4. Click **`检查服务端`** (Check server) to verify the database layout, then click **`安装或更新服务端`** (Install or update server).
+   - It takes effect immediately without restarting WorldServer, and normal native mail keeps working.
+   - To uninstall later, click **`移除排序通道`** (Remove sort channel) — the original mail procedure is restored while the audit history table is preserved.
+5. Distribute the client package containing `hangar_manager` (included in the Full framework package, or importable via **`导入配置包`** in Manager).
 
-**GB batch exchange** builds the list from the native inventory summary. After confirmation the exact
-instances, unit numbers and slots go to the server, which rechecks ownership, protection, KeepCopies and
-rewards, dismantles natively and credits GB in one transaction. Incomplete or stale lists and any failure
-change nothing; repeated submissions do not pay twice. When the server has answered every message, the exchanged units disappear from the page and the GB balance updates in the same session.
+## Player setup & settings
 
-**Item exchange** keeps the native per-unit flow and stops, without retrying, when a reply cannot be
-confirmed, the connection changes or the hangar is modified elsewhere. Confirmed steps are not undone.
+Players receive the Mod with the server owner's client package or update, or by importing the overlay via **`导入配置包`** (Import config package) in Manager.
 
-Leaving the unit-management page cancels an unconfirmed preview and restores the native buttons; reopening
-starts again from the preview.
+1. Open **SDGO Mod Manager**, select your client under **`管理对象`** (Target host), and open **`游戏功能`** (Game features).
+2. Make sure **`机库整理与回收`** (Hangar sort & recycle) is enabled, then click **`设置`** (Settings).
+3. Adjust your preferences:
+   - **`至少保留机体份数`** (`KeepCopies`, `1–20`, default `2`): minimum copies to keep per unit number.
+   - **`回收后整理机库`** (`SortAfterExchange`, default on): automatically sort movable units after an exchange finishes.
+4. Click **`保存设置`** (Save settings) and restart the game.
 
-## Install
+## In-game usage
 
-**Server:** in SDGO Mod Manager open **机库整理与批量回收服务端** (hangar server), choose the server INI
-containing `DB Game` and `DB Member` (same SQL instance) and install or update. Normal native mail keeps
-working. The same installation adds a server-side deletion guard: one SQL `DELETE` statement may remove
-units from only one account. Every allowed deletion writes the complete original unit row, UTC time and
-bounded SQL session/application/host metadata to a dedicated audit table. The panel reports only the
-guard state and audit-row count. Removing the adapter preserves that audit history. The panel can check
-the installed procedure and trigger hashes and restore the original mail procedure. No game server
-restart is needed.
+### Sort your hangar
 
-**Client:** players receive it with the server owner's client package or update. The Full framework package includes this mod
-(Base does not). Alternatively import the mod's overlay with **导入配置包** in the Manager, or close
-the client and run `install_hangar.ps1 -GameDir "D:\Games\SDGO"` from the standalone package
-(`-RefreshRules` refreshes the reward preview rules). Supported client: `GOnline-54BE1568-00C97000`.
+1. Open the native **`机体管理`** (Unit management) page and click **`一键整理`** (Sort).
+2. The page displays `"正在服务器整理"` (sorting on the server) — click **`停止整理`** (Stop sorting) if you need to cancel before completion.
+3. The server sorts all units by grade (`S/A/B/C`), sub-rank, unit ID, acquisition time and instance ID (changing slot numbers only; locks, sortie units, decks and training remain intact) and refreshes the hangar in place without requiring re-login.
 
-## Settings
+### Exchange duplicate units
 
-Under **机库整理与回收** in the Manager: **至少保留机体份数** (`KeepCopies`, default 2) and **回收后整理机库**
-(`SortAfterExchange`, default 1). `RequestIntervalMs`, `ReplyTimeoutMs`, `MaxSlots` and `RulesFile` are
-developer settings. The rules file only affects the preview; it cannot raise server rewards. Explicit
-rows in it take priority. At client startup, the Mod validates the installed `unit_catalog/catalog.bin`
-and supplements missing imported unit numbers by matching their verified native grade to an unambiguous
-rule in this file. A corrupt catalog is ignored, and a grade with conflicting reward rows is never
-guessed. Owners can export the base rules read-only with
-`python export_hangar_rules.py --server-ini "D:\Server\StoreServer.ini" --output units.tsv`
-(needs `pyodbc`; `--snapshot` reads table JSON instead).
+1. On **`机体管理`**, click **`重复兑换`** (Exchange duplicates).
+2. Choose **`预览换 GB`** (Preview for GB) or **`预览换经验胶囊`** (Preview for EXP capsules) to inspect the candidate list.
+   - Copies are grouped by unit number (different paint variants share the same unit number; lock any copy you want to keep).
+   - Locked, sortie, deck, rental and trained units are never exchanged.
+3. Click **`确认兑换`** (Confirm exchange), verify the list and counts, then click **`再次确认兑换`** (Confirm exchange again). Two confirmations are required before anything is exchanged.
+   - **GB batch exchange** runs in a single server transaction: if any item is stale or invalid, nothing is deducted; when complete, exchanged units disappear and your GB balance updates in place.
+   - **EXP capsule exchange** uses the native per-unit dismantle flow. Click **`停止后续请求`** (Stop remaining requests) at any time to halt subsequent requests (already confirmed steps remain final).
+   - Click **`返回机库`** (Return to hangar) or leave the page at any time before the second confirmation to cancel the preview and restore the native buttons.
 
-## Developer notes
+## Reward preview rules (`units.tsv`)
 
-- Sort and GB batch requests use the native mail send `0x0891` (345 bytes); the server derives the owner
-  from its own session and writes a separate receipt that the Manager reads back.
-- Live refresh: the World's `CRequest::ReqSendMsg` runs the mail procedure, which executes the hangar
-  command synchronously, and then answers each send with `0x06AD` (committed) or `0x079F` (refused). The
-  client Mod copies these replies from the native receive pre-handler (`hangar.packet_prehandler`). After
-  every expected `0x06AD` it requests each slot page with the native `REQ_UNIT_SLOT_PAGE` `0x04FF`
-  (page *p* = slots 6*p*+1–6*p*+6, read from the database by `sp_GetUserUnitPage_V2`), writes each `0x08F2`
-  record through the native `CUnitInfo::SyncFullData`, clears occupied slots that no page reported
-  (`hangar.slot_clear`), asks for the user info again (`0x06B3`) and waits for its `0x05C1` reply, which rebuilds the
-  active-unit record (whose slot moves with a sort) and the GB balance, before it redraws the page. A missing answer, a page error or a record
-  outside the client's allocated slots leaves the cache as it was and falls back to the re-login message.
-- The sort transaction changes only `tbl_UserUnits.UserUnitSlotNumber` and verifies all other columns.
-- The deletion trigger rejects a statement whose `deleted` set contains more than one `AccountNumber`.
-  Its audit insert participates in the caller's transaction, so a failed or rolled-back native operation
-  leaves neither an inventory change nor a misleading audit row. It records no SQL text or credentials.
-- Item exchange uses native dismantle `0x06D2` (19 bytes; reward 1 = GB, 2 = item) and detail `0x078B`
-  (14 bytes), always addressed by the stable `UserUnitNumber`.
+The client reads `sdgo/mods/hangar_manager/units.tsv` only to render the preview list (actual rewards always come from the server's `tbl_UnitGradeInfo` and native dismantling). Explicit unit rows take priority; imported units from `unit_catalog` are supplemented automatically when their native grade matches an unambiguous row.
 
-Build and test:
+Example `units.tsv` rows (tab-separated):
 
-```powershell
-cmake -S . -B build/hangar -G "Visual Studio 17 2022" -A Win32
-cmake --build build/hangar --config Release
-ctest --test-dir build/hangar -C Release --output-on-failure
+```tsv
+# unit_id	rank	subrank	GB	item_category	item_amount	name	item_name (UTF-8)
+10001	2	2	600	2220008	5	Gundam	经验胶囊 200 (Full)
+10002	3	2	1200	2220008	9	Full Armor Gundam	经验胶囊 200 (Full)
 ```
 
-Native mouse replay needs `-DSDGO_HANGAR_NATIVE_HOST="D:/Games/SDGO/GOnline.exe"` and the
-`hangar_native_input_replay` test.
+## Technical details
+
+- **Owner rule export & standalone install:** Server owners can refresh `units.tsv` read-only from the database with `python export_hangar_rules.py --server-ini "D:\Server\StoreServer.ini" --output units.tsv` (requires `pyodbc`, or use `--snapshot` for table JSON). Standalone client packages can also install via `powershell -ExecutionPolicy Bypass -File install_hangar.ps1 -GameDir "D:\Games\SDGO"` (`-RefreshRules` updates `units.tsv`). Supported client: `GOnline-54BE1568-00C97000`.
+- **Protocol & live refresh:** Sort and GB batch exchange travel over native mail send `0x0891` (345 bytes); the server derives the account from its own session and writes a receipt read by Manager. World's `CRequest::ReqSendMsg` executes the command synchronously and replies `0x06AD` (committed) or `0x079F` (refused). The client copies replies from `hangar.packet_prehandler`, requests slot pages via `REQ_UNIT_SLOT_PAGE` `0x04FF` (`sp_GetUserUnitPage_V2`), applies each `0x08F2` record through `CUnitInfo::SyncFullData`, clears stale slots (`hangar.slot_clear`), and re-requests user info (`0x06B3` -> `0x05C1`) to update the active sortie unit and GB balance before redrawing. Unconfirmed sync failures leave the cache intact and prompt re-login.
+- **Capacity safety & SQL guard:** Sorting updates only `tbl_UserUnits.UserUnitSlotNumber` and expands registered capacity in 6-slot blocks up to `1200` (preventing native login slot-writer overflow when imported units exceed `24 + ExpandSlotCount`). The server installer also adds a deletion guard trigger rejecting any SQL `DELETE` statement spanning more than one `AccountNumber` and logging full deleted unit rows plus bounded SQL session/app/host metadata to a dedicated audit table within the caller's transaction.
+- **Item exchange protocol:** Uses native dismantle `0x06D2` (19 bytes; reward `1` = GB, `2` = item) and detail `0x078B` (14 bytes) addressed by `UserUnitNumber`.
+- **Developer settings (`mod.ini`, shown under `显示开发信息`):** `RequestIntervalMs` (`150`, `50–10000`), `ReplyTimeoutMs` (`10000`, `1000–60000`), `MaxSlots` (`1200`, `1–65535`), `RulesFile` (`units.tsv`).
+- **Build & test:**
+  ```powershell
+  cmake -S . -B build/hangar -G "Visual Studio 17 2022" -A Win32
+  cmake --build build/hangar --config Release
+  ctest --test-dir build/hangar -C Release --output-on-failure
+  ```
+  Native mouse replay uses `-DSDGO_HANGAR_NATIVE_HOST="D:/Games/SDGO/GOnline.exe"` and the `hangar_native_input_replay` test.

@@ -2,65 +2,64 @@
 
 [简体中文](friend-unit-gift.zh-CN.md) · [Back to the feature index](../README.md) · [Friend list fix](friend-list-fix.md)
 
-Offer an owned unit to a mutually accepted friend. The gift transfers the same unit instance, preserving its level, progression, skills, parts, appearance and original acquisition date.
+Offer an owned permanent unit to a mutually accepted friend. The gift transfers the exact unit instance—preserving its level, progression, skills, custom parts, appearance, and original acquisition date—without duplicating the unit.
 
-The feature is off by default. Server owners turn on **启用好友机体赠送** (enable friend unit gifts) under
-**好友机体赠送** in SDGO Mod Manager and adjust eligibility there. The client shows the offer entry when the connected server supports and enables it. The gift preview reuses the native unit-acquisition card, showing its original model, weapons, skills and level. Unit selection, the optional note and confirmation use existing native controls and assets.
+- **Who configures it:** The server owner enables and configures eligibility in **SDGO Mod Manager** (off by default). Players send, receive, return, and inspect gifts entirely inside the game; no extra launcher or database setup is needed.
 
-Replies from other Mods sharing the carrier no longer overwrite the negotiated gift capabilities. Background detail reads and cached read failures also leave the friend-menu entry available. Opening an offer resumes a failed read-only request. Preview and confirmation still require complete selected-unit details and server approval; an unresolved previous mutation continues to block a new offer.
+## Send and receive in game
 
-When discovery receives no reply or its send fails, the client retries after 5, 15 and 60 seconds, then permits at most one retry per 60 seconds. Successful discovery restores the entry without another login. Only read-only discovery retries: it starts with the compatible short native request and expands only after verified server support. An explicit protocol rejection stops retries, and a disabled server policy keeps gifting disabled. Offers, acceptance and returns never resend automatically.
+### Sending a unit
 
-## Send and receive
+1. Right-click an accepted friend in the home screen's top-right **`USER LIST`** or the messenger, and choose **`赠送机体`** (Gift unit). Both online and offline friends can receive offers.
+2. Unit management opens. Use the page dots or left/right arrows (which also cross group boundaries) to browse, then **double-click** the owned unit you want to send.
+3. The native unit-information card opens with the unit's model, weapons, skills, and level. Optionally enter a message in **`寄语（可选，最多 200 字）`** (Gift note (optional, up to 200 characters)).
+4. Click **`服务器预检`** (Server preflight) to validate eligibility on the server, review the result, and click **`确认赠送`** (Confirm gift).
+5. The unit moves into pending escrow storage and is temporarily unavailable to the sender until accepted or returned.
 
-1. Right-click an accepted friend in the home screen's top-right **USER LIST** or the messenger, then choose the unit-gift action. Online and offline recipients are supported.
-2. The action opens native unit management. Double-click the owned instance, review its name and level in the native unit-information card, and optionally write a note. Review the server's preflight result, then confirm.
-3. The unit enters pending storage and is no longer usable by the sender. The recipient may be offline.
-4. The recipient opens unit gifts in Storage, using its existing unit-entry layout. Click the unit icon for the sender, timestamps and note in the native information card, then accept or return the offer. Notes stay in the card rather than the Storage row.
+### Receiving, returning, or taking back a unit
 
-The menu follows the right-click position and uses the game's blue button background. The information card
-keeps the native unit model, name, level and skills; its lower-right area provides a single panel for the
-note and confirmation controls using existing game assets.
+1. The recipient opens **`保管库`** (Storage) and selects the unit-gift tab.
+2. Click the unit icon to open the native information card showing the sender, timestamp, and gift note.
+3. Click **`接受`** (Accept, requires a free hangar slot) or **`退还`** (Return).
+4. If the unit is returned while the sender's hangar is full, it stays safely in escrow until the sender frees a slot and clicks **`取回`** (Take back).
 
-During gift selection, the left and right arrows move one page at a time. Page dots select a page in the
-current group, and arrows also cross group boundaries. The first and last pages stay in bounds. Double-click
-an owned instance on any page to open its information card. Cancelling the card lets you browse and choose again.
+Ordinary gift boxes and unit gifts are separate: **`一键领取`** (Claim All) never accepts or returns a friend unit gift, and deleting an ordinary gift note does not return a unit.
 
-Acceptance requires a free recipient slot. A capacity refusal leaves the offer pending. Returns prefer the sender's original slot, then another free slot. If the sender is full, the unit remains stored until the sender can take it back.
+### Provenance in the encyclopedia
 
-Ordinary rewards retain their native handling. Claim All does not accept these offers, and deleting an ordinary gift note is not a unit return.
+When selecting a unit in the encyclopedia (**`机体一览`**), units received and accepted as friend gifts display a yellow **`好友赠送`** (Friend gift) badge and `"来自 … · <date>"` in the lower-left corner, plus a **`查看寄语 >`** (View note >) link in the lower-right corner that opens the native information card with the full note and acceptance time. Ordinary units show nothing, and each unit's original acquisition date remains separate.
 
-## Eligibility
+## Server owner setup in Manager
 
-The default rules retain the legacy requirements: at least 20 battles, at least one player kill, and at least two distinct owned units in each of C, CS, CR, B, BS, BR, A, AS, AR, S, SS and SR. Server owners can adjust these progression thresholds in Manager.
+1. Ensure `friend_unit_gift_server` is installed on both **AgentServer** and **WorldServer**, and `friend_unit_gift_client` is included in the client package.
+2. Open **SDGO Mod Manager** and select the **`好友机体赠送`** (Friend unit gifts) card on **AgentServer** and **WorldServer**:
+   - **`启用好友机体赠送`** (Enable friend unit gifts) — default **off** (`false`).
+   - **`发件人最低对战数`** (Sender minimum battles) — default `20`.
+   - **`发件人最低玩家击坠数`** (Sender minimum player kills) — default `1`.
+   - **`须满足的等级类型组合数`** (Required rank/type tier combinations out of 12: C, CS, CR, B, BS, BR, A, AS, AR, S, SS, SR) — default `12`.
+   - **`每个组合最低不同机体数`** (Minimum distinct units per tier) — default `2`.
+3. Save settings and **restart both AgentServer and WorldServer**.
 
-Ownership and unit-state checks remain mandatory. The sender cannot gift to themselves, and the offer requires an accepted, unblocked friendship. Locked, active, assist, expired, forbidden, pending, or saved-fleet/leader units cannot be offered. The server rechecks the exact instance when confirming.
+### Casual-server example (open gifting)
 
-Equipped skill parts remain attached to the unit. The client reads the selected instance's existing details from the server before previewing; wait for that read to finish. Preview and cancellation leave ownership unchanged.
+To let friends trade units freely without requiring a full 12-tier hangar or PvP kill requirements, set the thresholds in **`好友机体赠送`** to:
 
-## Provenance and configuration
+- **`启用好友机体赠送`**: On
+- **`发件人最低对战数`** (`MinBattles`): `0`
+- **`发件人最低玩家击坠数`** (`MinPlayerKills`): `0`
+- **`须满足的等级类型组合数`** (`RequiredTiers`): `0`
 
-When a unit is selected in the unit list (机体一览), the client asks the server whether it was received as a friend gift. Only units actually received and accepted as gifts show a caption in the lower-left corner of the left 3D view in the same style as its BR RANK caption: a yellow "好友赠送" and "来自 … · gift date"; the **查看寄语 >** link in the lower-right corner opens the native unit information card with the full note and acceptance time. Ordinary units show nothing. Each unit is checked once per login. This metadata belongs to the instance and does not replace the shared description for that unit type. The original acquisition date remains separate.
+Save and restart both **AgentServer** and **WorldServer**.
 
-Install matching `friend_unit_gift_client` and Agent/World `friend_unit_gift_server` components through the existing runtime distribution. The server uses native database sessions and automatically maintains its owned schema. Players need no database credentials or companion service.
+## Eligibility and timeout rules
 
-Turning the switch off in Manager (and restarting) stops new offers while keeping existing accept, return, takeback and provenance operations. Resolve stored units before uninstalling the server components.
+- **Mandatory checks:** Cannot gift to yourself; both players must be mutually accepted, unblocked friends; locked, active, assist, expired, forbidden, pending, or saved-fleet/leader units cannot be offered. Equipped skill parts and custom appearance remain attached.
+- **Disabling later:** Turning **`启用好友机体赠送`** off and restarting blocks new offers while allowing existing pending accepts, returns, takebacks, and provenance lookups to finish. Resolve pending escrow items before uninstalling the server Mod.
+- **Disconnects or timeouts:** If a confirmation times out and displays a pending confirmation notice, do **not** resend immediately. Reconnect, re-open the unit-gift view or Storage to check the authoritative result; accept and return each resolve to a single final outcome.
 
-After a timeout or disconnect, an operation may remain unconfirmed. Query its original result after reconnecting and check authoritative inventory/storage; do not assume rollback or send another offer. Acceptance and return produce one final outcome.
+## Technical details
 
-Unsupported servers retain native friend, mail, shop-gift and storage handling.
-
-## Developer notes
-
-Closing or replacing the native information page retires its old control bindings. Reopening it binds
-the current page again, so changing scenes does not leave the gift view writing to retired controls.
-
-The friend menu reuses the existing blue menu strip and its transparent normal,
-hover and pressed button states. The native popup routine positions the expanded
-menu at the right-click location; background capability polling does not reset
-that position. Closing Storage invalidates the cached gift-page controls, and reopening binds the new page.
-
-The native friend-gift runner supports `--phase picker-pagination` with the existing prepared profiles and
-unit binding. It exercises page dots, adjacent arrows, group boundaries, later-page double-clicks and
-cancellation through scoped virtual pointer input. This phase checks the original instance without confirming
-an offer. See [native testing](game-test.md) for the isolated environment and account requirements.
+- **Carrier & capability negotiation:** AgentServer validates and forwards extension commands after native login authentication; WorldServer stores escrowed units in its own SQL schema. Replies from other Mods sharing the carrier (such as OC or unit appearance) do not overwrite negotiated gift capabilities, and cached detail-read errors leave the friend-menu entry available while reopening an offer resumes failed read-only requests.
+- **Discovery backoff:** When capability discovery receives no reply or fails to send, the client retries after **5 s, 15 s, and 60 s**, then at most once every **60 s**, starting with the compatible short native request before expanding to extended requests. Explicit protocol rejections or a disabled server policy stop retries; mutations (send, accept, return) never auto-retry.
+- **UI lifecycle & bindings:** Closing or replacing the native information page or Storage retires cached control bindings so scene transitions never write to destroyed controls. The expanded friend menu reuses the native blue menu strip at the right-click coordinates and is not repositioned by background capability polling.
+- **Native test runner:** `picker-pagination` (`--phase picker-pagination`) exercises page dots, adjacent arrows, group boundaries, later-page double-clicks, and cancellation via scoped virtual pointer input without confirming a gift; see [native testing](game-test.md).

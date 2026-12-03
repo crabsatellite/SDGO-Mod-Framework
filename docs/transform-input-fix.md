@@ -1,31 +1,40 @@
 # Missing-animation transformation input recovery
 
-[简体中文](transform-input-fix.zh-CN.md)
+[简体中文](transform-input-fix.zh-CN.md) · [Back to the feature index](../README.md)
 
-`transform_input_fix` fixes the Apsalus III transformation state that can remain stuck and block movement and attacks. It is an automatic client fix: install it, restart the game, and view its status in SDGO Mod Manager's repair archive. No settings are required.
+Fixes Apsalus III and verified imported unit chains getting stuck after transforming when a transition animation is missing, preventing movement and attacks from locking up.
 
-## Compatibility
+| mod | host | part |
+|---|---|---|
+| `transform_input_fix` | client | the whole feature |
 
-The supported original client is `GOnline-54BE1568-00C97000`. Recovery covers the `24787/24788` pair and the same
-empty-animation failure when a paired `unit_catalog` reuses an imported chain model. The catalog independently checks
-ownership, a living actor, complete native records and an already committed controller target. Inventory, levels,
-experience, upgrades and paint retain their original data. Normal transformations keep their native behavior.
+## What it fixes
 
-## Native behavior
+When Apsalus III (`24787/24788`) or an imported multi-form unit chain transforms to or from a form whose transition animation (`change_ma` or `change_ms`) is missing, the unpatched client waits indefinitely for animation completion and leaves the unit unable to move or attack.
 
-An alternate-form sortie can swap models before requesting a missing `change_ma` animation; the reverse edge can similarly request a missing `change_ms`. The animation request returns zero while previous animation events remain, so the original transformation update can wait indefinitely.
+With this fix active, those transitions complete through the game's normal wait and transformation-release path so movement and attacks recover immediately. Normal transformations, inventory, levels, upgrades, and paint remain untouched.
 
-The Mod calls the original update once. It intervenes only for the exact unit pair in transformation mode 3, a zero requested animation handle, retained animation events and a valid latched target. It uses the native empty-event WAIT path and normal transformation release. The native functions retain responsibility for form commits, weapons and cleanup. Existing animation resources are used.
-Imported cycles can retain an earlier model's animation events when returning to it. The optional read-only
-`SdgoIsImportedTransformRecoveryV1` query admits only an owned, living and already committed chain to the same native
-cleanup path. It does not add an animation, force a timeout, resend an accepted request or override server graph authority.
+## Installation and status
 
-The supported native functions are `TransformUpdate` at `0x006D9AD0`, `TransformRelease` at `0x006D8E40`, `CUnit::Transform` at `0x006798F0`, and the state signal at `0x00BE3920`. Symbol signatures bind the implementation to the supported executable. The movement FSM is `CUnit+0x9C8`; the native transform-request business reads its owner at `+0x21C`.
+This fix installs automatically with the client framework (or via the server owner's client package or update) and takes effect after restarting the client. In SDGO Mod Manager it appears under **`修复归档`** (Fix archive) as **`缺失动画的变形卡死修复`** with **`自动生效`** (Automatic) and no user settings.
 
-## Troubleshooting and testing
+Supports `GOnline-54BE1568-00C97000`. For troubleshooting, click **`显示开发信息`** (Show developer info) to temporarily toggle it off and restart the client.
 
-Check that the client is updated and the game has restarted. `missing-animation transform input recovery active` in
-`sdgo/logs/sdgo.log` means the fix loaded; `null transform animation: queued native WAIT and TransformRelease` identifies
-a recovered transition. Include the starting form, transformation direction, battle mode and client version in a bug report.
+## Logs and troubleshooting
 
-The native regression performs a real transformation round trip and checks native movement and primary attack afterwards; see [native GameTest](game-test.md).
+Check `sdgo\logs\sdgo.log`:
+
+- `missing-animation transform input recovery active`: confirms the fix loaded.
+- `null transform animation: queued native WAIT and TransformRelease`: records that a missing-animation transition was recovered.
+
+If a lockup still occurs, include the starting form, transformation direction, battle mode, and client version in a bug report. Regression testing is covered in [native GameTest](game-test.md).
+
+## Technical details
+
+### Native behavior
+
+An alternate-form sortie can swap models before requesting a missing `change_ma` animation (and the reverse edge can request a missing `change_ms`), returning a zero animation handle while prior animation events remain active.
+
+The Mod invokes the original update once and intervenes only when transformation mode is `3`, the requested animation handle is zero, prior animation events remain, and a valid target is latched—covering the `24787/24788` pair and, via the read-only `SdgoIsImportedTransformRecoveryV1` query from `unit_catalog`, owned living imported chains whose controller target matches an already committed graph edge. It queues the native empty-event `WAIT` path and `TransformRelease` without adding animations, forcing timeouts, resending requests, or bypassing server graph authority.
+
+Pinned native functions (`GOnline-54BE1568-00C97000`): `TransformUpdate` (`0x006D9AD0`), `TransformRelease` (`0x006D8E40`), `CUnit::Transform` (`0x006798F0`), state signal (`0x00BE3920`), movement FSM (`CUnit+0x9C8`), and transform-request owner (`+0x21C`).

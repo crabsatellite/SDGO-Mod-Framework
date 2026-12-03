@@ -2,41 +2,29 @@
 
 [简体中文](loading-sync-fix.zh-CN.md) · [Back to the feature index](../README.md)
 
-`loading_sync_fix` preserves completed loading when another player is late, and prevents framework
-AI slots from being treated as timed-out human clients. It is an automatic server fix, enabled by
-default and listed under **修复归档** (fix archive) in SDGO Mod Manager.
+Prevents multiplayer battles from hanging on the loading screen when a slower player's readiness packet arrives late or when framework AI slots are scanned during loading timeouts.
 
-## Install
+| mod | host | part |
+|---|---|---|
+| `loading_sync_fix` | BattleServer | the whole feature |
 
-Install the server part of the framework package on every BattleServer that hosts these rooms,
-then restart the affected channels. No additional client files, room command or setting is required.
-The supported native host is `BattleServer-548A891D-0046C000`; unsupported signatures refuse to load.
+## What it fixes
 
-## Behavior
+Two server bugs can stall a multiplayer match on the loading screen:
 
-The server may already have begun resource loading when a slower player's earlier readiness
-acknowledgement arrives. Reinitializing the phase at that point clears completion flags already
-acknowledged to faster players; those clients do not send the completion again. The fix initializes
-this phase only once. Late readiness still receives the original notification, while existing
-completion flags, the current phase and its deadlines remain intact. This applies without AI too.
+1. **Late player readiness:** When a slower player's earlier readiness confirmation arrives after faster players have already started or finished resource loading, the unpatched server reinitializes the loading phase and wipes the faster players' completion flags—and those clients never resend them, leaving the room stuck forever. With this fix, the loading phase initializes only once while late players still get their normal start notification. This helps rooms both with and without AI.
+2. **AI slots counted in timeouts:** The server tracks human counts to finish loading, yet its timeout scans also check AI slots (which never send human loading acknowledgements) and pass them to player removal, corrupting the human count. With this fix, framework AI slots are skipped during loading scans and timeouts.
 
-The original server uses human counts to decide when loading is complete. Its timeout scans also
-visit AI slots, which do not send human loading acknowledgements. Passing one of those slots to
-the normal player-removal function incorrectly reduces the human count and can break later
-loading checks.
+## Installation and status
 
-The fix excludes framework AI slots from the initial loading scan, progress retries, timeout
-selection, resource loading and final start confirmation. If a human host leaves, the native
-replacement scan selects another human. Human acknowledgements, native retries and the removal of
-an actual timed-out human continue through the original code. The server's existing host rules,
-loading deadlines and start notifications are retained.
+This fix installs automatically with the server framework package on every BattleServer that hosts these rooms and takes effect after restarting the affected channels. No client files, room commands, or user settings are required. In SDGO Mod Manager it appears under **`修复归档`** (Fix archive) as **`多人加载同步修复`** with **`自动生效`** (Automatic).
 
-The AI-specific protection covers PvP and mission rooms using the framework AI identity
-convention. On-time human acknowledgements keep their native behavior. Network disconnections, missing resources
-and unrelated client work-queue failures can also prevent loading and need separate diagnosis.
+For troubleshooting, click **`显示开发信息`** (Show developer info) to temporarily toggle it off and restart the affected BattleServer channels.
 
-## Troubleshooting
+## Logs and troubleshooting
 
-Check the affected BattleServer's `sdgo/logs/` to confirm that `loading_sync_fix` loaded. Every
-channel accepting these rooms needs the fix; updating only some channels can produce intermittent
-results. The fix does not require a change to the original server executable or player data.
+Check `sdgo\logs\sdgo.log` on every BattleServer channel to verify `loading_sync_fix` loaded. Every channel accepting these rooms must have the fix installed; updating only some channels leads to intermittent hangs. Network disconnections, missing client resources, and client work-queue failures can also stall loading and require separate diagnosis.
+
+## Technical details
+
+The supported native host is `BattleServer-548A891D-0046C000`; mismatched signatures refuse to load. The loading phase initializes once so late readiness preserves existing completion flags, phase state, and deadlines. Framework AI slots following the framework AI identity convention in PvP and mission rooms are excluded from the initial loading scan, progress retries, timeout selection, resource loading, and final start confirmation. If a human host leaves, the replacement scan picks another human; on-time human acknowledgements, native retries, and removal of genuinely timed-out humans use the original code paths without modifying the server executable or player data.

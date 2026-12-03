@@ -2,136 +2,78 @@
 
 [简体中文](shop-localization.zh-CN.md) · [Back to the feature index](../README.md)
 
-Translates shop product names, descriptions and sale options, and the unit-preview titles on shop and capsule pages.
-Hangar batch-exchange lists and fixed messages from other Mods use the same Chinese names. The shop can also be
-searched by Chinese name, combined with rank and payment filters.
+`shop_localization` translates shop product names, descriptions, sale options, and unit-preview titles across the shop, capsule, and paint pages (including training units) into Simplified Chinese, and adds Chinese keyword search in the shop. Hangar duplicate-exchange lists and fixed captions from other Mods share the same Chinese names.
 
-Paint-page unit previews also use Chinese names, including training units. Descriptions retain paragraph breaks;
-battleship descriptions and usage restrictions appear in their separate fields. The buy/gift option dialogs and
-the following confirmation pages show translated product titles; numeric purchase values stay native.
+Prices, currencies, durations and billing never change (rental/permanent labels are handled by [shop rental and Chinese option fix](shop-labels.md); Thai controls and long system prompts use [Chinese native interface text](ui-localization.md); custom unit, weapon and skill names/descriptions travel with their custom-unit content packages).
 
-Product-detail and hover hooks preserve the native panel owner across translation. This prevents a crash when the shop opens a detail panel while custom product display records are enabled.
-
-Prices, currencies, durations and billing keep their original definitions. Rental/permanent labels are handled by
-the separate [shop rental and Chinese option fix](shop-labels.md).
-
-Adds original-client unit-name aliases. Verified hangar, unit-information and preview callers use the unit ID and source text. Existing Chinese is retained; an ambiguous foreign label can use the same original record's Chinese primary name. Custom unit, weapon and skill names and descriptions are authored and distributed with custom-unit content packages, outside this Mod's stock dictionary. Content-owned records and matching text bypass translation; unresolved ownership preserves the source.
-
-Original Thai controls and longer system messages use [Chinese native interface text](ui-localization.md).
-
-## Use
-
-`shop_localization` is a client Mod that players receive with the server owner's client package or update;
-restart the game after updating. **商城中文汉化** in SDGO Mod Manager has five switches, all on by default; restart
-the game after changing them:
-
-| switch | effect |
+| Item | Details |
 |---|---|
-| 汉化商品与机体名称 (names) | product names, unit-preview titles and unit names in hangar exchange lists |
-| 汉化商品说明 (descriptions) | product descriptions |
-| 汉化商城选项 (options) | sale options in the buy and gift windows |
-| 汉化本地 Mod 界面提示 (Mod interface) | fixed messages and captions from hangar manager, extended room titles and other Mods |
-| 中文关键词搜索 (Chinese search, needs the server update) | Chinese input in the shop search box, see below |
+| Who configures it | **Players** toggle switches & restart; **owners** run **`更新中文检索`** once for Chinese search |
+| Where | Client (`shop_localization`) + **`服主工具`** -> **`商城商品`** (for server search index) |
+| Effect | Translates stock shop/unit/option text and enables Chinese shop search with rank & payment filters |
 
-A disabled switch, or a client without this Mod, shows the original text; text not yet in the dictionary also stays
-original. Hangar exchange lists only change displayed names; slots, ranks, counts, rewards and confirmations are
-unchanged, and real model codes such as FAZZ and GN-XIII are kept. Player-written room titles, drafts and chat are
-never translated.
+## Client settings
+
+Players receive `shop_localization` with the server owner's client package or update (or import its overlay via **`导入配置包`** in Manager).
+
+1. Open **SDGO Mod Manager**, select your client under **`管理对象`** (Target host), and go to **`游戏功能`** (Game features).
+2. Make sure **`商城中文汉化`** (Chinese shop localization) is enabled, then click **`设置`** (Settings).
+3. Adjust the five switches (all on by default):
+   | Manager label | What it translates / enables |
+   |---|---|
+   | **`汉化商品与机体名称`** | Product names, unit-preview titles, and unit names in hangar exchange lists |
+   | **`汉化商品说明`** | Shop product descriptions (retaining paragraph breaks, battleship notes and usage limits) |
+   | **`汉化商城选项`** | Sale options inside buy and gift dialogs and confirmation pages |
+   | **`汉化本地 Mod 界面提示`** | Fixed messages and titles from Hangar Manager, Extended Room Titles and other Mods |
+   | **`中文关键词搜索（需服务端检索更新）`** | Enables Chinese keyword input in the shop search box (requires the owner server update below) |
+4. Click **`保存设置`** (Save settings) and restart the game.
+
+- Any disabled switch shows the original text; real model codes (such as `FAZZ` and `GN-XIII`) and player-authored room titles or chat are never translated.
+- If your server has not updated its search index yet, switch off **`中文关键词搜索（需服务端检索更新）`** so standard English search keeps working.
 
 ## Chinese search and filters
 
-### Owners: update the server search
+### For server owners: update the server search index
 
-Chinese search needs a matching server search. In Manager's **商城商品** (Shop) panel, configure the workspace,
-WorldServer and client, then click **更新中文检索** (Update Chinese search):
+Chinese search requires updating two search procedures in SQL (no WorldServer restart needed):
 
-- It is a separate action: it does not publish catalog drafts or change products, prices, wallets, inventories or delivery.
-- It updates the product-list and sale-option-list search procedures plus the Chinese aliases, backing up the originals
-  first. If either procedure is not the known original or was changed by another tool, the update refuses.
-- WorldServer does not need a restart; players need the matching client Mod.
-- Run it again after adding or renaming products.
+1. In **SDGO Mod Manager**, open **`服主工具`** (Owner tools) -> **`商城商品`** (Shop).
+2. Configure your workspace, WorldServer and client paths if not already bound.
+3. Click **`更新中文检索`** (Update Chinese search).
+   - This updates only the product-list and sale-option-list search procedures and Chinese aliases (backing up the originals first; if another tool modified either procedure, the update refuses cleanly).
+   - It does not publish catalog drafts or change prices, wallets, inventories or deliveries.
+   - Click **`更新中文检索`** again whenever you add or rename products.
+4. When adding new products in Manager, product names and sale options must contain at least one Chinese character (model codes may remain).
 
-Until the server is updated, turn off **中文关键词搜索** in Manager to keep the original English search.
+### For players: search the shop
 
-### Players: search the shop
-
-1. Choose the category, rank and payment type.
-2. Type part of a Chinese name (for example 高达 or 强袭), an English name or a model code.
-3. Click the **magnifier** on the right. Changing a dropdown alone does not search.
-
-**All** means no restriction for that field. Name, rank and payment can be combined, and paging keeps the conditions.
-Chinese or mixed keywords can be up to 36 UTF-16 units; a longer keyword shows a notice and stays in the box instead
-of being cut off.
-
-## Chinese names for new products
-
-When adding products in Manager, names and sale options must contain Chinese; model codes may stay. Editing, import
-and publishing all check this. Existing workspaces are not reset: fill in missing Chinese names before publishing.
-Chinese product names the owner already entered take precedence.
+1. Open the in-game shop and choose a category, rank and payment type (**`All`** imposes no limit on that field).
+2. Type part of a Chinese name (for example `高达` or `强袭`), an English name, or a model code into the search box (up to **36** Chinese or mixed characters; longer queries show a notice without being silently truncated).
+3. Click the **magnifier** icon on the right (changing a dropdown alone does not run a query). Page navigation preserves your active search and filters.
 
 ## Logs
 
-If translations are missing, select the actual client in Manager, open **商城中文汉化** or **机体内容导入**,
-and click **检查汉化数据** (Check localization data). The AI and bug-report copy actions include the same bounded
-diagnosis, without unit source text or dictionary contents. This is a read-only file check, with no database or
-receipt changes. It distinguishes invalid dictionaries, disabled translation switches and unresolved content
-ownership. Record diagnostics identify the scope, kind, ID, offset and capacity. Passing does not prove runtime
-activation or UI output: restart the game and check its load log and actual display.
+If expected translations do not appear, check your client files in Manager first:
 
-For example, `kind=2 id=9000001 offset=105 capacity=50` identifies an unterminated secondary unit-name field.
-The capacity includes its UTF-16 NUL: at most 49 UTF-16 units of text fit; some characters require two units.
-Ask the author to correct the source package and republish it through the normal update route. Do not truncate
-unknown fields, disable ownership protection, or manually rewrite installed catalog/receipt hashes. Legacy
-packages retain their existing registration behavior; unresolved ownership preserves ordinary source text.
+1. Select your actual client under **`管理对象`** (Target host) in **SDGO Mod Manager**.
+2. Open **`游戏功能`** -> **`商城中文汉化`** -> **`设置`** (or **`机体内容导入`** -> **`设置`**).
+3. Under **`汉化数据检查`** (Localization data check), click **`检查汉化数据`** (Check localization data).
+   - This is a read-only check (no database writes or receipt edits). The AI/bug-report copy buttons attach the same bounded summary without leaking source strings.
+   - It distinguishes invalid dictionaries, disabled switches, and unresolved custom-content text ownership (showing the scope, `kind`, `id`, `offset`, and `capacity` of any broken custom field so the content author can fix and republish the package).
+4. Restart the game after any fix and check `sdgo/logs/sdgo.log`:
 
-When ownership is healthy and only individual strings remain untranslated, check each exact `Source`, including
-case, spaces and line endings. Use `Kind=name`, `description` or `option`; encode the file as UTF-8. Supported
-escapes are `\n`, `\r`, `\t`, `\s` (space) and `\\`; decoded source keys must be unique. A neutral example:
-
-```ini
-[entry:generic-unit]
-Kind=name
-Source=GENERIC UNIT
-Text=通用测试机体
-```
-
-Dictionary errors include their entry section and line. The check does not assess translation quality or prove
-that a source string reaches a supported display caller. `zh-CN.ini` is programme data, so updates may replace
-direct local edits. Author custom names/descriptions in content packages and product names in the shop editor;
-submit original-client translations to dictionary maintenance. No separate user-override dictionary is loaded.
-
-| log line | meaning |
+| Log line | Meaning |
 |---|---|
-| `Chinese shop localization ready: <n> dictionary entries, <m> verified shop callers ...` | localization loaded |
-| `Chinese shop search bridge ready ...` | Chinese search loaded |
-| `shop search rejected overlong query ...` | keyword over 36 UTF-16 units was not sent (the keyword is not logged) |
-| `unit catalog display-text ownership index is invalid; kind=... id=... offset=... capacity=... reason=...` | unresolved content text ownership; run Manager's check and correct the source package; ordinary stock translations preserve their source |
-| `localization caller is not verified: <name>` / `shop localization refused: ...` | unsupported client; the Mod did not load and the shop shows original text |
+| `Chinese shop localization ready: <n> dictionary entries, <m> verified shop callers ...` | Shop localization loaded normally |
+| `Chinese shop search bridge ready ...` | Chinese search bridge loaded normally |
+| `shop search rejected overlong query ...` | Keyword exceeded 36 UTF-16 units and was not sent (keyword text is not logged) |
+| `unit catalog display-text ownership index is invalid; kind=... id=... offset=... capacity=... reason=...` | Custom content text ownership error; run **`检查汉化数据`** and ask the package author to fix the source package |
+| `localization caller is not verified: <name>` / `shop localization refused: ...` | Unsupported client executable; the Mod stayed disabled and original text is shown |
 
-## Developer notes
+## Technical details
 
-The native search entry converts the keyword with code page 874, which destroys Chinese before sending. At the two
-verified shop keyword call sites only, the Mod encodes Chinese or mixed keywords as the reserved ASCII prefix `~CN:`
-plus UTF-16LE Base64 (at most 36 UTF-16 units / 100 bytes). English and Thai keywords and other pages keep their
-native encoding.
-
-The native search procedure ignores rank in the global category and every optional filter in the hot category. The
-procedure Manager installs decodes Chinese keywords, matches Unicode substrings against published names and
-product-bound aliases, applies rank, subfilter and payment consistently in every category, and computes the page and
-total from the same set. Native category and hot membership, event exclusion, the 10 output columns and sort order are
-kept. The product list and its sale-option list share that ordered result, so old products keep icons, prices and
-buy/gift previews in global and Chinese searches. Both procedures are inspected, backed up and updated in one
-transaction.
-
-Billing names can differ from client display names through rental prefixes, whitespace, legacy spelling or model-code
-formatting. Dictionary entries of the form `@search:ProductID:Original` bind them exactly by product ID and original
-name without replacing native display records or product identities; English and model queries also match these
-aliases.
-
-Other Mods query unit names, item names and fixed UI text through the optional `SdgoLocalizationLookupV1` C ABI and
-keep their source text when this Mod is missing or disabled. Existing English, Thai and Korean descriptions are
-translated entry by entry, preserving numbers, percentages, durations and model codes; corrupt, truncated or uncertain
-source names are marked as such.
-
-Addresses, packets and interfaces: [search and localization reference](investigations/shop-search-localization.md),
-[unit-preview title notes](investigations/shop-preview-title-fix.md).
+- **Panel-owner safety & ownership guard:** Product-detail and hover hooks preserve the native panel owner (`ECX`) across translation, preventing a crash when opening shop details with custom product display records enabled. Content-owned unit/weapon/skill records and matching text from `unit_catalog` bypass stock translation; unresolved ownership preserves original text.
+- **Chinese search encoding (`~CN:`):** Native shop search converts input through code page 874, corrupting Chinese characters before sending. At the two verified shop keyword call sites only, the Mod encodes Chinese or mixed queries as `~CN:` followed by UTF-16LE Base64 (at most `36` UTF-16 code units / `100` bytes). English/Thai queries and other UI screens keep native encoding.
+- **Server search procedures & aliases:** The installed procedures decode `~CN:`, perform Unicode substring matching against published names and `@search:ProductID:Original` aliases, apply category, rank, subfilter and payment filters consistently across all categories (including global and hot), and share ordered results between the product list and sale-option list in one transaction.
+- **Dictionary format (`zh-CN.ini`) & diagnostics:** `zh-CN.ini` is UTF-8 programme data (`Kind=name|description|option`, escapes `\n`, `\r`, `\t`, `\s`, `\\`, unique decoded `Source`). Custom names/descriptions belong in content packages and product names in the shop editor rather than local edits to `zh-CN.ini`. Field diagnostics such as `kind=2 id=9000001 offset=105 capacity=50` indicate an unterminated UTF-16 field (capacity `50` includes the NUL terminator, allowing at most `49` UTF-16 units).
+- **Cross-Mod ABI & references:** Other Mods query unit, item and fixed UI text via `SdgoLocalizationLookupV1`. See [search and localization reference](investigations/shop-search-localization.md) and [unit-preview title notes](investigations/shop-preview-title-fix.md).

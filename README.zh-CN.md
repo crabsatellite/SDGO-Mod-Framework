@@ -31,14 +31,17 @@
 
 ## 开始使用
 
-**玩家：** 先取得兼容的原版客户端，在 Manager 安装框架并导入服主配置档，取得服主选定的 Mod、共享配置和素材。
-绑定后照常双击 `GOnline.exe`，Manager 显示更新进度，校验完成后启动游戏。更新保留个人设置，详见[安装与启动前更新](docs/owner-updates.zh-CN.md)。
-后台检查期间的新启动请求会正常入队，支持重定向的 Manager 工作区，并明确识别尚未退出的旧版后台。
+**玩家：**
 
-**服主：** 从客户端目录顶部的「0_更新与管理」或包内的 **SDGO Mod Manager.exe** 打开管理界面。
-默认跟随基础整合包；选择「服主 DIY」后自行维护配置、内容和兼容性。
-[本服程序包](docs/owner-programmes.zh-CN.md)与[服主配置档](docs/owner-updates.zh-CN.md)分别维护程序和内容，玩家只需跟随一个配置地址。
-「仅本地」扩展留在服主本机，不会打包分发。
+1. 准备兼容的原版客户端，打开框架包里的 **SDGO Mod Manager.exe**（或客户端目录顶部的 **0_更新与管理**）。
+2. 点击顶部**「添加目录」**选择客户端目录，打开左下角**「更新」**，填写服主提供的配置地址（或离线配置文件路径），点击**「一键安装／跟随服主配置」**取得服主选定的 Mod、共享配置和素材。
+3. 以后照常双击 `GOnline.exe` 启动游戏：Manager 会显示更新进度、校验文件并自动打开游戏，同时保留个人设置。详见[安装与启动前更新](docs/owner-updates.zh-CN.md)。
+
+**服主：**
+
+1. 从客户端目录顶部的 **0_更新与管理** 或框架包内的 **SDGO Mod Manager.exe** 打开管理界面，用**「添加目录」**加入客户端和服务端目录。
+2. 默认跟随基础整合包；在**「更新」**中选择**「服主 DIY」**即可自行接管维护配置、自定义内容和兼容性。
+3. [本服程序包](docs/owner-programmes.zh-CN.md)与[服主配置档](docs/owner-updates.zh-CN.md)分别维护程序和内容，玩家只需跟随一个配置地址；「仅本地」扩展留在服主本机，不会打包分发。
 
 兼容性基于 B 站 UP 主屮仔丿发布的 **SD敢达 Ultimate Repack**（[视频 BV1Qa4y1z7eW](https://www.bilibili.com/video/BV1Qa4y1z7eW/)），
 具体程序版本见[支持的游戏版本](docs/setup.zh-CN.md#支持的游戏版本)。本项目不提供原版客户端或服务端。
@@ -58,13 +61,13 @@
 | [战斗 AI 难度](docs/battle-ai.zh-CN.md) <!-- catalog: `battle_ai`、`battle_ai_server` --> | 在房名中选择 Easy／Medium／Hard 三档对战 AI 难度。地板塌陷时，AI 可尝试用原版推进脱险 |
 | [王牌驾驶员 AI](docs/ace-ai.zh-CN.md) <!-- catalog: `ace_ai`、`ace_ai_server` --> | 对战 AI 与我方任务僚机可按服主配置成为有姓名的王牌驾驶员，难度、HP 与普通攻击倍率由服务端统一决定 |
 | [任务行为版本](docs/mission-behavior.zh-CN.md) <!-- catalog: `mission_behavior`、`mission_behavior_server` --> | 统一选择任务 AI 与刷怪使用 OC 原版行为或现有行为，客户端与全部 Battle 频道同步 |
-| [新手保护](docs/newcomer-protection.zh-CN.md) <!-- catalog: `newcomer_protection` --> | 为服主指定玩家配置任务和对战的生命、普通武器伤害倍率；必杀维持原规则，名单仅留服务端 |
 | [AI 机师互动台词（可选）](docs/ai-dialogue.zh-CN.md) <!-- catalog: `ai_dialogue` --> | AI 机师按战况和机体人设说台词、给队友建议；需自填 DeepSeek 密钥，默认关闭 |
 | [每局随机机体](docs/room-random.zh-CN.md) <!-- catalog: `room_random`、`room_random_client` --> | 房名写 `!rand`，每局从各自机库随机选择出击机体或战舰编队 |
 | [完整对战 All Map](docs/all-maps.zh-CN.md) <!-- catalog: `all_maps` --> | 房间选择 All Map 时从完整原生对战地图目录抽取，任务专用图仍留在任务模式 |
-| [三种强化体系，一个客户端](docs/over-custom.zh-CN.md) <!-- catalog: `oc_custom_client`、`oc_custom_server`、`oc_custom_battle` --> | 房间可选 OC、G改 1.0 或 G改 2.0，战斗按所选体系计算属性，各套配装分别保存。工厂支持 OC 加点、挑战和 EX 技能选择。本人和其他玩家查看机体时可看到一致的六维图和两套部件。 OC 道具格子兼容保留的成功卡与保护卡，显示读取状态，页面平滑滑入，Ex 入口可直接用鼠标打开。 |
-| [好友机体赠送（可选）](docs/friend-unit-gift.zh-CN.md) <!-- catalog: `friend_unit_gift_client`、`friend_unit_gift_server` --> | 右键好友（在线或离线均可），在机体管理中选机赠送，对方在保管库接受或退还；只读功能探测在暂时超时后自动恢复；默认关闭，由服主开启 |
-| [机体外观](docs/unit-appearance.zh-CN.md) <!-- catalog: `unit_appearance_client`、`unit_appearance_server` --> | 涂装默认原生色卡，可切换 RGB；纹章页编辑最多 20 层贴花，支持标签切换、拐角贴合、可逆磨损、图层排序、消耗核对和可配置库存规则，并同步到房间及战斗；过场兼容无变形机体，退出时安全回收贴花缓存 |
+| [三种强化体系，一个客户端](docs/over-custom.zh-CN.md) <!-- catalog: `oc_custom_client`、`oc_custom_server`、`oc_custom_battle` --> | 房间可选 OC、G改 1.0 或 G改 2.0，各套配装互不覆盖；支持工厂 OC 加点、挑战、EX 技能、保留成功／保护卡与双方一致的六维图和部件查看 |
+| [新手保护](docs/newcomer-protection.zh-CN.md) <!-- catalog: `newcomer_protection` --> | 为服主指定玩家配置任务和对战的生命、普通武器伤害倍率；必杀维持原规则，名单仅留服务端 |
+| [好友机体赠送（可选）](docs/friend-unit-gift.zh-CN.md) <!-- catalog: `friend_unit_gift_client`、`friend_unit_gift_server` --> | 右键在线或离线好友并在机体管理中选机赠送，对方可在保管库接收或退还；默认关闭，需由服主开启 |
+| [机体外观](docs/unit-appearance.zh-CN.md) <!-- catalog: `unit_appearance_client`、`unit_appearance_server` --> | 涂装支持原生色卡与 RGB 模式，纹章页可编辑最多 20 层贴花（支持拐角贴合、磨损、排序与可配置消耗），并同步到房间和战斗 |
 | [收藏扭蛋](docs/collection-capsule.zh-CN.md) <!-- catalog: `collection_capsule` --> | 优先补图鉴的活动机台；服主可设除外名单，图鉴获取说明随实际奖池自动更新；价格和次数可配置，默认每周 15 次 |
 | [战斗贡献奖励](docs/battle-rewards.zh-CN.md) <!-- catalog: `battle_rewards` --> | 按贡献发放 GB/MB，可配置人数倍率与按账号去重的聚会奖励 |
 | [每日双倍时间](docs/daily-rewards.zh-CN.md) <!-- catalog: `daily_rewards` --> | 每天固定时段（默认 18:00–22:00）战斗 GB 和经验翻倍 |
@@ -82,7 +85,7 @@
 | [FPS 上限](docs/fps-limit.zh-CN.md) <!-- catalog: `fps_limit` --> | 提高渲染帧率上限，保留原生游戏速度 |
 | [原生无边框显示](docs/native-display.zh-CN.md) <!-- catalog: `native_display` --> | **Beta** · 宽屏战斗渲染、独立 HUD 缩放与本地图集应用 |
 | [机库管理](docs/hangar-manager.zh-CN.md) <!-- catalog: `hangar_manager` --> | 在机体管理页整理机库、预览并兑换重复机体，结果当场刷新、无需重新登录，支持导入机体 |
-| [保管库一键领取](docs/storage-claim.zh-CN.md) <!-- catalog: `storage_claim` --> | 保管库页内确认一次，领取当前页签全部分页的物品或礼物，等待原生到账与列表请求完成后继续 |
+| [保管库一键领取](docs/storage-claim.zh-CN.md) <!-- catalog: `storage_claim` --> | 在保管库页内确认一次，按顺序领取当前页签全部分页的物品或礼物 |
 | [自动机库容量](docs/hangar-capacity.zh-CN.md) <!-- catalog: `hangar_capacity` --> | 登录时把每个账号的机库保障到至少 1200 格（WorldServer） |
 | [商城汉化与中文检索](docs/shop-localization.zh-CN.md) <!-- catalog: `shop_localization` --> | 汉化名称、说明和预览，支持中文组合检索；Manager 可检查词典与内容文本异常 |
 | [原版贴纸名称汉化](docs/sticker-localization.zh-CN.md) <!-- catalog: `sticker_localization` --> | 独立开关汉化审定的原版贴纸名称及全部精确商城分类，保留作者名称和未知条目 |
@@ -104,7 +107,7 @@
 | [扭蛋机编辑器](docs/capsule-catalog.zh-CN.md) <!-- catalog: `capsule_catalog` --> | 自带 35 台可编辑默认奖池；配套安装两端，管理机台、价格、概率和获取途径 |
 | [自定义贴纸导入](docs/sticker-import.zh-CN.md) <!-- catalog: `sticker_catalog` --> | 从透明图片制作纹章，设置首次放置尺寸并应用两端定义；内置可编辑的公开示例 |
 | [机体族导入](docs/unit-import.zh-CN.md) <!-- catalog: `unit_catalog`, `unit_catalog_server` --> | 导入单形态、双形态、三阶段与有向多形态协议包，生成同版服务端形态图，组合[自定义技能、图标及配套效果参数](docs/unit-skill-import.zh-CN.md)，检查参数与武器回调资源；随附公开AR成长机、BR爆甲演示预设 |
-| [地图与任务导入](docs/map-import.zh-CN.md) <!-- catalog: `map_catalog`, `map_catalog_server` --> | 在 Manager 导入地图与分阶段任务：原生队伍行进过场、机体横幅和指挥官提醒，守卫保护目标与友军成功撤离，敌友一致的活动范围、触边受击与非致命 HP 同步，门板碰撞开合、NPC 炮击、地面标线、加载海报与掉落，对战与任务地图的原生传送台，以及取自模型地板的可行走地面（作者请先看[对战地图制作指南](docs/map-pvp-authoring.zh-CN.md)）；保留任务原名并生成配对的客户端内容与服务端定义；默认附 OPEN 示例地图与 8 阶段任务源码，可查看输入文件及生成脚本 |
+| [地图与任务导入](docs/map-import.zh-CN.md) <!-- catalog: `map_catalog`, `map_catalog_server` --> | 在 Manager 导入对战地图与分阶段任务，支持行进过场、指挥官提醒、守卫与撤离目标、门板、传送台、掉落及模型地板碰撞（作者请先看[对战地图制作指南](docs/map-pvp-authoring.zh-CN.md)）；附 OPEN 地图与 8 阶段任务源码示例 |
 | [副官与能力管理](docs/operator-assistant.zh-CN.md) <!-- catalog: `operator_catalog`、`operator_catalog_server` --> | 在 Manager 编辑副官外观、能力、补给掉落和商城草稿，导入分享包并发布配套内容 |
 | [AI 机体目录（可选）](docs/ai-catalog.zh-CN.md) <!-- catalog: `ai_catalog` --> | 把服务器可出击的机体加入 AI 机体池 |
 | [公告与展示规则](docs/announcements.zh-CN.md) <!-- catalog: `announcements` --> | 登录时显示一次资讯简报；可选在游戏内按时段和事件展示服主公告 |
@@ -155,8 +158,8 @@
 
 | 功能 | 简介 |
 |---|---|
-| [发包日志](docs/net-probe.md) <!-- catalog: `net_probe` --> | 记录客户端发出的封包，用于分析协议 |
-| [扭蛋价格探针（Experimental）](docs/capsule-price-probe.md) <!-- catalog: `capsule_price_probe` --> | 只读记录扭蛋列表价格标签的刷新 |
+| [网络诊断（发包日志）](docs/net-probe.zh-CN.md) <!-- catalog: `net_probe` --> | 记录客户端发出的封包，用于分析协议 |
+| [扭蛋价格探针（Experimental）](docs/capsule-price-probe.zh-CN.md) <!-- catalog: `capsule_price_probe` --> | 只读记录扭蛋列表价格标签的刷新 |
 | [GameTest（Experimental）](docs/game-test.zh-CN.md) <!-- catalog: `appearance_probe`、`game_test_client`、`game_test_server` --> | 原生登录、入房、Ready、单客户端与多客户端协同对战，以及页面检查 |
 
 ## 项目文档

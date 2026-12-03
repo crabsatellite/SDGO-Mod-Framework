@@ -31,15 +31,17 @@ Unofficial fan project; no game files are included. [简体中文](README.zh-CN.
 
 ## Get started
 
-**Players:** obtain a compatible original client, install the framework in Manager and import the server owner's profile to receive its selected Mods, shared settings and assets.
-Then open `GOnline.exe` as usual: Manager shows update progress, verifies the installation and starts the game.
-Updates preserve personal settings. See [installation and updates before launch](docs/owner-updates.md).
-Launches remain queued during background checks and support redirected Manager workspaces; outdated running backends are identified explicitly.
+**Players:**
 
-**Server owners:** open **0_更新与管理** at the top of the client folder or **SDGO Mod Manager.exe** from the framework package.
-The official starter pack is the default; choose DIY to take over configuration, content and compatibility.
-[Owner programme packages](docs/owner-programmes.md) and [owner profiles](docs/owner-updates.md) maintain programmes and content separately while players follow one configuration address.
-Local-only addons stay on the owner's machine and are never packaged for players.
+1. Prepare a compatible original client and open **SDGO Mod Manager.exe** from the framework package (or **0_更新与管理** at the top of the client folder).
+2. Click **`添加目录`** (Add folder) to add your client directory, open **`更新`** (Updates), enter the server owner's configuration URL (or an offline profile file), and click **`一键安装／跟随服主配置`** (One-click install / follow owner config).
+3. Launch `GOnline.exe` as usual: Manager displays update progress, verifies the installation, and starts the game while preserving your personal settings. See [installation and updates before launch](docs/owner-updates.md).
+
+**Server owners:**
+
+1. Open **0_更新与管理** at the top of the client folder or **SDGO Mod Manager.exe** from the framework package, and add your client and server directories with **`添加目录`** (Add folder).
+2. The official starter pack is used by default. In **`更新`** (Updates), select **`服主 DIY`** when you want to maintain configuration, custom content, and compatibility yourself.
+3. [Owner programme packages](docs/owner-programmes.md) and [owner profiles](docs/owner-updates.md) publish custom patches and content separately while players follow one configuration address. Local-only addons stay on the owner's machine and are never packaged for players.
 
 Compatibility is based on the **SD Gundam Online Ultimate Repack** published by Bilibili uploader 屮仔丿
 ([video BV1Qa4y1z7eW](https://www.bilibili.com/video/BV1Qa4y1z7eW/)). See [supported game builds](docs/setup.md#supported-game-builds) for executable versions.
@@ -63,10 +65,10 @@ Battle rules, AI, progression, rewards and interactions between players.
 | [AI pilot dialogue (optional)](docs/ai-dialogue.md) <!-- catalog: `ai_dialogue` --> | AI pilots speak lines and suggest tactics based on the battle and their character; your own DeepSeek key, off by default |
 | [Per-round random loadouts](docs/room-random.md) <!-- catalog: `room_random`, `room_random_client` --> | Use `!rand` in the room title to draw each player’s sortie unit or battleship deck from their own hangar every round |
 | [Complete PvP All Map](docs/all-maps.md) <!-- catalog: `all_maps` --> | Make the room's All Map choice draw from the complete native PvP map catalog while keeping mission-only maps in missions |
-| [Three enhancement systems, one client](docs/over-custom.md) <!-- catalog: `oc_custom_client`, `oc_custom_server`, `oc_custom_battle` --> | Choose OC, G改 1.0 or G改 2.0 per room. Battles apply the selected system’s attributes and preserve the other loadouts. The factory supports OC allocation, challenges and EX abilities. Unit inspection shows the same radar and both sets of parts to owners and visitors. OC item grids include retained success/protection coupons, explicit loading states, smooth page entry and a mouse-accessible EX selector. |
+| [Three enhancement systems, one client](docs/over-custom.md) <!-- catalog: `oc_custom_client`, `oc_custom_server`, `oc_custom_battle` --> | Choose OC, G改 1.0, or G改 2.0 per room while preserving each loadout separately. Supports OC allocation, challenges, EX abilities, retained coupons, and shared inspection radar/parts across players |
 | [Newcomer protection](docs/newcomer-protection.md) <!-- catalog: `newcomer_protection` --> | Server-selected players receive configurable HP and ordinary weapon damage multipliers in missions and PvP; special attacks stay native and the roster stays private |
-| [Friend unit gifts (optional)](docs/friend-unit-gift.md) <!-- catalog: `friend_unit_gift_client`, `friend_unit_gift_server` --> | Right-click a friend (online or offline), pick a unit in unit management, and the friend accepts or returns it in Storage. Read-only discovery recovers after transient timeouts. Off until the owner enables it |
-| [Unit appearance](docs/unit-appearance.md) <!-- catalog: `unit_appearance_client`, `unit_appearance_server` --> | Up to 20 layered stickers in a tabbed editor with corner wrapping, reversible scratched wear, inventory quotes and configurable consumption, plus explicit RGB mode from the default native paint palette; shared room and battle appearance with cutscene support for units without alternate forms and shutdown-safe decal caches |
+| [Friend unit gifts (optional)](docs/friend-unit-gift.md) <!-- catalog: `friend_unit_gift_client`, `friend_unit_gift_server` --> | Right-click an online or offline friend and pick a unit in unit management; the recipient accepts or returns it in Storage. Off until enabled by the server owner |
+| [Unit appearance](docs/unit-appearance.md) <!-- catalog: `unit_appearance_client`, `unit_appearance_server` --> | Paint units with the native palette or RGB mode, and place up to 20 layered stickers with wrapping, adjustable wear, and configurable consumption; syncs to rooms and battles |
 | [Collection capsule](docs/collection-capsule.md) <!-- catalog: `collection_capsule` --> | Missing-unit activity machine with configurable price and limits, an owner exclusion list, and encyclopedia acquisition hints that follow the live pool; 15 per week by default |
 | [Battle contribution rewards](docs/battle-rewards.md) <!-- catalog: `battle_rewards` --> | Contribution GB/MB, configurable human multipliers and optional per-account gathering rewards |
 | [Daily double rewards](docs/daily-rewards.md) <!-- catalog: `daily_rewards` --> | Double battle GB and EXP in a daily window (default 18:00–22:00) |
@@ -84,7 +86,7 @@ Everyday frame-rate, display, hangar and claim controls.
 | [FPS cap](docs/fps-limit.md) <!-- catalog: `fps_limit` --> | Raise the rendering ceiling while keeping native gameplay speed |
 | [Native borderless display](docs/native-display.md) <!-- catalog: `native_display` --> | **Beta** · Native widescreen battles, independent HUD sizing, and locally installed UI artwork |
 | [Hangar manager](docs/hangar-manager.md) <!-- catalog: `hangar_manager` --> | Sort the hangar, preview and exchange duplicate units on the unit-management page; results appear at once without a re-login; imported units included |
-| [Storage claim all](docs/storage-claim.md) <!-- catalog: `storage_claim` --> | Claim every item or gift in the current storage tab with one confirmation, waiting for native grant and list requests before continuing |
+| [Storage claim all](docs/storage-claim.md) <!-- catalog: `storage_claim` --> | Claim every item or gift across all pages in the current Storage tab with one confirmation |
 | [Automatic hangar capacity](docs/hangar-capacity.md) <!-- catalog: `hangar_capacity` --> | Raise every account to at least 1200 hangar slots at login (WorldServer) |
 | [Chinese shop localization and search](docs/shop-localization.md) <!-- catalog: `shop_localization` --> | Translate names, descriptions and previews with Chinese search; diagnose dictionary and content-text problems in Manager |
 | [Chinese sticker names](docs/sticker-localization.md) <!-- catalog: `sticker_localization` --> | Independent localization of reviewed stock sticker names and all exact stock shop labels; authored and unknown names stay unchanged |
@@ -107,7 +109,7 @@ Edit and publish server content in SDGO Mod Manager for players to install.
 | [Capsule catalog editor](docs/capsule-catalog.md) <!-- catalog: `capsule_catalog` --> | Includes 35 editable default pools; install paired client/server configuration and manage machines, prices, weights and acquisition routes |
 | [Custom sticker import](docs/sticker-import.md) <!-- catalog: `sticker_catalog` --> | Import transparent images, choose first-placement size and apply paired client/server definitions; includes a public editable example |
 | [Unit family import](docs/unit-import.md) <!-- catalog: `unit_catalog`, `unit_catalog_server` --> | Import single, two-form, three-stage and directed multi-form packages, generate matching server form graphs, compose [custom skills, icons and paired effect parameters](docs/unit-skill-import.md), and check parameters and weapon callback resources; includes public AR growth and BR armor-purge demo presets |
-| [Map and mission import](docs/map-import.md) <!-- catalog: `map_catalog`, `map_catalog_server` --> | Import maps and phased missions in Manager: native party walking movies, unit strips and commander reminders; guardian-protected targets and successful ally retreats; shared player/NPC bounds, native contact hurt and nonlethal HP sync; gate collision, NPC bombardment, ground markings, loading posters and drops, plus native launch pads on battle and mission maps and walkable ground taken from model floors. Authors start with the [PvP map authoring guide](docs/map-pvp-authoring.md). Retain authored names and generate paired client content/server definitions. Includes an OPEN map and eight-phase mission source package with input-file and generated-script views |
+| [Map and mission import](docs/map-import.md) <!-- catalog: `map_catalog`, `map_catalog_server` --> | Import PvP maps and phased missions in Manager with walk-in cutscenes, commander reminders, guardian targets, gates, launch pads, drops, and model-floor collision ([PvP guide](docs/map-pvp-authoring.md)). Includes an OPEN map and 8-phase mission example |
 | [Operator and ability management](docs/operator-assistant.md) <!-- catalog: `operator_catalog`, `operator_catalog_server` --> | Edit operator appearance, abilities, supply drops and shop drafts in Manager; import shareable packs and publish matching content |
 | [AI mech catalog (optional)](docs/ai-catalog.md) <!-- catalog: `ai_catalog` --> | Add the server's sortie-ready units to the AI unit pools |
 | [Announcements](docs/announcements.md) <!-- catalog: `announcements` --> | Show a news digest once at login; optional in-game owner notices by time and event |

@@ -1,101 +1,107 @@
 # 任务模式 AI 僚机
 
-任务模式里，AI 驾驶员按游戏自带 AI 对战模式加入机器人的方式加入你的队伍，使用游戏原生的对战 AI，
-击破会被正常计算，也会被击落。English: [coop-wingmen.md](coop-wingmen.md)
+[English](coop-wingmen.md) · [返回功能目录](../README.zh-CN.md)
+
+在任务模式中加入 AI 僚机与你并肩作战。僚机在任务开局时加入队伍，使用游戏原生的对战机器人 AI 参战，击破、受击与被击落均按正常参战者计算。
 
 ![任务 AI 僚机](coop-wingmen-demo.webp)
 
-| mod | 运行在 | 负责 |
+- **服主配置：** 在对战服务器的「任务 AI 队友 · 服务端」设置是否必须写 `!ai`、默认数量、任务总席位、默认等级和 `lv1`–`lv5` 机体池。
+- **玩家与房主使用：** 房主在任务房名写入指令；客户端组件（`mission_ai`）随服主提供的客户端包或更新安装，玩家也可在「任务 AI 队友 · 客户端」调整敌人索敌行为。
+
+| 组件 | 安装位置 | 作用 |
 |---|---|---|
-| `coop_ai` | 对战服务器 | 任务开局时把 AI 驾驶员加入房间 |
-| `mission_ai` | 客户端 | 在任务里生成僚机、运行其 AI、让敌人可以锁定僚机 |
+| `coop_ai` | 对战服务器 | 任务开局时把 AI 驾驶员加入房间席位 |
+| `mission_ai` | 每个参战客户端 | 在任务中生成僚机、运行房主端 AI、让敌人可以锁定僚机 |
 
-两边都要装：对战服务器装 `coop_ai`，客户端装 `mission_ai`。没装客户端部分的玩家看不到僚机。
+两端都必须安装；未装 `mission_ai` 的玩家客户端看不到僚机。若同时装有对战 AI（`pvp_ai` / `match_ai`），请确保使用同一框架版本的组件，二者共用任务生命周期联动。
 
-* [使用](#使用)
-* [设置](#设置)
-* [增加更多僚机机体](#增加更多僚机机体)
-* [日志与排错](#日志与排错)
-* 实现原理：见英文版 [How it works](coop-wingmen.md#how-it-works)
+## 使用方法
 
-## 使用
+在任务房间标题里写指令，修改后从下一局开始生效：
 
-在任务房间标题里写指令：
-
-| 标题 | 效果 |
+| 房间标题 | 效果 |
 |---|---|
-| `!ai` | 用僚机补满空位 |
-| `!ai hard` | 用 Hard 难度僚机补满空位 |
-| `!ai2` | 两个僚机（仍不超过空位） |
-| `!ai3 lv4` | 三个 4 级池的僚机 |
-| `!ai3 inf` | 三个僚机，AI 无限复活 |
-| `!ai3 player` | 三个僚机，按当前任务的玩家生命额度复活（默认） |
-| 没有 `!ai` | 不加僚机（除非 `RequireRoomCommand=0`） |
+| `!ai` | 用僚机补满空余玩家席位 |
+| `!ai hard` | 用 Hard 难度僚机补满空位（需启用[战斗 AI](battle-ai.zh-CN.md)） |
+| `!ai2` | 加入 2 个僚机（不超过空位） |
+| `!ai3 lv4` | 加入 3 个 4 级池的僚机 |
+| `!ai3 inf` | 加入 3 个无限复活的僚机 |
+| `!ai3 player` | 加入 3 个按当前任务玩家生命额度复活的僚机（默认） |
+| 没有 `!ai` | 不加僚机（除非关闭了**「仅带 !ai 的房间启用」**） |
 
-* 默认使用当前任务的玩家生命额度；在 `!ai` 参数后加 `inf` 可取消 AI 的次数限制，`player` 显式选择默认规则。原生复活等待时间照常生效，真人等待复活时 AI 可以先复活作战。
-* 全部真人的原生生命数耗尽时，立即判任务失败，即使仍有 AI 存活。之后沿用原版任务失败的伤害与击破 gate。目标失败、保护对象死亡和超时仍按原版规则处理。
-* 房名规则从下一局生效。服主和所有客户端应通过服主提供的客户端包或更新同步升级；装有对战 AI 时，也需配齐同版 `pvp_ai` 和 `match_ai`，它们共用任务生命周期 Hook。更新 DLL 后需重启对应程序；现有设置的两秒热加载不加载新 DLL。
-* 开局时由对战服务器按 AI 对战模式的方式把 AI 驾驶员加入你的队伍，游戏把它们当作真正的参战者：
-  击破、被攻击、被击落都正常计算。
-* 使用游戏原生的 AI 对战机器人 AI（AI 对战机器人的 `VSAI_*` 脚本），在房主客户端上运行。
-* 总人数不超过 `SquadSize`（4）：僚机数 = SquadSize − 真人数，`!aiN` 要求更少时按 N。
-* 等级从 AI 对战机器人机体中选（`tbl_NpcData` 3604001–3604030）。默认：`lv1` 力天使、主天使、能天使、
-  剑装灾厄、炮装/剑装强袭、地狱死神、迅雷、贝尔加·基罗斯、帕拉斯·雅典娜；`lv2` 勇者、蓝色决斗、空战强袭、
-  维格纳·吉纳、高达（MC）、百式；`lv3` MA（瓦尔·瓦罗、大魔、精神感应高达、阿普萨拉斯 II）；`lv4`/`lv5`
-  强袭自由、Z 高达（觉醒）、海盗 X3、沙漠、无限正义、炽天使、尊者、地狱死神（EW）、重武装（EW）、新吉翁号。
-  不写 `lvN` 时用 `DefaultLevel`（2）。
-* 任务敌人原本只锁定真人玩家；客户端 mod 让敌人在僚机比当前目标更近时改打僚机（`EnemiesTargetWingmen`）。
-* 只搜索真人的近战敌人脚本，也会以僚机为目标。
-* 关卡把玩家传送到新区域（`PlayerWarp`）时，存活的僚机一起跟过去。
+### 任务规则说明
 
-启用[战斗 AI](battle-ai.zh-CN.md)后，本机控制的僚机可以沿原生移动流程使用地图已加载的推进装置。
-控制范围按实际任务参战者核对，任务敌人和保护对象仍运行各自脚本。
-任务脚本隐藏或恢复障碍物后，AI 会重新读取当前地形和碰撞物来规划路线。
+- **复活与失败判定：** 默认（`player`）共享当前任务的玩家生命额度；在 `!ai` 后加 `inf` 可让 AI 无限复活（原生复活等待时间照常生效，真人等待复活时 AI 也可继续复活）。但**只要所有真人耗尽原生生命数，任务就会立即判失败**，即使仍有 AI 存活；任务目标、保护对象和倒计时失败条件保留原版规则。
+- **席位上限：** 总人数不超过**「任务总席位」**（默认 `4`）：僚机数 = 任务总席位 − 真人数，写 `!aiN` 且小于空位时按 `N` 加入。
+- **等级池（`lv1`–`lv5`）：** 未写 `lvN` 时使用**「默认 AI 等级」**（默认 `2`）。默认机体池来自游戏自带的 AI 对战机器人：
+  - `lv1`：力天使、主天使、能天使、剑装灾厄、炮装/剑装强袭、地狱死神、迅雷、贝尔加·基罗斯、帕拉斯·雅典娜。
+  - `lv2`：勇者、蓝色决斗、空战强袭、维格纳·吉纳、高达（MC）、百式。
+  - `lv3`：MA（瓦尔·瓦罗、大魔、精神感应高达、阿普萨拉斯 II）。
+  - `lv4` / `lv5`：强袭自由、Z 高达（觉醒）、海盗 X3、沙漠、无限正义、炽天使、尊者、地狱死神（EW）、重武装（EW）、新吉翁号。
+- **敌人索敌与过场传送：** 原版任务敌人只锁定真人，`mission_ai` 会让敌人在僚机比当前目标更近时改打僚机（也覆盖只搜索真人的近战敌人脚本）。关卡执行区域传送时，存活僚机跟随移动。启用[战斗 AI](battle-ai.zh-CN.md)后，本机控制的僚机可使用地图推进装置，并在障碍物显隐后重新规划路线。
 
-## 长房名与组合指令
+### 与长房名、随机机体组合
 
-启用[长房名三端配套](room-titles.zh-CN.md)并更新 `coop_ai` 后，会读取完整房名中的指令，
-上限为 128 个 Unicode 标量 / 512 字节 UTF-8。例如：
-`周末朋友任务房，慢慢打一起练习 !ai3 lv4 !rand`。
-它请求 3 个 4 级僚机；另装并启用 `room_random` 后，真人每局随机机体。
-僚机仍受空位限制，客户端仍需 `mission_ai`。`lv4`、`inf`、`player` 要写在 `!ai` 后、`!rand` 前。
-未启用长房名配套时，原生上限仍为 20 字节。更多例子见[房名组合指令](room-commands.zh-CN.md)。
+启用[长房名三端配套](room-titles.zh-CN.md)后，完整房名中的指令都能读取（上限 128 个 Unicode 标量 / 512 字节 UTF-8），例如：`周末朋友任务房，慢慢打一起练习 !ai3 lv4 !rand`。搭配[每局随机机体](room-random.zh-CN.md)时，真人每局随机机体，AI 仍用自己的机体池。`lv4`、`inf`、`player` 请写在 `!ai` 后、`!rand` 前。未启用长房名时仍受原生 20 字节上限限制，详见[房名组合指令](room-commands.zh-CN.md)。
 
-## 设置
+## Manager 设置方法
 
-在 SDGO Mod Manager 的“任务 AI 队友 · 服务端”（对战服务器）和“任务 AI 队友 · 客户端”（客户端）中修改；
-日志开关需点“显示开发信息”后显示。数值保存在各自 `mod.ini` 的 `[settings]` 里，值后面不能跟行内注释。
+### 服务端（「任务 AI 队友 · 服务端」）
 
-`coop_ai`，对战服务器，`sdgo\mods\coop_ai\mod.ini`（改完需重启对战服务器）：
+1. 打开 SDGO Mod Manager，选择对战服务器目录，进入左侧**「游戏功能」**。
+2. 打开**「任务 AI 队友 · 服务端」**→**「设置」**，按需修改：
+   - **「仅带 !ai 的房间启用」**：默认开启。关闭后，所有任务房间无需写 `!ai` 都会自动加僚机。
+   - **「默认队友数量」**：`0`–`3`（默认 `0`，表示补满全部空位）。
+   - **「任务总席位」**：`1`–`4`（默认 `4`）。
+   - **「默认 AI 等级」**：`1`–`5`（默认 `2`），标题未写 `lvN` 时生效。
+   - **「等级 1 机体池」**–**「等级 5 机体池」**：各等级对应的 NPC 编号列表。
+3. 点击**「保存设置」**，并**重启对应的 BattleServer**。
 
-| 键 | 默认 | 含义 |
-|---|---|---|
-| `RequireRoomCommand` | 1 | 1：只有标题含 `!ai` 的房间；0：所有任务房间 |
-| `DefaultCount` | 0 | 只写 `!ai` 时的僚机数；0 表示补满空位 |
-| `SquadSize` | 4 | 任务房间人数上限；僚机数不超过 SquadSize − 真人数 |
-| `DefaultLevel` | 2 | 标题没写 `lvN` 时的等级 |
-| `LogRoom` | 1 | 开发设置：每次任务开局记录大厅房间和标题 |
-| `Level1`..`Level5` | 见文件 | 各等级的 NPC 数据 id；不在 AI-NPC 名单里的 id 会被跳过 |
+> **服主常用方案——无需写 `!ai` 自动为每个任务补满僚机：**
+> 在**「任务 AI 队友 · 服务端」**中关闭**「仅带 !ai 的房间启用」**，保持**「默认队友数量」**为 `0`、**「任务总席位」**为 `4`，点击**「保存设置」**后重启对战服务器。此后所有任务开局都会自动用 AI 僚机填满空位（例如 1 名真人自动配 3 个僚机，2 名真人配 2 个）；若房主想改用特定数量或规则，仍可在房名中写 `!ai2`、`!ai3 lv4 inf` 等指令覆盖默认配置。
 
-`mission_ai`，客户端，`sdgo\mods\mission_ai\mod.ini`（2 秒内生效，任务中途也可以改）：
+### 客户端（「任务 AI 队友 · 客户端」）
 
-| 键 | 默认 | 含义 |
-|---|---|---|
-| `EnemiesTargetWingmen` | 1 | 1：僚机比敌人当前目标更近时，敌人可以改打僚机 |
-| `EnemyAggroRange` | 2500 | 敌人会改打的僚机的最远距离 |
-| `LogCombat` | 0 | 开发设置：1 时每 5 秒记录每个僚机的 HP 和目标 |
+1. 打开 SDGO Mod Manager，选择游戏客户端目录，进入左侧**「游戏功能」**。
+2. 打开**「任务 AI 队友 · 客户端」**→**「设置」**：
+   - **「敌人可以攻击 AI 队友」**：默认开启，允许任务敌人在僚机更近时切换攻击僚机。
+   - **「敌人索敌距离」**：默认 `2500`，敌人会改打僚机的最远距离。
+3. 点击**「保存设置」**。这两项均标注**「即时生效」**，**2 秒内生效**（任务中途修改也能生效）。
+
+日志开关（服务端**「记录房间日志」**、客户端**「记录 AI 战斗日志」**）需点击左下角**「显示开发信息」**后显示。
 
 ## 增加更多僚机机体
 
-等级池只能使用对战服务器认作 AI 对战机器人的 NPC。对战服务器启动时生成这份名单：
-`GOnlineGame.dbo.tbl_NpcData` 里 `NpcDataID` 在 **3604001–3607000** 之间的每一行都会成为 AI 机器人
-（原版数据库有 30 个：3604001–3604030）。mod 不会写数据库；名单里没有的 id 会被跳过，整个池都缺失时
-服务器日志会写 `no NPC of LevelN is in the server's AI-NPC list`。
+为 `lv1`–`lv5` 机体池扩充可出击玩家机体或自定义机体时（同时适用于任务僚机和对战 AI），建议优先使用**「AI 机体清单」**（见[AI 机体目录](ai-catalog.zh-CN.md)），直接在 Manager 生成并安装配套的客户端/服务端目录，无需手动修改数据库和加密 `.gdt` 表。
 
-新增一个机体需要三处互相对应：
+如果需要手动在数据库中注册独立 NPC 机器人，对战服务器仅识别 `tbl_NpcData` 中 `NpcDataID` 位于 **3604001–3607000** 的条目，且客户端 `0198` 表须有对应记录；具体 SQL 与二进制结构见下方[技术细节](#技术细节)。
 
-1. **服务器数据库**：在 `tbl_NpcData` 加一行，`NpcDataID` 取范围内的新值。`UseUnitID` 是机体，
-   `UseUnitHP`、`NpcPoint`、`NpcUnitLevel` 决定强度。最简单是复制现有机器人：
+## 排错
+
+日志位于对战服务器或游戏目录下的 `sdgo/logs/sdgo.log`：
+
+- **开启 `LogRoom=1` 仍没有 `coop_ai: mission start`：** 该对战服务器未加载 `coop_ai`，或房间不是任务模式。
+- **`wingmen not requested`：** 开启了**「仅带 !ai 的房间启用」**但房名中没有 `!ai`。
+- **`no NPC of LevelN is in the server's AI-NPC list`：** 该等级池里的编号在服务端数据库 `3604001–3607000` 范围内不存在。
+- **客户端日志提示 `matching match_ai lifecycle bridge is required`：** 请从同一框架包安装配套的 `mission_ai` 和 `match_ai` 并重启游戏。
+- **僚机死亡后不复活或消失：** 请同步更新服务端与客户端同一版本的 AI 组件并重启，再开新一局；`inf` 仅取消 AI 的复活次数限制。
+- **房主看得到僚机但队友看不到 / 报 `creating NPC N failed`：** 队友客户端未安装 `mission_ai`，或其客户端 `0198` 表缺少编号 `N` 的 NPC 记录。
+
+## 技术细节
+
+### 配置文件键名与开发开关
+
+数值保存在各自 `mod.ini` 的 `[settings]` 段（值后面不能带行内注释）：
+
+- **`coop_ai`**（`sdgo/mods/coop_ai/mod.ini`，修改后需重启对战服务器）：`RequireRoomCommand`（`1`）、`DefaultCount`（`0`）、`SquadSize`（`4`）、`DefaultLevel`（`2`）、`Level1`..`Level5`，以及开发开关 `LogRoom`（`1`）。
+- **`mission_ai`**（`sdgo/mods/mission_ai/mod.ini`，2 秒内热加载）：`EnemiesTargetWingmen`（`1`）、`EnemyAggroRange`（`2500`），以及开发开关 `LogCombat`（`0`，每 5 秒记录各僚机 HP 与目标）。
+
+### 手动注册 NPC 机器人（`tbl_NpcData` 与 `.gdt` `0198` 表）
+
+对战服务器启动时会将 `GOnlineGame.dbo.tbl_NpcData` 中 `NpcDataID` 处于 **3604001–3607000** 的行注册为 AI 机器人（原版数据库含 `3604001`–`3604030`），不在此名单的池编号会被跳过。手动添加需要三处匹配：
+
+1. **服务器数据库：** 在 `GOnlineGame.dbo.tbl_NpcData` 新增一行（原版机器人使用专用 AI 机体 `3607001`–`3607030`）：
 
    ```sql
    INSERT INTO GOnlineGame.dbo.tbl_NpcData
@@ -106,53 +112,25 @@
    FROM GOnlineGame.dbo.tbl_NpcData WHERE NpcDataID = 3604001;
    ```
 
-   机体（`UseUnitID`）必须存在于服务器的机体数据里。原版机器人用专用 AI 机体 3607001–3607030；
-   非 AI 专用机体尚未测试。
-
-2. **客户端 NPC 记录**：同一个 id，每个玩家的客户端都要有，否则无法生成该机体。NPC 记录在客户端
-   grid 数据的 `0198` 表里（位于 `GPackData`，已加密），每行 598 字节：
+2. **客户端 NPC 记录：** 在加密 `GPackData` 的 `0198` 表（每行 598 字节）写入同编号记录，并在 `0199`、`0245` 表保证对应机体存在：
 
    | 偏移 | 字段 |
    |---|---|
-   | `0x00` | NPC 数据 id（u32），例如 3604031 |
+   | `0x00` | NPC 数据 ID（`u32`），例如 `3604031` |
    | `0x05` | 显示名（UTF-16） |
-   | `0x69` | 机体 id（u32），例如 3607001 |
-   | `0x6D` | AI 脚本名（UTF-16），取 AI 对战机器人脚本之一：`VSAI_Gunfighter_01`–`10`、`VSAI_Infighter_01`–`07`、`VSAI_Tanker_01`–`05`、`VSAI_Stoker_01`–`08` |
-   | `0xE5` | HP（u32） |
+   | `0x69` | 机体 ID（`u32`），例如 `3607001` |
+   | `0x6D` | AI 脚本名（UTF-16），可选 `VSAI_Gunfighter_01`–`10`、`VSAI_Infighter_01`–`07`、`VSAI_Tanker_01`–`05`、`VSAI_Stoker_01`–`08` |
+   | `0xE5` | HP（`u32`） |
 
-   机体也要存在于客户端的机体表里（AI 机体在 `0199`、`0245` 表）。本仓库没有 grid 数据编辑器，
-   任何能解密并重写客户端 `.gdt` 表的工具都可以。
+3. **加入等级池：** 将编号写入对战服务器 `sdgo/mods/coop_ai/mod.ini` 的 `Level1`..`Level5` 并重启服务端。
 
-3. **加入等级池**：把 id 加到对战服务器 `sdgo\mods\coop_ai\mod.ini` 的某行 `LevelN=`，然后重启对战服务器
-   （NPC 表和 mod 设置在启动时读取）。
+<a id="how-it-works"></a>
+### 实现原理与逆向细节
 
-检查：对战服务器日志出现 `slot N: AI pilot ... (NPC 3604031) joined on team 1`，
-房主客户端日志出现 `AI participant ... joined as object ... (NPC 3604031 ...)`。
+以下地址基于首选基址 `0x00400000`，符号名对应 `symbols/<host key>.ini`。
 
-## 日志与排错
-
-对战服务器（其目录下的 `sdgo\logs\sdgo.log`）：
-
-```
-coop_ai: mission start: lobby room 1 (user 6228) title '!ai3 lv4', 1 human(s), 0 AI; wingmen requested
-coop_ai: slot 1: AI pilot 80000002 (NPC 3604014) joined on team 1
-coop_ai: 3 wingmen added (level 4)
-```
-
-客户端（游戏目录下的 `sdgo\logs\sdgo.log`）：
-
-```
-mission_ai: AI participant 80000002 joined as object 1014 (NPC 3604014, team 1, slot 1, AI runs here)
-mission_ai: mission 1: 3 wingmen
-```
-
-| 现象 / 日志 | 含义 |
-|---|---|
-| 没有 `coop_ai: mission start`（`LogRoom=1` 时） | 该对战服务器没有加载 `coop_ai`（看日志开头），或者房间不是任务模式 |
-| `wingmen not requested` | 标题没有 `!ai`，且 `RequireRoomCommand=1` |
-| `no NPC of LevelN is in the server's AI-NPC list` | 该服务器数据库里 3604001–3607000 范围内没有这个池的任何 id，见[增加更多僚机机体](#增加更多僚机机体) |
-| 客户端日志提示 `matching match_ai lifecycle bridge is required` | 从同一框架包安装配套的 `mission_ai` 和 `match_ai`，重启游戏 |
-| 僚机死亡后不复活或消失 | 配套更新同版客户端与服务端 AI 组件，重启对应程序并开始新一局；`inf` 仅取消 AI 次数上限 |
-| 服务器加了僚机，某客户端日志没有 `AI participant` | 该客户端没装 `mission_ai` |
-| 客户端：`AI participant ...: creating NPC N failed` | 该客户端没有 NPC 记录 N（客户端 `0198` 表） |
-| 僚机放必杀时自己的副官也在说话 | 更新 `battle_ai`：1.16.20 起房主的副官不再为 AI 驾驶员的必杀发言；拦下台词时日志显示 `adjutant line withheld for AI pilot` |
+- **复用原生 AI 驾驶员：** 游戏在 AI 对战（模式 11，`0x004B79D0`）和 AI 战舰（模式 12，`0x004B88E0`）中已支持位 31 置 1 的 AI 驾驶员记录（来自 `battle.ai_npc_list`）。僚机复用这套原生结构，使命中、击破和死亡统计走原生战斗逻辑。
+- **服务端（`coop_ai`）：** 合作任务为模式 5、8、10（`0x004B9BF0` 免除分队检查，客户端运行 `CMissionMode`）。在真人初始化（`0x004B6EB0`）后、`battle.start_notify`（`0x004B61E0`）前，`coop_ai` 读取大厅房间记录（经 `battle.lobby_proc` + `0x14` 查找，锁在 `+0x38`，标题长度/内容在 `+0x53`/`+0x54`），调用 `battle.build_ai_pilot`、`battle.pilot_reset`、`pilot_state_*`、`battle.setup_ai_pilot` 在 1 队生成僚机并由原广播发出。`inf` 仅对指定的僚机绕过原生任务复活额度检查；全部真人剩余生命归零时仍立即进入原生任务失败分支。
+- **客户端（`mission_ai`）：** 原版 `CMissionMode::Init` 只生成真人而不生成 `room+0x3C`（每条 `0x344` 字节）中的 AI 记录。`mission_ai` 按 vtable 确认仅对普通 `CMissionMode` 生效（不动模式 11/12），并在其后复用 `CAINormalGameMode::Init`（`0x004049B3`）流程生成僚机（`um.find_start_point`、房主端 `mode.create_npc` / 其他端 `mode.create_remote_npc`、`um.set_player_info`、`um.add_ai_unit`、在 `unit+0x2B68` 写入服务端 ID，最后 `um.calculate_team`）。
+- **生命周期、脚本与传送：** 僚机死亡后保留客户端登记对象，并通过 `include/sdgo/mission_ai_lifecycle.h` 与 `match_ai` 共用复活挂钩。`GetPlayer(1..n)` 与 `GetNumPlayer()` 仍只计真人。仅调用 `SearchLockOnlyPlayer` 的近战 `VSAI_*` 脚本在已登记僚机上会重定向到 `SearchLockPlayer`（仍遵守阵营、距离与视线判定）。`PlayerWarp` 会同步传送本机控制的存活僚机并清除旧攻击/移动请求。`mission_ai.lua` 每帧包装 `SearchLockPlayer`（`SDGO_Wingmen()` 返回僚机对象 ID），与 `mod.ini` 均支持 2 秒内热加载。
+- **脚本测试：** `mods/mission_ai/test/sim_mission.lua` 使用模拟的游戏脚本 API 驱动 `mission_ai.lua`（见 [framework.md](framework.md#building-testing-packaging)）。

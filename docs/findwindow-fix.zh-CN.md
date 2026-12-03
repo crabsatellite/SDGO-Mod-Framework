@@ -1,7 +1,8 @@
 # 通用输入法修复（FindWindowW）
 
-修复输入法让游戏卡死或崩溃的问题，不区分输入法。整合包的 `SDPlus.dll` 破坏了游戏进程里所有 DLL 的
-窗口查找，本修复为游戏本体以外的所有代码恢复正常查找。English: [findwindow-fix.md](findwindow-fix.md)
+[English](findwindow-fix.md) · [返回功能目录](../README.zh-CN.md)
+
+恢复游戏进程内外部 DLL 的正常窗口查找，防止讯飞等输入法让整合包客户端卡死或崩溃，同时保留游戏原有的多开能力。
 
 | mod | 运行在 | 负责 |
 |---|---|---|
@@ -11,69 +12,52 @@
 
 ![游戏大厅中使用输入法](findwindow-fix-ime.png)
 
-## 使用
+## 修复了什么问题
 
-无需操作，客户端安装框架后自动生效。本 mod 需要同一版本的 `sdgo\core.dll`（使用 `HookSystemExport`），
-安装或更新客户端框架时两者会一起更新。它在 SDGO Mod Manager 的“修复归档”中列出。排查问题需要临时关闭时，
-点“显示开发信息”，再关闭它的开关并重启游戏；这会在 `sdgo\sdgo.ini` 的 `[mods]` 下写入 `findwindow_fix=0`。
+整合包的汉化插件 `SDPlus.dll` 把系统函数 `FindWindowW` 替换成了一段不会真正查找窗口的代码：它只应付游戏自己的单开检查（让客户端可以多开），其余调用方一律拿到假句柄；当类名为 `NULL` 或 atom 时还会直接崩溃。
 
-## 设置
+输入法运行在游戏进程内部。需要查找后台窗口的输入法（例如查找 `iFlyPlatform.exe` 的讯飞输入法）会把初始化请求发给假句柄，随后在游戏界面线程上无限期等待，导致整个客户端卡死。不查找窗口的输入法（例如微软拼音）则不受影响。
 
-开发设置，在 Manager 点“显示开发信息”后显示。保存在 `sdgo\mods\findwindow_fix\mod.ini`，游戏启动时读取：
+启用本修复后，来自 `GOnline.exe` 和 `SDPlus.dll` 的调用保持原有行为（多开不受影响），而进程内其他所有代码（不区分具体输入法或 DLL）都恢复正常的顶层窗口查找。
 
-| 键 | 默认 | 含义 |
-|---|---|---|
-| `Trace` | 0 | 1：每次外部窗口查找都记录返回的句柄（不记录窗口名）；0：只记录第一次成功的查找 |
+## 安装与生效
+
+本修复随客户端框架自动安装（需要配套版本的 `sdgo\core.dll` 提供 `HookSystemExport`），重启客户端后生效。在 SDGO Mod Manager 的**「修复归档」**中显示为**「输入法兼容修复」**，状态为**「自动生效」**，没有需要玩家调整的参数。
+
+排查问题时，点击**「显示开发信息」**可临时关闭该修复（会在 `sdgo\sdgo.ini` 的 `[mods]` 下写入 `findwindow_fix=0`），也可在对应卡片的**「说明」**中开启开发者开关**「诊断日志」**（`Trace`：设为 1 时记录每次外部窗口查找返回的句柄而非仅第一次，不记录窗口名）；修改后重启客户端生效。
 
 ## 日志与排错
 
-```
+```text
 findwindow_fix: hooked system export user32.dll!FindWindowW
 findwindow_fix: ready: normal FindWindowW for every caller except GOnline.exe and SDPlus.dll
-findwindow_fix: loaded FindWindowW fix 1.0.0
 findwindow_fix: window lookup for an external caller: 000105DC
 ```
 
 | 日志 | 含义 |
 |---|---|
-| `window lookup for an external caller: ...` | 游戏以外的某个 DLL 查找窗口，得到了真实句柄 |
-| `core lacks HookSystemExport` | `sdgo\core.dll` 比本 mod 旧，请重新安装整个客户端包 |
-| `SDPlus.dll is not loaded; nothing to fix` | 该游戏目录没有 `SDPlus.dll`，窗口查找没有被破坏，本 mod 不启用 |
-| `hook system export user32.dll!FindWindowW failed: ...` | 其它 mod 已经占用了这个 hook |
+| `window lookup for an external caller: ...` | 游戏以外的 DLL 查找窗口并取得了真实句柄 |
+| `core lacks HookSystemExport` | `sdgo\core.dll` 版本过旧，请重新安装完整客户端包 |
+| `SDPlus.dll is not loaded; nothing to fix` | 当前目录没有 `SDPlus.dll`，窗口查找未被破坏，本 Mod 不启用 |
+| `hook system export user32.dll!FindWindowW failed: ...` | 已有其他 Mod 占用了该钩子 |
 
-本修复只针对窗口查找。如果某个输入法仍然让游戏卡死，原因不在这里。
+本修复只处理窗口查找；如果某个输入法仍然导致卡死，说明原因另有他处。
 
-## 实现原理
+## 技术细节
 
-整合包的汉化插件 `SDPlus.dll` 把 `user32!FindWindowW` 换成了一段并不真正查找窗口的代码。它只应付游戏自己的
-单开检查（因此游戏可以多开）；其它调用方会拿到假句柄，类名为 NULL 或 atom 时还会直接崩溃。
+`SDPlus.dll` 由整合包的 `GOnline.exe` 导入，将 `user32!FindWindowW` 替换为 `SDPlus.dll+0x3020`：
 
-输入法运行在游戏进程里。需要查找窗口的输入法，例如查找后台 `iFlyPlatform.exe` 的讯飞，会把初始化请求发给
-假句柄，然后在游戏界面线程上一直等待。从不查找窗口的输入法（例如微软拼音）不受影响。
+- 类名 `_GONLINE_` 且标题 `Gundam Online` 时返回 `NULL`（表示“未运行”）。
+- 其余查询返回 `-1` 或 `+1`（字符串比较符号），并非有效窗口句柄。
+- 类名为 `NULL` 或 atom 时按字符串解引用导致崩溃。
 
-`findwindow_fix` 通过核心 hook 同一个函数，并按调用方区分：来自 `GOnline.exe` 和 `SDPlus.dll` 的调用保持
-SDPlus 的行为，多开不受影响；其它调用方一律恢复正常的顶层窗口查找，不区分是哪个输入法或 DLL。
+`GOnline.exe` 只在 `0x004914F6` 调用一次 `FindWindowW` 执行单开检查。
 
-## 开发者说明
+`findwindow_fix` 通过核心的 `HookSystemExport`（MinHook）挂钩该导出，trampoline 将 `SDPlus.dll` 的补丁保留为上一层调用。加载时记录 `GOnline.exe` 和 `SDPlus.dll` 的地址范围，并按返回地址分派：
 
-`SDPlus.dll` 由整合包的 `GOnline.exe` 导入，把 `user32!FindWindowW` 改为 `SDPlus.dll+0x3020` 处的代码：
+- 来自这两个模块的调用交给 `SDPlus.dll` 原逻辑。
+- 其余调用（含后续加载的 DLL 与动态代码）改用 `FindWindowExW(GetDesktopWindow(), NULL, class, title)`，只查找顶层窗口，保留 `NULL`/atom 参数语义且不改动 `GetLastError()`。
 
-* 类名 `_GONLINE_` 且标题 `Gundam Online` 时返回 NULL（"没有在运行"）；
-* 其它任何查询返回 -1 或 +1（字符串比较的符号），不是窗口句柄；
-* 类名为 NULL 或 atom 时按字符串读取，直接崩溃。
+`SDPlus.dll` 另修改了 `MultiByteToWideChar` 和 `WideCharToMultiByte`，仅用于重映射代码页 874（泰文），其余代码页原样透传，不影响输入法。
 
-`GOnline.exe` 只在 `0x004914F6` 调用一次 `FindWindowW`，参数正是这组类名和标题，即单开检查。
-
-`findwindow_fix` 通过核心的 `HookSystemExport`（MinHook）hook 该导出，trampoline 把 SDPlus 的改动保留为上一层。
-加载时记录 `GOnline.exe` 和 `SDPlus.dll` 的地址范围，按每次调用的返回地址分派：
-
-* 来自这两个模块的调用交给 SDPlus 的代码；
-* 其它所有调用（包括之后加载的 DLL 和动态生成的代码）改用
-  `FindWindowExW(GetDesktopWindow(), NULL, class, title)`：只找顶层窗口（父窗口为 NULL 时还会返回
-  message-only 窗口），atom 和 NULL 参数含义不变，不改动 last error。
-
-SDPlus 还改了 `MultiByteToWideChar` 和 `WideCharToMultiByte`，只是把代码页 874（泰文）换成另一个，
-其它代码页原样通过，不影响输入法。
-
-测试：构建后运行 `tests/findwindow_fix_test.ps1`，在独立桌面上用真实核心和 mod 对照 SDPlus 代码副本，
-调用方模拟为 `SDPlus.dll` 和 `generic_input_method.dll`。
+开发测试：构建后运行 `tests/findwindow_fix_test.ps1`，在独立桌面上用真实核心与 Mod 对照 `SDPlus.dll` 逻辑副本验证（模拟调用方 `SDPlus.dll` 与 `generic_input_method.dll`）。

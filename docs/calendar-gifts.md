@@ -2,59 +2,52 @@
 
 [简体中文](calendar-gifts.zh-CN.md) · [Back to the feature index](../README.md) · [Mod Manager](mod-manager.md)
 
-Calendar gifts is an independent Manager module. Server owners configure holidays, birthdays and particular dates; rewards enter the player's original Storage page for normal claiming. It creates new rewards rather than transferring another player's inventory, and requires no game executable or archive patch.
+Calendar gifts is a Manager-run scheduler that delivers unit and item gifts into players' native in-game **Storage** page on holidays, registered birthdays, and custom dates. It creates fresh rewards without transferring another player's inventory, requires no game executable or archive patches, and **requires zero WorldServer or client restarts**.
 
-## Defaults
+## Built-in holiday defaults (14 festivals)
 
-Automatic delivery starts disabled. The bundled editable rules provide:
+Automatic delivery starts disabled. A new workspace pre-seeds **14 editable holidays** plus a default birthday rule:
 
-- One currently unowned unit on New Year's Day, Spring Festival, Qingming, Labour Day, Dragon Boat Festival, Mid-Autumn Festival and National Day, once per festival per year.
-- The same rule on Valentine's Day (February 14), International Women's Day (March 8), June 1 Children's Day, Halloween (October 31), Christmas Eve (December 24), Christmas (December 25) and New Year's Eve (December 31). Christmas Eve and Christmas are separate events with independent switches.
-- One unowned unit in each of C, CS, CR, B, BS, BR, A, AS, AR, S, SS and SR on a registered birthday.
-- UTC+08:00 and up to seven days of downtime recovery. First activation starts on the server's current date and does not backfill earlier events.
+- **7 traditional & national holidays**: New Year's Day, Spring Festival, Qingming, Labour Day, Dragon Boat Festival, Mid-Autumn Festival, and National Day (one currently unowned unit per festival per year).
+- **7 seasonal & celebratory dates**: Valentine's Day (Feb 14), International Women's Day (Mar 8), Children's Day (Jun 1), Halloween (Oct 31), Christmas Eve (Dec 24), Christmas (Dec 25), and New Year's Eve (Dec 31). Christmas Eve and Christmas have independent switches.
+- **Birthday rule**: One currently unowned unit in each of 12 tiers (`C`, `CS`, `CR`, `B`, `BS`, `BR`, `A`, `AS`, `AR`, `S`, `SS`, `SR`), with `AU`, `BU`, and `CU` optionally selectable. Exhausted tiers fall back to higher rarity then lower rarity within the same base rank without repeating models in one bundle (or skip if exhausted).
+- **Schedule defaults**: UTC+08:00 (`480` minutes) and up to `7` days of downtime recovery. First activation starts on the server's current date and never retroactively grants earlier events.
 
-An exhausted birthday tier searches higher rarity, then lower rarity within the same base rank. Choices within one bundle remain distinct. AU, BU and CU can be enabled separately. An exhausted tier and fallback range are skipped rather than filled with duplicates.
+Existing workspaces preserve their own rules; click **`补充常见节日`** (Add missing common holidays) under **`节日与指定日期`** and then **`保存通用规则`** to add any newly introduced presets.
 
-New workspaces contain all 14 holidays. Existing policies are preserved: use **补充常见节日** in the event section and **保存通用规则** in the save bar to add missing new presets. Existing IDs, names, switches, rewards and private rosters remain intact; a festival already configured under another ID is not duplicated. New events start on the save date, so downtime recovery does not retroactively grant holidays from before they were added.
+## Manager workflow
 
-Ownership checks include the hangar, permanent units awaiting collection in native Storage, and relevant units held by the friend unit gift module. Eligible units need an existing valid permanent-unit reward definition on the server. Fixed-unit rewards also skip owned or pending types.
+Open **SDGO Mod Manager → 服主工具 → 节日与生日赠礼** (Holiday and birthday gifts):
 
-## Configuration
+1. **Setup locations**: Expand **`先选择游戏目录与现有配置`** / **`目录与配置位置`**, choose a private **`本服日期赠礼配置目录`** (kept outside any distributable Mod folder) and **`本服 WorldServer.ini`**. Optionally select legacy JSON backups (**`旧生日登记表 JSON 备份（可选）`** and **`旧生日发放记录 processor_state.json（可选）`**) if migrating from an older scheduler. Click **`保存位置设置`** (Save locations).
+2. **Configure schedule & general rules** (saved with **`保存通用规则`**):
+   - **`本服运行`**: Check **`启用日期赠礼`** (Enable calendar gifts), set **`时区：相对 UTC 的分钟数（北京时间为 480）`**, and **`停机后最多补发天数`** (`0–31`). Use **`停止后台任务`** if you need to pause the background worker before changing directories.
+   - **`生日默认规则`**: Check **`启用生日赠礼`**, choose how **`2 月 29 日生日`** behaves in non-leap years (Feb 28, Mar 1, or leap years only), pick **`机体赠礼`** mode (`一台未拥有机体`, `每个等级一台未拥有机体`, `指定未拥有机体`, or `仅送道具`), expand **`可选等级与回退`**, or use **`查找服务器中的机体或道具`** + **`加入礼物`**.
+   - **`节日与指定日期`**: Edit any of the 14 preset holidays, click **`补充常见节日`** to add missing presets, or click **`添加指定日期活动`** for recurring (`MM-DD`) or one-time (`YYYY-MM-DD`) events targeting all players or a private player group.
+3. **Register birthdays & private groups** (saved with **`保存私人名单`**):
+   - Use the **4-step birthday quickstart** below, or migrate existing rosters via **`从旧生日登记表导入（保留已有登记）`** and **`导入旧生日发放记录，防止迁移后重发`**.
+4. **Preview, save, and start (zero restart)**:
+   - Under **`发放前预览`**, pick a date and player and click **`只读预览`** (Read-only preview) to verify what would be sent without writing to the database.
+   - In the bottom save bar, click **`保存通用规则`** (Save generic rules), **`保存私人名单`** (Save private roster), or **`保存全部并重启后台任务`** (Save all and restart background task). No WorldServer or client restart is needed; check deliveries anytime under **`最近发放` → `查看本服回执`**.
+   - To share non-private holiday templates with another server, click **`导出通用规则（不含本服生日）`** under **`分享通用规则`** (downloads `calendar-gift-rules.json` with automatic delivery off and all birthdays/private groups stripped).
 
-1. Open the owner-only SDGO Mod Manager and select **Holiday and birthday gifts**.
-2. Select a separate private configuration directory and this server's `WorldServer.ini`. Private data cannot be placed inside a distributable Mod directory. Existing INI credentials remain local and are not returned by the API or included in rule exports.
-3. Configure each event's date, audience and rewards. Choose one missing unit, one per selected tier, fixed units, or native items found by name in the server catalog.
-4. Register birthday month/day values by player name, or import existing birthday registrations. If the old table has been removed, select its private JSON backup in the directory settings. Import retains only player identities and birthdays, preserves existing dates, and does not store email addresses.
-5. Save with **保存通用规则** (common rules) and **保存私人名单** (private roster) in the save bar at the bottom of the
-   page, which marks the part that is still unsaved. Review a player/date with the read-only preview, then start the
-   supervised calendar task with **保存全部并重启后台任务** (save both and restart the task).
+### 4-step birthday registration walkthrough
 
-Private player groups support anniversaries and one-time events. February 29 birthdays can use February 28, March 1, or leap years only.
+1. Under **`本服生日与玩家分组`**, enter the player's in-game name in the search box and click **`按玩家名字查找`** (Search by player name), then select the matching player from the dropdown.
+2. Enter their birthday in `MM-DD` format (for example `05-20`) under **`生日（月-日）`** and click **`加入本服生日`** (Add to server birthdays).
+3. *(Optional)* To include the player in a custom group (e.g., `vip` for anniversary events), type a lowercase group code, click **`建立本服玩家组`** (Create private group), select that group, and click **`把上方选中的玩家加入分组`** (Add selected player to group).
+4. Click **`保存全部并重启后台任务`** in the bottom save bar so the new birthday and group take effect immediately.
 
-Each event identity, year and account has one final delivery receipt. Editing the date or rewards of an already-delivered event does not issue another bundle. Creating a new event identity creates a separate event; do not use that to retry an uncertain result.
+## Troubleshooting
 
-Each event processes every eligible account. An empty audience leaves the worker healthy and does not block later events. Pending catalog changes defer delivery until the next retry; the worker checks existing receipts before continuing.
+- **Manager must stay open for scheduled deliveries**: Manager supervises task start, health checks, and recovery; closing Manager pauses scheduling until reopened (players can still claim already-delivered Storage gifts while Manager is closed).
+- **Empty audience or full hangar**: Empty groups never crash the worker. Players with a full hangar simply free a slot before claiming from native Storage.
+- **Unowned check scope**: Checks hangar units, unclaimed permanent units in native Storage, and units currently held by the friend-gift module. Eligible units must have an active permanent-unit reward definition on the server.
+- **Migration from legacy birthday scripts**: Stop the old birthday script first and import its `processor_state.json` via **`导入旧生日发放记录，防止迁移后重发`** so players do not receive a duplicate birthday bundle in the migration year.
 
-Native item rewards retain their category and quantity. Unit rewards use the unit selector and cannot bypass ownership checks through the ordinary item list. This module does not directly change GB, MB or capsule-coin balances; available items and reward packs depend on the server's existing native definitions.
+## Technical details
 
-## Public rules and private rosters
-
-Generic rules and server-private rosters are separate files. Birthdays store an account identity and month/day, without a birth year. Private groups, activation dates, diagnostics and delivery receipts are not framework payloads.
-
-**Export generic rules** exports only events targeting all players and disables automatic delivery in the export. Birthdays, private groups and dates targeting private groups are excluded. Export does not change the running server's policy.
-
-Stop the old birthday scheduler before enabling this module, so two independent systems do not each issue rewards. Select the old script's `processor_state.json` and import its completed birthday receipts. They remain private and are checked by account and year when the task starts, preventing a second birthday bundle in the migration year. Pending or invalid entries are never treated as completed deliveries.
-
-## Operation and troubleshooting
-
-Manager owns task start, stop, health checks and recovery. Closing Manager stops scheduling; reopening it restores enabled tasks. Players can claim already-issued rewards without Manager remaining online.
-
-When a hangar is full, free space before claiming the unit. Display, eligibility and retention follow the native Storage rules. Use the matching complete client runtime so unit definitions, item categories and names agree with the server.
-
-The receipt and all native Storage inserts share one database transaction. A later reward failure rolls back the bundle. A lost commit acknowledgement is recovered by the existing receipt rather than issuing another bundle. Disabling rules stops new deliveries without withdrawing existing rewards.
-
-The module maintains its own `sdgo_calendar_gifts` data. Existing native triggers and their permissions remain authoritative. Servers using collection-catalog triggers, for example, need the existing game login's transaction-observation permissions. Missing permissions stop activation; the module never grants server permissions automatically.
-
-The offline 2025–2040 calendar for lunar festivals and Qingming uses the [Hong Kong Observatory's Gregorian–Lunar conversion data](https://www.hko.gov.hk/tc/gts/time/conversion.htm). Update that calendar or choose an explicit date outside its range. Fixed Gregorian holidays use their annual month/day directly and do not share that year limit. Rules cover the festival date rather than adjusted holiday periods; owners can disable or change events for local observances.
-
-For failures, inspect Manager's task status and local diagnostics. Share generic rule exports when troubleshooting, keeping private rosters, database INIs and full receipts on the server.
+- **Single-transaction receipts & crash safety**: Delivery receipts and native Storage inserts share one SQL transaction in `sdgo_calendar_gifts`. A failed bundle rolls back completely, and lost commit acknowledgements recover via existing `(event_id, year, account_id)` receipts rather than sending duplicates. Editing the date or rewards of an already-delivered event never triggers a second delivery for that year.
+- **Database permissions & triggers**: Existing native triggers and their permissions stay authoritative (for example, servers running collection-capsule transaction triggers require the WorldServer INI's SQL login to retain transaction-observation permissions). Missing permissions halt startup cleanly without auto-granting server privileges.
+- **Lunar calendar data (2025–2040)**: Lunar festivals and Qingming use bundled offline data derived from the [Hong Kong Observatory's Gregorian–Lunar conversion tables](https://www.hko.gov.hk/tc/gts/time/conversion.htm) covering 2025–2040; fixed Gregorian holidays have no year limit.
+- **Privacy separation**: Generic rules (`calendar-gift-rules.json`) exclude account IDs, birthdays, private groups, group-targeted events, diagnostics, and receipts. Database credentials stay in the local `WorldServer.ini`.

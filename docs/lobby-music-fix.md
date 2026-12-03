@@ -2,32 +2,28 @@
 
 [简体中文](lobby-music-fix.zh-CN.md) · [Back to the feature index](../README.md)
 
-`lobby_music_fix` restores the first-login lobby track. Before entering the first battle in a
-login session, native lobby requests for `BGM/0042.mp3` use `BGM/0043.mp3` instead. After entering
-a battle, room return and subsequent lobby navigation retain the original 0042 selection.
-Returning to the login gate starts a new session. Cancelling a loading screen before a battle
-actually starts does not count as having played a battle.
+Restores the first-login lobby music track before the first battle of each login session.
 
-## Install and controls
+| mod | host | part |
+|---|---|---|
+| `lobby_music_fix` | client | the whole feature |
 
-This is a default-enabled client fix in the SDGO Mod Manager fix archive. Install the client
-framework package or the server owner's client package or update, then restart the client.
-The supported host is `GOnline-54BE1568-00C97000`; unsupported signatures refuse to load.
-No server installation or room command is needed.
+## What it fixes
 
-The existing native music switch and volume continue to apply. The Mod passes the selected
-path to the original Miles player and leaves its looping, fade and output settings intact.
-Battle music, result music and custom music are unchanged. Disabling music prevents native
-playback; the Mod does not force it to start.
+When logging into the game, the lobby normally plays a dedicated first-login track before your first battle, then switches to the standard lobby track after you return from combat. In the unpatched client, the standard track plays immediately on login.
 
-Both tracks must already be supplied by the client package. The public Mod contains no music
-assets. If `BGM/0043.mp3` is missing, the Mod retains the original track and logs a warning.
+With this fix active, native lobby requests for `BGM/0042.mp3` play `BGM/0043.mp3` until you actually enter your first battle of that login session. After entering a battle, returning to the room and later lobby screens use `0042`; returning to the login screen starts a fresh session (cancelling a loading screen before a battle actually starts does not count). The game's own music switch, volume, battle music, result music, and custom music remain unchanged.
 
-## Troubleshooting
+## Installation and status
 
-Confirm that `lobby_music_fix` loaded in `sdgo/logs/`. Its native BGM entries show the requested
-and selected track IDs, service state and battle-session flag. `stream_open=1` and a Miles
-playing status show that the original player opened and started the stream; they do not prove
-that the user's speakers are audible. Check the in-game music switch and volume separately.
+This fix installs automatically with the client framework (or via the server owner's client package or update) and takes effect after restarting the client; no server installation or room command is needed. In SDGO Mod Manager it appears under **`修复归档`** (Fix archive) as **`首次登录大厅音乐修复`** with **`自动生效`** (Automatic) and no user settings.
 
-The behavior is per login session, independent of an account's historical battle count.
+Supports `GOnline-54BE1568-00C97000`; mismatched signatures refuse to load. For troubleshooting, click **`显示开发信息`** (Show developer info) to temporarily toggle it off and restart the client.
+
+## Logs and troubleshooting
+
+Check `sdgo\logs\sdgo.log` to confirm `lobby_music_fix` loaded. Both tracks must already exist in the client package (the public Mod ships no music files); if `BGM/0043.mp3` is missing, the Mod falls back to `0042` and logs a warning. `stream_open=1` and a Miles playing status confirm the original player opened the stream, so if no sound is heard, check the in-game music switch, volume, and system audio output.
+
+## Technical details
+
+The fix tracks state per login session independently of an account's historical battle count. It passes the selected track path to the original Miles player while preserving its looping, fade, and output settings, and never forces playback when in-game music is disabled.

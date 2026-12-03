@@ -1,418 +1,88 @@
 # Collection capsule
 
-Collection capsule is an independently installable and disableable gameplay Mod.
-It adds one machine to the native activity capsule page:
+[简体中文](collection-capsule.zh-CN.md) · [Back to the feature index](../README.md)
 
-- default machine ID `990001`;
-- a configurable GB (native GP) price, initially **100,000 GB** per draw;
-- **15 successful draws per account each week** by default, usable together; Monday 00:00 in the configured timezone resets the quota;
-- rank-first selection with **C 35% / B 30% / A 20% / S 15%**;
-- tier 1 selects an eligible permanent base/initial form that the account has not
-  unlocked in this Mod's catalog;
-- after every eligible family is unlocked, tier 2 selects an unlocked family that
-  is absent from both the current permanent hangar and pending prize box;
-- no owned unit is consumed, and non-ownable post-transform forms are not prizes.
+Collection capsule adds an independently configurable activity capsule machine to the game's native **`活动扭蛋机`** (Activity capsule) page. It helps players complete their unit collection first and refill missing units afterward—without consuming any owned units.
 
-The active tier is chosen before rank selection. Ranks with no candidate in that
-tier leave the lottery and the remaining weights are renormalized; the number of
-units in a rank does not multiply its total probability.
+- **Who configures it:** The server owner sets prices, quotas, posters, and exclusions in **SDGO Mod Manager** and distributes the exported `player\` package. Players install the player package and draw directly in game.
 
-The native encyclopedia's completed-product acquisition panel shows a collection-capsule explanation for every initial form the collection machine can currently award. Manager maintains that list from the target server's actual pool: saving the exclusion list, compiling or publishing the ordinary capsule catalog, and applying unit imports through Manager refresh the local client's explanation automatically, without regenerating the paired package. Players receive it with the server owner's next ordinary content update. The text uses the machine's current server price and successful-draw limit, retains every original source and blueprint field, and uses a short hint when the original explanation nearly fills the native text field. Installing a disabled registry or uninstalling the package restores the original explanations after a client restart.
+## Two-tier draw rules
 
-Native activity draws deliver to the **prize box**. The awarded item represents a
-permanent level-1 initial-form unit, created when the player claims it. The family
-is unlocked when its pending prize is created, and a pending permanent prize also
-counts as present, so it cannot be selected again before claim. A full hangar or
-failed claim leaves the already-awarded prize available for later claim.
+By default, the machine costs **100,000 GB** (native GP) per draw and allows **15 successful draws per account per week** (usable all at once, resetting Monday `00:00` in the configured timezone).
 
-The stock World path prepays the registered GP price. The Mod selects and delivers
-the prize and never charges a second time. If every eligible family is unlocked
-and all are currently held or pending, or if delivery metadata, database work, or
-result validation fails, the native failure path should refund the complete
-prepayment and leave a net charge of zero.
+Each draw runs in two tiers:
 
-The server also rejects purchases after the configured limit and refunds the full
-native prepayment. A draw counts only when its prize is committed to the prize box;
-failed delivery consumes no quota. Claiming that prize later does not consume another
-draw. All servers using the same account database share the quota. Unused draws do
-not carry forward. Changing the cap preserves draws already used in that period.
+1. **Tier 1 — Complete the catalog:** Selects a permanent level-1 base/initial form that the account has not yet unlocked in the collection catalog.
+2. **Tier 2 — Refill the hangar:** Once every eligible unit family is unlocked, selects an unlocked family that is currently missing from **both** the player's permanent hangar and pending prize box.
 
-## Runtime and distribution boundary
+Within the active tier, the server rolls rank first using **C 35% / B 30% / A 20% / S 15%**, then picks uniformly among eligible units of that rank:
 
-The server installs the `collection_capsule` World Mod, SQL schema, and machine
-price. The client uses the shared `capsule_catalog` for machine registration and
-resources. The owner must take `server-package\` and `player\` from the same
-`build-kit` output so both sides use matching machine data, resources, and framework.
+- If a rank has no eligible candidates in the active tier, that rank is removed and the remaining rank weights are renormalized (the number of units in a rank does not change its rank weight).
+- Non-ownable post-transform forms are never awarded; drawing an initial form grants its entire transform chain.
+- **Full native refund on failure:** A draw only consumes quota when its prize commits to the prize box. If every eligible family is unlocked and already held or pending, if the weekly/daily quota is reached, or if delivery metadata or database work fails, the native prepayment is refunded in full (net charge `0`).
+- **Encyclopedia hints:** Units currently available in the collection machine display a **`收藏扭蛋（活动扭蛋页）`** (Collection capsule) acquisition note in the encyclopedia (**`机体一览`**).
 
-The player package contains no server INI, database connection, account, catalog
-unlock rows, or FRP credential. The owner distributes only `player\`; players
-close their client and run its installer.
+## Player in-game guide
 
-This feature requires the framework/core from the same build; install them together.
+1. **Install the player package:** Close the game client, double-click **`Install-Client.cmd`** inside the `player\` folder provided by your server owner, and select the game folder containing `GOnline.exe`. (To uninstall later, close the client and run **`Uninstall-Client.cmd`**.)
+2. **Draw in game:** Start the game normally, open the **`活动扭蛋机`** (Activity capsule) page, and find the collection capsule poster (Manager and the included `README.txt` list the exact page and slot).
+3. **Claim from the prize box:** Won units arrive in your native **`奖品领取箱`** (Prize box) as permanent level-1 initial forms. Pending prizes already count as unlocked and held, so you will not draw duplicates before claiming. If your hangar is full, make room and claim later.
 
-## Mod Manager owner tutorial
+## Server owner guide in Manager
 
-The released Manager includes the resource generator. Select the matching framework folder and your client to generate the collection resources.
+Open **SDGO Mod Manager**, expand **`服主工具`** (Owner tools), and select **`收藏扭蛋`** (Collection capsule).
 
-Use **SDGO Mod Manager → Collection capsule** for everyday configuration.
-Select the target WorldServer INI, matching client, and full framework or owner
-toolkit directory. An optional poster background must be a PNG of at least
-**361×322** pixels. The builder adds matching price and quota lettering and scales
-the result to the native poster size.
+### 1. Paths, prices, and quotas
 
-Set the price, successful-draw cap, reset period (`week`, `day`, or `none`) and UTC
-offset in this panel, then regenerate and install the matched server and client
-resources. A zero cap is unlimited. Select `none` with a zero cap to disable period
-tracking. Rules take effect through that matched installation; saving alone does
-not change the running server. Keep the client price and server price synchronized.
+1. Under **Directory & config paths**, select your target `WorldServer.ini`, local client folder, and the matched framework or owner toolkit folder, then click **`保存位置设置`** (Save location settings).
+2. Under **Price, limits & poster rules**:
+   - Set **`每次价格（GB）`** (Price per draw, default `100000`).
+   - Set **`每周期成功次数（0为不限次）`** (Successful draws per period, default `15`; `0` = unlimited).
+   - Set **`周期时区（UTC分钟偏移）`** (Timezone UTC offset in minutes, e.g. `480` for UTC+8) and the reset cycle (**`每周一重置`** weekly on Monday, **`每日零点重置`** daily at midnight, or **`不限次`** unlimited).
+   - Optionally select a custom **PNG** poster background of at least **361×322** pixels (leave blank to use the bundled default).
+   - Click **`保存价格与限额`** (Save price and limits). Saving rules alone does not update the live server—you must regenerate and reinstall matched resources in the next step.
 
-1. Generate matched resources. Only public configuration is exported; existing
-   shared client machines are preserved.
-2. Close the selected client and check installation conditions. Stop the selected
-   WorldServer, then install its server package and the matching local client.
-   Manager does not control game processes.
-3. Restart that WorldServer, export the player package and distribute it to players.
-   Manager and the player notes report the current activity page and slot. Players
-   draw there and claim the resulting unit through the game's native prize box.
-4. Register reciprocal imported-family metadata before building when needed.
-   Installation creates the catalog baseline from current permanent units and
-   pending permanent unit prizes; no complete-history import is required.
+### 2. Generate, check, and install
 
-Ordinary capsule updates preserve activity posters, generated resources and unit
-gift categories. Publishing requires the current six-table shared provider; an
-older four-table provider is rejected. Regenerate and distribute matched resources
-after changing the collection poster. New units and exclusion-list changes need no
-regeneration; the encyclopedia explanation follows automatically.
-Enable or disable the gameplay Mod on its World feature card and restart that
-World; the minimal catalog unlock set and quota records are retained.
-The internal machine ID is developer information and must match SQL and client resources.
-All paths remain in the owner's local workspace. There is no additional UI,
-server or game launcher.
+Run the buttons in **`生成、检查与安装`** (Generate, check, and install) in order:
 
-## Exclusion list
+1. Click **`生成 / 更新配套资源`** (Generate / update matched resources). Manager preserves all existing ordinary/custom capsule machines and embeds the current price and limit onto the poster.
+2. Close your local game client, then click **`检查安装条件`** (Check install prerequisites) to verify paths, binaries, and database connectivity without writing anything.
+3. Stop the target **WorldServer**, then click **`安装 / 更新目标 World`** (Install / update target World) and **`安装 / 更新本机客户端`** (Install / update local client).
+   *(If upgrading an older database from legacy history rules, click **`更新为图鉴规则（无需重启）`** to migrate SQL in place without restarting World.)*
+4. Restart WorldServer, click **`导出玩家包`** (Export player package) to save `SDGO-CollectionCapsule-Player.zip`, and distribute it to players.
 
-The exclusion list keeps chosen units out of the collection machine, for example
-withdrawn, test-only or not-yet-released units.
+To temporarily enable or disable the machine later without erasing catalog unlocks or pending prizes, toggle **`收藏扭蛋`** on the WorldServer card in Manager and restart WorldServer.
 
-- In the **Exclusion list** area of the Collection capsule panel, enter one unit ID
-  per line, optionally followed by a note, for example `10008 not yet released`.
-- Any form is enough. Drawing a base form grants its whole transform chain, so a
-  family is excluded when any form in its chain is listed.
-- **Preview** shows which drawable units would be removed and how many remain,
-  without writing anything. **Save** applies the list to the target WorldServer's
-  database immediately; no regeneration and no World restart are needed.
-- The list affects only the collection machine. Ordinary capsule machines, the
-  shop, units players already own, pending prize-box items and catalog unlocks are
-  unchanged. Removing an entry returns that family to the pool at once.
-- Saving is rejected without any change when the list would empty the pool or names
-  an ID that is not in the target database.
-- When a newly imported reciprocal family lacks its initial-form registration, the
-  whole machine rejects draws and refunds. Listing that family quarantines it so other
-  draws continue; remove it after registering its initial form. The quarantine cannot
-  be lifted before registration.
+### 3. Live exclusion list & encyclopedia hints
 
-After saving, the local client's encyclopedia explanation is refreshed automatically,
-and excluded units no longer mention the collection capsule. A running game is not
-modified; close it and use **Sync encyclopedia hints**. The panel shows whether the
-installed explanation matches the server pool. Players receive the refreshed
-explanation with the server owner's next content update.
+In the **`除外名单`** (Exclusion list) section:
 
-Automation uses the same interface: `owner.collection_capsule.exclusions.read(db)`
-reads the list and pool, and `replace(db, entries, dry_run=False)` replaces the list
-atomically (`dry_run=True` previews and rolls back). The read-only database procedure
-`sdgo_collection_capsule.EligibleRoots` shares the draw's pool calculation and returns
-each initial form with its excluded and deliverable state; the encyclopedia explanation
-is generated from it.
+1. Enter one unit ID per line with an optional note (see the example below). Listing **any** form in a transform chain removes the whole unit family from the collection machine without affecting ordinary capsules, the shop, owned hangars, or pending prizes.
+2. Click **`预览影响`** (Preview impact) to see which drawable units will be removed and how many remain.
+3. Click **`保存除外名单`** (Save exclusion list). **Changes take effect immediately on the target WorldServer with no rebuild and no server restart.**
+4. Saving automatically refreshes your local client's encyclopedia hints if the game is closed. If the game was running, close it afterward and click **`同步图鉴说明`** (Sync encyclopedia hints), then publish your ordinary content update so players see the updated notes.
 
-## Developer and automation commands
+### 4. Multi-form imported units
 
-Run these commands from the source tree or portable owner-kit root that contains
-`tools\collection_capsule.py`. All paths below are replaceable `D:\...` examples.
+Standalone single-form imported units join the pool automatically once installed with permanent gift metadata. If you import an ambiguous reciprocal multi-form unit family, click **`登记导入机体的初始形态`** (Register imported unit's initial form) and select its `sdgo.unit-family` JSON file (after the units exist in the database), then regenerate matched resources. Until registered, you can quarantine an unfinished family in the exclusion list so other draws keep working.
 
-### 1. Prepare the current framework
+For ordinary capsule setup and unit imports, see the [Capsule catalog](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/capsule-catalog.md), [Unit import](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/unit-import.md), [Acquisition sources](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/acquisition-sources.md), and [SDGO Mod Manager](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/mod-manager.md) guides.
 
-When building from source, perform a complete Release build so the loader, core,
-Mod, symbols, data, and shared `capsule_catalog` enter one matching stage:
+## Concrete examples
 
-```powershell
-cmake --build build --config Release
+### Exclusion list example
+
+```text
+10008 not yet released
+29012 event reward only
 ```
 
-The portable owner kit stores its framework under `ROOT\framework\`. By default,
-`build-kit` selects:
-
-1. `ROOT\framework\`;
-2. `ROOT\build\stage\Release\` when the first directory is absent.
-
-Use an explicit stage only when selecting another verified build:
-
-```powershell
---framework-stage D:\SDGO\FrameworkStage
-```
-
-That directory must contain the matched `client\`, `server\`, and
-`support\capsule-registry\capsule_catalog.dll`.
-
-### 2. Export a public configuration snapshot
-
-Export from the target server:
-
-```powershell
-python tools/collection_capsule.py export `
-  --server-ini D:\SDGO\Server\World\WorldServer.ini `
-  --out D:\SDGO\CollectionCapsuleWork\public-snapshot
-```
-
-The output directory must not already exist. This command exports only the public
-configuration needed to build the pool:
-
-- `dbo.tbl_Units` unit definitions;
-- `dbo.tbl_MachinePrice` / `dbo.tbl_ItemMachinePrice` machine definitions;
-- `dbo.tbl_ItemCategory` prize definitions and this Mod's retained owned unit-gift categories;
-- published imported-family metadata;
-- row counts, file hashes, and an export-time receipt.
-
-It exports no database credential, account, inventory, catalog unlock membership,
-or other private row. The snapshot can be moved to a separate build computer; the
-server INI itself must not be distributed.
-
-### 3. Build the matched server and player packages
-
-```powershell
-python tools/collection_capsule.py build-kit `
-  --snapshot D:\SDGO\CollectionCapsuleWork\public-snapshot `
-  --client D:\SDGO\Client `
-  --out D:\SDGO\CollectionCapsuleWork\collection-capsule-kit
-```
-
-The output directory must also be absent. The builder reads the real client,
-validates native initial-form metadata, and uses one model to generate the server
-pool and ordinary client machine.
-
-If the owner's client already has a shared machine registry, the tool automatically
-detects `D:\SDGO\Client\sdgo\mods\capsule_catalog\runtime.ini` and uses its directory
-as the current registry. It preserves every other ordinary machine, custom machine,
-and generated resource before adding or updating this machine. Select a registry
-elsewhere with:
-
-```powershell
---current-registry D:\SDGO\SharedCapsuleRegistry
-```
-
-Declarations for newly imported multi-form unit families can be repeated:
-
-```powershell
---unit-family D:\SDGO\UnitPackages\family-a.json `
---unit-family D:\SDGO\UnitPackages\family-b.json
-```
-
-Standalone, unambiguous base units need no declaration. `--unit-family` supplies
-inventory-root metadata; it is not a frozen prize allowlist.
-
-The default background is `mods\collection_capsule\assets\cover-base.png`.
-Supply a replacement PNG at the same aspect ratio, without price or quota text.
-The builder adds that text from the current rules and resizes it for installation.
-CLI rule options are `--price-gp 100000 --limit-period week --draw-limit 15
---utc-offset-minutes 480`; use them with both `build` and `build-kit`.
-
-Poster copy must describe both tiers. The recommended short footer is
-**“Complete the catalog · Then refill the hangar”**. Do not publish artwork that
-promises every draw is a never-before-acquired unit, because tier 2 intentionally
-returns an unlocked unit that is no longer held or pending.
-
-```powershell
-python tools/collection_capsule.py build-kit `
-  --snapshot D:\SDGO\CollectionCapsuleWork\public-snapshot `
-  --client D:\SDGO\Client `
-  --cover D:\SDGO\Artwork\collection-capsule.png `
-  --out D:\SDGO\CollectionCapsuleWork\collection-capsule-kit
-```
-
-The output contains:
-
-- `server-package\`: owner-only World Mod, framework, SQL, and model;
-- `player\`: the no-Python package distributed to players;
-- `client-registry\`: the complete generated shared registry for audit or a later explicit update;
-- `build-receipt.json`: matched server, registry, and player revisions and file receipts.
-
-Distribute only `player\`. Do not distribute `server-package\`, the server INI,
-or server-side catalog unlock data.
-
-### 4. Check and install the server package
-
-Run the read-only check first:
-
-```powershell
-python tools/collection_capsule.py install-server `
-  --package D:\SDGO\CollectionCapsuleWork\collection-capsule-kit\server-package `
-  --server-ini D:\SDGO\Server\World\WorldServer.ini `
-  --check-only
-```
-
-The current `--check-only` validates the package manifest and hashes, the matched
-server framework, the selected World executable, the existing owner machine ID,
-symbol-merge compatibility, and the database connection, then reports the target
-database. It does not copy files or execute SQL.
-
-After the check passes, stop only the WorldServer selected by that INI. Other Agent,
-Battle, or separate server instances do not need to stop. Remove `--check-only`
-to install:
-
-```powershell
-python tools/collection_capsule.py install-server `
-  --package D:\SDGO\CollectionCapsuleWork\collection-capsule-kit\server-package `
-  --server-ini D:\SDGO\Server\World\WorldServer.ini
-```
-
-The installer first creates a recovery backup limited to this server payload, then
-opens an outer database transaction. SQL installation and readback of the machine
-ID, configured GP price, enabled state, and pool hash occur inside that transaction.
-The standard installer then updates this World's framework and Mod files, and the
-database commits only after the file update succeeds. A caught failure rolls back
-the database and restores only the controlled files. If another process changed a
-controlled file concurrently, recovery retains that newer content and reports the
-backup directory instead of overwriting external work.
-
-This is a compensating installation workflow, not a distributed transaction that
-can survive forced process termination, power loss, or disk failure atomically.
-After such an interruption, keep the selected WorldServer stopped, inspect the
-reported `sdgo-install-backups\collection-...` directory, database state, and file
-hashes, then rerun the check and installation.
-
-Start the selected WorldServer only after the command succeeds.
-
-## Player tutorial
-
-Each player receives the `player\` directory:
-
-1. Close the client being updated.
-2. Double-click `Install-Client.cmd`.
-3. Select the game directory containing `GOnline.exe`.
-4. Start normally, use Collection capsule in the activity capsule list, then claim
-   the permanent unit from the native prize box.
-
-The installer validates the client build, every package hash, and the required
-symbols, then writes an installation receipt. It preserves the existing `sdgo.ini`,
-unrelated Mods, unrelated symbol sections, and other shared machines. If a
-third-party `d3d9.dll` exists, installation continues only when one explicit
-supported loader chain can be established. A partial failure is restored from
-the installation journal.
-
-To remove the client feature, close the client, double-click
-`Uninstall-Client.cmd` from the same player package, and select the same game
-directory. The uninstaller uses its receipt to restore or remove only the files
-controlled under `sdgo\mods\capsule_catalog\`. It preserves the current latest
-framework/core, global settings, symbols, and unrelated Mods. If another tool
-changed a controlled file after installation, uninstall refuses to overwrite
-that newer content.
-
-The activity entry uses one complete poster. It is no longer an ordinary six-tile
-machine. Migration removes only the feature-owned ordinary entry and price while
-retaining imported-family declarations. The legacy feature-owned `Coverage`,
-`Seen`, and `DrawLog` data and complete-history import workflow are retired.
-Ordinary capsule tables and native capsule records are outside this migration.
-Distribute the new player package; the retired ordinary entry is no longer usable.
-
-Unit gift categories are delivery metadata, not a frozen prize list. The builder
-reuses safe permanent level-1 categories and creates missing owned definitions.
-Retained categories survive disable/update so pending prizes remain claimable.
-Claim these prizes before fully uninstalling the player resources. Unclaimed rows
-are not deleted; reinstalling the matching resources restores their presentation.
-
-## Catalog unlock state and the two selection tiers
-
-The native client catalog is inventory-derived. Its collection progress scans the
-current permanent unit list; selling or deleting a unit makes that unit appear
-unowned again. It does not expose an account-level, ever-acquired bit for each unit.
-
-This Mod therefore stores one minimal account-to-UnitID unlock membership set.
-It contains no timestamp, source, draw event, coverage attestation, or audit
-history. The SQL implementation may carry an internal native-transaction guard
-to prevent rolled-back inventory writes from leaving phantom unlocks; that guard
-does not become acquisition history. Installation or legacy-schema migration
-seeds the set from:
-
-- current permanent units with `TimeLimit=0` and `RunOut=0`;
-- pending permanent unit prizes already present in the native prize box.
-
-Legacy `Seen`, `Coverage`, history-import payloads, and draw logs are not migrated
-into the new baseline. Creating a pending prize and adding its family to
-`CatalogUnlocks` occur in the same draw transaction. Permanent inventory and gift
-writers also maintain this minimal set, so successful acquisitions remain
-unlocked after claim, sale, or deletion.
-
-Each draw then uses exactly one tier:
-
-1. **Complete the catalog:** choose from eligible base families not present in
-   `CatalogUnlocks`.
-2. **Refill the hangar:** only after all eligible families are unlocked, choose
-   from unlocked families absent from both the current permanent hangar and
-   pending prize box.
-
-Rank weights are renormalized within the active tier. If tier 2 has no candidate
-because every eligible family is held or pending, the draw fails through the
-native refund path. This state belongs to the server and is never included in a
-player package or public snapshot.
-
-## Future imported unit families
-
-Each draw derives eligible inventory roots from the live `tbl_Units` catalog.
-Registration resolves only the initial-form identity of an ambiguous multi-form
-family. It does not freeze a prize-ID list and does not require a DLL rebuild for
-each new unit.
-
-Imported content must also publish matching native permanent level-1 unit gift
-metadata to server and client. Once published, new units participate dynamically.
-A raw unit row without delivery metadata rejects the draw through the refund path
-instead of being silently excluded. A new build automatically supplies missing
-categories, and its matching client resources must be distributed to players.
-Applying unit imports through Manager adds newly drawable units to the encyclopedia
-explanation automatically; list any unit that should stay unavailable.
-
-For existing native units, the builder resolves reciprocal forms from enabled
-entries in the client's `0220.gdt`, checked against all six unit tables and the
-server transform graph. All 28 ambiguous families in the current data have one
-initial entry. Neither these families nor the catalog count are hardcoded; names
-containing `After`, ID order, and historical inventory are not root evidence.
-New unambiguous units enter automatically. Imported reciprocal forms declare
-their initial form in the content package. Missing or conflicting declarations
-reject the draw through the refund path instead of silently removing the family
-while continuing to charge.
-
-For multi-form content already installed in the live database, publish its
-declaration with:
-
-```powershell
-python tools/collection_capsule.py register-family `
-  --server-ini D:\SDGO\Server\World\WorldServer.ini `
-  --unit-family D:\SDGO\UnitPackages\family-a.json
-```
-
-An `sdgo.unit-family` v1 declaration must contain:
-
-- `installable: true` and a stable `package_id`;
-- one explicit `family.root_form`;
-- every form in `family.forms`;
-- an integer `id`, unique `key`, and live-catalog-matching `transform_target` for each form.
-
-A content importer should publish that metadata inside the same active transaction
-that installs the unit rows:
-
-```python
-from owner.collection_capsule.deployment import register_unit_family
-
-register_unit_family(db, declaration, in_transaction=True)
-```
-
-The unit rows and root metadata then commit or roll back together. The standalone
-`register-family` command manages its own transaction and is appropriate when the
-content is already installed. The next `export` writes published family metadata
-into the public snapshot, and later `build-kit` runs reuse it automatically.
+Saving is safely rejected without modifying the database if an ID does not exist in `tbl_Units` or if the exclusion list would leave zero drawable units.
 
 ### Example: register a fictional two-form training unit
 
-This is metadata only, with no unit records or artwork. Assume fictional forms `29011` and `29012` are already
-properly installed on both sides, transform reciprocally, and only `29011` is the independently ownable root:
+This metadata-only `sdgo.unit-family` v1 file assumes fictional forms `29011` and `29012` are already installed on both sides and transform reciprocally, with only `29011` as the independently ownable root:
 
 ```json
 {
@@ -430,56 +100,29 @@ properly installed on both sides, transform reciprocally, and only `29011` is th
 }
 ```
 
-Save it as your `family-a.json` and use the `register-family` command above, or register inside the unit importer's
-definition transaction. Example IDs are not reservations: use the actually installed forms. This declaration uses
-`protocol_version`, unlike the client unit `definitions.json`'s `schema_version`. Registration checks live edges and
-root eligibility; it does not create units, delivery categories or player inventory. After matching category/client
-content is installed, the live catalog and exclusions determine candidates. No copied prize list or unlock reset is
-needed. Use exclusions for content not yet offered instead of inventing an entry or deleting player history.
+Save this as `family-a.json` and load it via **`登记导入机体的初始形态`** (or via CLI / unit importer transaction). Example IDs are placeholders—always use your actual installed form IDs. (`protocol_version` belongs to `sdgo.unit-family`, distinct from `schema_version` in client `definitions.json`.)
 
-## Update, disable, and restore
+## Technical details
 
-For a catalog, cover, Mod, or framework update:
-
-1. `export` the target database into a new empty snapshot directory;
-2. run `build-kit` with a new empty output directory;
-3. stop and update the selected World;
-4. redistribute the new `player\` from the same build to every player.
-
-If the build client does not have the current shared registry installed, pass the
-previous build's `client-registry\` as `--current-registry` so unrelated machines
-remain in the new package.
-
-Disable the server machine while preserving catalog unlock state:
-
-```powershell
-python tools/collection_capsule.py disable `
-  --server-ini D:\SDGO\Server\World\WorldServer.ini `
-  --machine-id 990001
-```
-
-Restart the selected WorldServer after disabling, and have players run the matched
-`Uninstall-Client.cmd`. Disabling the server machine or removing client resources
-does not erase `CatalogUnlocks` or pending native prize-box rows. A later reinstall
-can continue from the same minimal unlock state.
-
-## Developer tests
+- **Distribution boundary:** Server uses `collection_capsule` + SQL schema; client uses shared six-table `capsule_catalog` (`SDGO_CAPSULE_REGISTRY_6TABLE_V2`, `SDGO_COLLECTION_ACQUISITION_V1`). Always deploy `server-package\` and `player\` from the same `build-kit` output. Poster copy must describe both tiers (recommended footer: *"Complete the catalog · Then refill the hangar"*). Default internal `MachineID` is `990001` (developer setting; must match SQL and client registry).
+- **Minimal unlock baseline (`CatalogUnlocks`):** Because the native client encyclopedia derives collection status from the live hangar, the Mod maintains a minimal `(Account, UnitID)` set seeded from permanent units (`TimeLimit=0` and `RunOut=0`) and pending permanent prize-box rows, updated atomically in the draw, permanent-unit, and gift transactions without storing draw timestamps or legacy `Seen`/`Coverage`/`DrawLog` tables.
+- **Root resolution (`0220.gdt`):** Stock reciprocal families are resolved from enabled entries in client `0220.gdt` cross-checked against all six unit tables and the server transform graph (all 28 ambiguous stock families resolve cleanly without hardcoding). Imported multi-form declarations are written via `owner.collection_capsule.deployment.register_unit_family(db, declaration, in_transaction=True)`.
+- **Live exclusion automation:** `owner.collection_capsule.exclusions.read(db)` and `replace(db, entries, dry_run=False)` wrap the read-only `sdgo_collection_capsule.EligibleRoots` procedure used for both draws and encyclopedia hints.
+- **CLI workflow (`tools/collection_capsule.py`):**
 
 ```powershell
 cmake --build build --config Release
+python tools/collection_capsule.py export --server-ini D:\SDGO\Server\World\WorldServer.ini --out D:\SDGO\CollectionCapsuleWork\public-snapshot
+python tools/collection_capsule.py build-kit --snapshot D:\SDGO\CollectionCapsuleWork\public-snapshot --client D:\SDGO\Client --out D:\SDGO\CollectionCapsuleWork\collection-capsule-kit
+python tools/collection_capsule.py install-server --package D:\SDGO\CollectionCapsuleWork\collection-capsule-kit\server-package --server-ini D:\SDGO\Server\World\WorldServer.ini --check-only
+python tools/collection_capsule.py install-server --package D:\SDGO\CollectionCapsuleWork\collection-capsule-kit\server-package --server-ini D:\SDGO\Server\World\WorldServer.ini
+python tools/collection_capsule.py register-family --server-ini D:\SDGO\Server\World\WorldServer.ini --unit-family D:\SDGO\UnitPackages\family-a.json
+python tools/collection_capsule.py disable --server-ini D:\SDGO\Server\World\WorldServer.ini --machine-id 990001
+```
+
+- **Developer tests:**
+
+```powershell
 python -m unittest discover -s tests -p "test_collection*.py" -v
 ctest --test-dir build -C Release -R "^collection_capsule_offline$" --output-on-failure
 ```
-## Automatic setup and imported content
-
-Manager installation/update automatically runs the validated schema migration,
-catalog initialization and machine setup. Players receive client resources and
-never run server SQL. The catalog-policy update action can update an existing
-World database without stopping the World process.
-
-The live database defines eligible inventory roots; the original catalog is not
-a whitelist. A complete imported unit with no stock catalog entry participates
-automatically once its permanent native gift delivery metadata is installed.
-Training, unready, placeholder and independently unownable post-transform rows
-are excluded. Incomplete delivery definitions fail with refund rather than charge
-for an undeliverable unit.

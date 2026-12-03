@@ -232,54 +232,28 @@ SDGO_MOD_ENTRY      // extern "C" __declspec(dllexport) int __cdecl SdgoModLoad(
 | `HookImport(mod, dll, function, detour, &original)` | replace an entry of the exe's import table |
 | `SettingInt` / `SettingString(mod, key, default, ...)` | values from the mod's `[settings]` |
 | `ModDirectory(mod)` | absolute folder of the mod |
-| `FindRoomCommand(title, length, name, flags, &out)` | optional API 1 extension: bounded, case-insensitive room-title command lookup; arguments end at the next `!command` |
-| `HookSite(mod, name, detour, &original)` | optional API 1 extension: detour at a verified `kind=site` instruction boundary; preserves the slot used by existing settlement mods |
-| `process_initial_thread_id` | optional API 1 extension: process-initial thread captured during static loader attachment; zero when unavailable |
 | `HookSystemExport(mod, dll, function, detour, &original)` | optional API 1 extension: MinHook detour on a named export in an already loaded system DLL; `dll` is a wide basename, resolved in the system directory |
+| `HookSite(mod, name, detour, &original)` | optional API 1 extension: detour at a verified `kind=site` instruction boundary; preserves the slot used by existing settlement mods |
+| `FindRoomCommand(title, length, name, flags, &out)` | optional API 1 extension: bounded, case-insensitive room-title command lookup; arguments end at the next `!command` |
+| `ConfigurationRevision(mod, out, out_size)` | optional API 1 extension: capture a revision hash before reading declared configuration inputs |
+| `ConfigurationApplied(mod, revision)` | optional API 1 extension: acknowledge that exact revision after successful application; intervening file changes are refused (receipts record hashes, never setting values) |
+| `process_initial_thread_id` | optional API 1 extension: process-initial thread captured during static loader attachment; zero when unavailable |
 
-An instruction site has no function-call ABI. Before using `HookSite`, check
-`api->size >= offsetof(SdgoApi, HookSite) + sizeof(api->HookSite)` and a non-null pointer.
+Check `api->size >= offsetof(SdgoApi, <field>) + sizeof(api-><field>)` (and a non-null function pointer when applicable) before reading any optional API 1 extension appended after `ModDirectory`.
+
+An instruction site has no function-call ABI. Site detours preserve live registers, flags, stack and FP/SIMD state, then jump to the supplied trampoline, and share queued activation, ownership, and failed-load rollback with `HookCode`.
 
 The initial-thread field is independent of the thread that later boots the core.
 The loader captures it only during `DLL_PROCESS_ATTACH` with non-null
 `lpvReserved`, following the Windows [load-time DLL entry contract](https://learn.microsoft.com/en-us/windows/win32/dlls/dllmain).
-Dynamic loading and older loaders leave it zero. Check the optional field's
-extent before reading it; `sdgo::scripts::ProcessInitialThreadId(api)` performs
-that check. Native initialization consumers must refuse an unavailable identity
+Dynamic loading and older loaders leave it zero. `sdgo::scripts::ProcessInitialThreadId(api)`
+checks the field's extent before reading it; native initialization consumers must refuse an unavailable identity
 instead of substituting their current thread. New cores continue accepting the
 original `SdgoBoot` prefix from older loaders.
-Site detours preserve live registers, flags, stack and FP/SIMD state, then jump to
-the supplied trampoline. Site hooks use the same queued activation, ownership and
-failed-load rollback as `HookCode`. The daily reward Mod also pins separate argument
-layout signatures before touching the captured frame. Existing API 1 fields keep
-their offsets and other Mods retain their configuration and hooks.
 
-The network mods use `ModDirectory` to read `config.ini` without changing this ABI.
-When present, its `[settings]` section is authoritative; otherwise they use the
-legacy manifest settings. Other mods keep their existing configuration behavior.
-The incremental FRP installer always updates core and loader to the bundled latest
-version and verifies their hashes. It refuses an older kit instead of downgrading.
-Other mods, global switches and settings remain. Network symbols are merged without
-replacing unrelated definitions; conflicts are rejected. Core 1.1.3 supports exact
-ordinal imports in HookImport for the Agent bind. See [distribution](frp-distribution.zh-CN.md).
-Build, regression and installer commands are in [FRP verification](frp-testing.md).
+`HookImport` also matches ordinal imports using the dependency's exact export ordinal (not equality of potentially aliased function addresses). `HookSystemExport` does not load DLLs or resolve application-local DLLs; it shares ownership and rollback with `HookCode`, preserves an existing external detour in `original` when MinHook can relocate the entry, and requires the system DLL to remain loaded for the process lifetime.
 
-The `new_account_profile` World Mod uses the same per-mod settings helper for
-owner-controlled currency, rank and automatic unit-gift limits. It wraps only
-registration and first-profile creation in a transaction on the native authenticated
-OLE DB session. A locked inventory snapshot protects pre-existing unit identities;
-only newly inserted profile gifts are limited, with counters and selected-unit
-references repaired before commit. Existing profiles bypass initialization, and
-normal starter selection and later gains remain native. The Mod does not replace
-original SQL procedures. See its [owner guide](new-account-profile.md).
-
-Before reading `HookSystemExport`, check
-`api->size >= offsetof(SdgoApi, HookSystemExport) + sizeof(api->HookSystemExport)`
-and then that the pointer is non-null. Older API 1 mods keep their existing ABI.
-This API does not load DLLs or resolve application-local DLLs. It shares the
-ownership and rollback mechanism with `HookCode`. When MinHook can relocate an
-existing external detour, `original` calls that prior chain; the framework does
-not remove it. The system DLL must stay loaded for the hook's process lifetime.
+`ConfigurationRevision` and `ConfigurationApplied` let configuration-consuming mods bind applied state to a specific configuration snapshot without storing setting values in receipts.
 
 Rules: one owner per hook site (a second hook on the same site fails); install hooks in
 `SdgoModLoad`, so a failed load can roll them back; detours run on whatever thread the host
@@ -393,7 +367,13 @@ only its own files plus the two READMEs.
    `python tools/mod_catalog.py` to check build, documentation and distribution
    consistency. New NPC pools/random-unit gameplay belong to `gameplay`; hosting
    and connectivity belong to `network`; diagnostic modules start disabled.
-7. **Version.** Bump `VERSION` and each changed mod's `version=` before packaging.
+7. **Manager contract (`mods/<id>/manager.json`).** Register how SDGO Mod Manager presents the mod and which settings it may edit (Manager never guesses writable INI keys):
+   * Top-level fields: `schema_version` (`1`), `distribution` (`"public"`, matching `mod.ini`), `id` (folder name), `title` (Chinese UI card title), `category`, `hosts` (`["client" | "battle" | "agent" | "world"]`), `description`, and `presentation`:
+     * `"automatic_fix"` — shown in **`修复归档`** (Fix archive) with **`自动生效`** (Automatic) and no user settings.
+     * `"configurable"` — shown in **`游戏功能`** (Game features) with an ON/OFF toggle and any declared settings.
+     * `"diagnostic"` — developer diagnostic shown under **`游戏功能`** only when **`显示开发信息`** (Show developer info) is toggled on.
+   * `settings[]`: each entry declares `id`, `key`, `label`, `type` (`"boolean"`, `"integer"`, `"number"`, `"string"`, `"integer_list"`, or `"choice"`), `default`, `file` (`"mod.ini"` or `"config.ini"` with `section: "settings"`), `audience` (`"user"` for normal settings or `"developer"` hidden until **`显示开发信息`** is enabled), and `activation` (`"restart_required"` or `"hot_reload"`).
+8. **Version.** Bump `VERSION` and each changed mod's `version=` before packaging.
 
 Guide outline (the existing guides follow it; [coop-wingmen.md](coop-wingmen.md) is the
 complete example):
@@ -446,7 +426,7 @@ cmake --build build --config Release
 * `tools/verify_symbols.py <exe>`: offline check of a symbol file.
 * `new_account_policy_test`: new/existing-account policy, gift limits and rollback.
   `tests/run_new_account_sql_test.py` is an opt-in actual-core/OLE DB fixture against
-  owned test databases in an isolated SQL container; it checks enabled/configured/
+  owned test databases in an isolated native SQL instance; it checks enabled/configured/
   disabled behavior, preserved ownership and 64-bit unit identities; see the
   [developer tests](new-account-profile.md#developer-tests).
 * `tools/package.ps1`: a full package by default; `-Edition Base` selects core fixes,

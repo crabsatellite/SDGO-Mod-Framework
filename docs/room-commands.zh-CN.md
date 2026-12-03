@@ -1,88 +1,68 @@
 # 房名组合指令
 
-[English](room-commands.md)
+[English](room-commands.md) · [返回功能目录](../README.zh-CN.md)
 
-core 提供统一的 `FindRoomCommand` 公共接口；`room_random`、`pvp_ai`、`coop_ai` 使用同一套解析规则。
-各 Mod 分别读取自己的命令与参数，不消费、不删除、不改写房名。后续 Mod 可复用这个接口。
+框架内多个玩法 Mod 共用同一套房名指令语法，可以在同一个房间标题里组合使用 AI 机器人、难度、机体池、每局随机机体和强化体系。各指令之间用空格分隔，英文大小写不敏感。
 
-| 房名 | 效果 |
-|---|---|
-| `!rand !ai` | 真人每局从各自机库随机；AI 按该模式默认规则补位 |
-| `!rand !ai3` | 真人随机；PvP 请求 3 个敌方 AI，合作任务请求 3 个僚机，人数仍受空位限制 |
-| `!ai3 inf !rand` | 任务中请求 3 个无限复活的 AI 僚机，真人每局随机 |
-| `!ai3 player` | 任务中请求 3 个僚机，按原生玩家生命额度复活（默认） |
-| `!ai3 lv4 !rand` | 同上，AI 使用 4 级机体池 |
-| `!rand !ai e2 a1 lv4` | PvP 请求 2 个敌人、1 个队友，AI 使用 4 级池；真人每局随机 |
-| `!ai e2 a1 lv4 !rand` | 与上一行相同，指令顺序可交换 |
-| `!ai enemy !rand` | 保留真人分队，本方不补 AI、对面填满剩余空位；真人每局随机机体 |
-| `!ai fill !rand` | 双方按当前空位补 AI；真人每局随机机体 |
-| `!ai coop !rand` | 真人开局自动同队，本方不补 AI，对面补满剩余名额；真人每局随机机体 |
-| `!ai coop fill` | 真人自动同队，双方补位；三名真人在 8 人房得到 4v4 |
-| `!ai coop e4 a0` | 真人自动同队，只加 4 个敌人；三名真人时为 3v4 |
-| `!ai e5 a0 !rand` | 精确增加 5 个敌方 AI，不增加 AI 队友；与各自机库随机组合 |
-| `!rand !ai0` | PvP 只随机真人，不添加 AI；合作任务的 `!ai0` 沿用原有的默认补位含义 |
+## 房名指令速查表
 
-命令之间以空格分开，英文大小写不敏感。`lv4`、`e2`、`a1` 要放在 `!ai` 后、下一个 `!指令` 前。
-例如 `!ai !rand lv4` 中的 `lv4` 属于 `!rand`，不会改变 AI 等级；应写成 `!ai lv4 !rand`。
-未知的 `!指令` 同样划分参数范围，避免以后增加 Mod 时发生参数串用。
-同名命令重复时使用第一个有效命令。`!aim`、`房间!ai3`、`!ai3x`、`!rand!ai3` 不会当作 `!ai`。
-
-任务的 `inf`、`player` 要写在 `!ai` 参数段内。真人等待复活时 AI 照常复活；全部真人生命耗尽立即任务失败，存活 AI 不能维持任务。详见[任务 AI 僚机](coop-wingmen.zh-CN.md)。
-
-PvP 中敌友相对开局时房主最终所在阵营。真人规则与 AI 补位独立：默认或显式 `versus` 保留原生手选／随机；
-`coop` 在开局时让所有真人跟房主当前选边同队，并优先于原生随机设置。AI 在真人分队完成后补入。
-`eN` / `aN` 是额外 AI 数量，`e*` / `a*` 是自动填空位。当前全房总量上限为 8，数量无法完整满足则取消开局。
-朋友一起打电脑直接用 `!ai coop`，本方不补 AI、对面填满全房剩余名额，支持 1v7、3v5 和 4v4；
-`coop fill` 则双方补位，`coop e4 a0` 固定四个敌人。`!rand` 只随机机体，不控制队伍。
-`coop` 与 `versus` 不能同时使用；省略 AI 补位参数时，前者默认只补对面，后者默认双方补位。
-`!ai`、`!ai fill`、`!ai e* a*` 是同一种双方补位策略；`!ai enemy` 等同于 `!ai e* a0`。
-不带 `*` 的数量规则只加指定数量，未写的敌方或队友数量为 0。两种命名策略不能与数量参数混用。
-
-配齐[战斗 AI](battle-ai.zh-CN.md)后，对战的 `!ai` 参数段还支持 `easy`、`medium`、`hard`，
-例如 `!ai3 hard`，默认 Medium。`lv1`–`lv5` 仍选择 NPC 池；实际机体等级 Medium 为 Lv12，
-Hard 为 EX13。`!ai !rand hard` 中的 `hard` 不会改变 AI 难度。
-
-原生房名最多 **20 字节**。可选的[长房名 Mod](room-titles.zh-CN.md)通过配套客户端、Agent 和 Battle 扩展到 128 个 Unicode 标量 / 512 字节 UTF-8；更新后的三个规则 Mod 读取完整标题。未启用扩展时，组合仍受原生限制。上表两个完整 PvP 组合各为 19 个 ASCII 字节。
-未启用扩展时，加入中文房名仍需留意原生编码与字节数，使用短命令 `!rand` 可节省空间。
-
-## 配合长房名使用
-
-| 场景 | 完整房名示例 | 规则 |
+| 所属功能 | 指令 / 参数 | 作用 |
 |---|---|---|
-| 任务 | `周末朋友任务房，慢慢打一起练习 !ai3 lv4 !rand` | 请求 3 个 4 级僚机，真人每局随机 |
-| 对战 | `朋友练习局，慢慢打欢迎新手 !ai e2 a1 lv4 !rand` | 2 个敌人、1 个队友，4 级池，真人每局随机 |
-| Hard 对战 | `朋友高手练习局，一起来挑战 !ai e2 a1 lv4 hard !rand` | 同样的人数和池，使用 Hard 战斗 AI |
+| **[对战 AI](pvp-ai.zh-CN.md)** | `!ai` 或 `!ai fill` | 双方按房间容量补满 AI（全房最多 8 人） |
+| | `!aiN`（如 `!ai3`） | 增加 `N` 个敌方 AI（`!ai0` 不加 AI） |
+| | `coop` / `versus` | `coop`：真人开局跟房主同队（默认只补对面）；`versus`：保留原生手选/随机分队（默认双方补位） |
+| | `fill` / `enemy` / `eN` / `aN` / `e*` / `a*` | 指定精确 AI 数量（`eN` 敌方、`aN` 友方）或自动填空位（`*`）；`enemy` 等同于 `e* a0` |
+| | `lv1`–`lv5` | 选择 NPC 机体池（`1`–`5`） |
+| **[任务 AI 僚机](coop-wingmen.zh-CN.md)** | `!ai` / `!aiN` | 用僚机补满空余席位，或指定加入 `N` 个僚机 |
+| | `lv1`–`lv5` | 选择 NPC 机体池（`1`–`5`） |
+| | `player` / `inf` | `player`（默认）：共享玩家生命额度；`inf`：AI 无限复活（真人全灭仍立即失败） |
+| **[战斗 AI 难度](battle-ai.zh-CN.md)** | `easy` / `medium` / `hard` | 在 `!ai` 参数段内指定 AI 难度（默认 `medium`：Lv12；`hard`：EX13；`easy`：原版 AI） |
+| **[每局随机机体](room-random.zh-CN.md)** | `!rand` 或 `!random` | 每局开战时为每位真人从各自机库随机抽机或 10 点卡组 |
+| **[强化体系切换](over-custom.zh-CN.md#按房间选择体系)** | `!oc` / `!g1` / `!g2` | 服务端设为按房间（`room`）模式时选择 OC（`!oc`）、G改 1.0（`!g1`）或 G改 2.0（`!g2`，默认）；同时写 `!oc` 与 `!g1` 时以 `!oc` 为准 |
 
-三端房名 Mod 默认关闭：在 Manager 中为客户端启用 `room_titles`，为所有相关 Agent 启用 `room_titles_agent`，
-为所有相关 Battle 启用 `room_titles_server`；再更新已使用的 `coop_ai`、`pvp_ai`、`room_random`。
-使用战斗 AI 时，同时更新 `battle_ai`、`match_ai`、`battle_ai_server`。
-玩家正常启动游戏。房主照常设置房名，等服务端确认后再开始；失败时文字保留，可修改重试。
-长房名不会自动安装 AI、扩充空位、解锁库存或创建新的指令，仍按对应玩法 Mod 的设置执行。
-仅选择 `room-titles` 功能包不包含 AI / 随机机体 Mod；使用完整框架包或同时选入所需玩法。
-安装与全文查看入口见[长房名说明](room-titles.zh-CN.md)。
+## 短房名组合（原生 20 字节上限）
 
-随机 Mod 只处理真人；AI 的机体池、数量、队伍与复活继续由 AI Mod 控制。三个服务端 Mod 使用不同的
-Hook 地址，core 仍执行每个 Hook 只能有一个所有者的规则。AI 所需的客户端 Mod 继续按原有安装说明配置。
+未启用长房名扩展时，房名最多 **20 字节**，适合使用紧凑组合：
 
-## 开发接口
+| 房名示例 | 效果 |
+|---|---|
+| `!rand !ai` | 真人每局随机机体；AI 按当前模式默认规则补位 |
+| `!rand !ai3` | 真人每局随机；PvP 加 3 个敌方 AI，任务加 3 个僚机 |
+| `!ai3 inf !rand` | 任务：3 个无限复活僚机 + 真人每局随机 |
+| `!ai3 player` | 任务：3 个按玩家生命额度复活的僚机 |
+| `!ai e2 a1 lv4 !rand` | PvP：2 个敌人、1 个队友（4 级池）+ 真人每局随机（共 19 字节） |
+| `!rand !ai e2 a1 lv4` | 与上一行相同（各 `!指令` 之间可互换顺序） |
+| `!ai coop !rand` | PvP：真人自动同队、只补敌方 AI + 真人每局随机 |
+| `!ai coop fill` | PvP：真人自动同队且双方补位（8 人房 3 名真人 → 4v4） |
+| `!ai coop e4 a0` | PvP：真人自动同队，精确加 4 个敌人（3 名真人 → 3v4） |
+| `!ai enemy !rand` | PvP：保留真人分队，剩余空位全补敌方 AI + 真人每局随机 |
+| `!ai e5 a0 !rand` | PvP：精确加 5 个敌方 AI、不加 AI 队友 + 真人每局随机 |
+| `!ai e2 a1 !g1` | PvP（`room` 模式）：2 敌 1 友，使用 G改 1.0 部件 |
+| `!ai coop !oc` | PvP（`room` 模式）：真人同队打 AI，使用 OC 强化 |
 
-公共 C ABI 位于 `include/sdgo/sdgo_api.h`。`SdgoRoomCommand` 返回原房名中的命令和参数字节范围，
-可选数字后缀通过 `SDGO_ROOM_COMMAND_ALLOW_COUNT` 启用，例如 `!ai3`。解析有界、无状态、可并发调用。
-API 1 的可选字段通过 `api->size` 检查，不改变既有字段的布局。
-已有每日奖励 Mod 使用的 `HookSite` 扩展保持原位置，房名接口位于其后，因此每日奖励 DLL 无需重编译。
+## 长房名组合（最多 128 字）
 
-建议通过 `include/sdgo/room_commands.h` 调用：
+在 SDGO Mod Manager 为三端启用[长房名](room-titles.zh-CN.md)——即客户端**「长房名 · 客户端」**（`room_titles`）、中继**「长房名 · Agent」**（`room_titles_agent`）与对战服**「长房名 · 对战服」**（`room_titles_server`）——并更新配套的 `coop_ai`、`pvp_ai`、`room_random` 和战斗 AI 组件后，完整房名（上限 **128 个 Unicode 标量 / 512 字节 UTF-8**）中任意位置的指令都能读取：
 
-```cpp
-SdgoRoomCommand command{};
-if (sdgo::room_commands::Find(api, title, titleLength, "ai",
-                            SDGO_ROOM_COMMAND_ALLOW_COUNT, &command)) {
-    // command.arguments_offset / arguments_length only cover this command.
-}
-```
+| 场景 | 完整房名示例 | 生效规则 |
+|---|---|---|
+| 任务 | `周末朋友任务房，慢慢打一起练习 !ai3 lv4 !rand` | 3 个 4 级池僚机 + 真人每局随机 |
+| 对战 | `朋友练习局，慢慢打欢迎新手 !ai e2 a1 lv4 !rand` | 2 敌 1 友（4 级池）+ 真人每局随机 |
+| Hard + OC 对战 | `朋友高手练习局，一起来挑战 !ai e2 a1 lv4 hard !rand !oc` | 同上人数与机体池，Hard 战斗 AI + 随机机体 + OC 体系 |
 
-有新 core 时使用公共服务；旧 core 缺少该可选字段时，SDK 使用完全相同的公共解析实现。
-现有 Mod 需要重新构建才能采用新规则。配套安装包同时提供新 core、随机 Mod，以及已安装 AI Mod 的 DLL 更新，
-保留 AI 的 `mod.ini`、`config.ini` 与服主设置；不会自动启用或新增尚未安装的 AI Mod。
-若宿主已装有可选的 `ai_catalog`，更新后的 AI Mod 继续读取该进程内提供的机体池；不安装或修改其数据。
-未安装此提供者时，继续使用 AI Mod 原有等级池。
+长房名仅负责传输与服务端确认完整标题，对应的 AI、随机或强化功能仍需单独安装并启用。
+
+## 语法规则与常见踩坑
+
+- **`!ai` 参数必须放在下一个 `!指令` 之前：** `e2`、`a1`、`lv4`、`coop`、`inf`、`hard` 等参数只有在紧跟 `!ai` 之后、**下一个 `!指令` 之前**才归属 `!ai`（未知 `!指令` 也会截断参数段）。
+  - 正确：**`!ai lv4 !rand`** 或 **`!ai e2 a1 hard !rand`**
+  - 错误：**`!ai !rand lv4`**（`lv4` 被划给 `!rand`，不会改变 AI 机体池！）或 **`!ai !rand hard`**（不会开启 Hard 难度！）。
+- **命令前后须有空格：** 与汉字或字母粘连的写法（如 `!aim`、`房间!ai3`、`!ai3x`、`!rand!ai3`）不会被识别。
+- **重复命令以第一个为准：** 同一条 `!指令` 出现多次时只取第一个有效项。
+- **勿混用互斥策略：** `coop` 与 `versus` 二选一；`fill`、`enemy` 与数字 `eN`/`aN` 不要混写。
+
+## 技术细节
+
+- **公共解析 C ABI：** core 在 `include/sdgo/sdgo_api.h` 提供 `FindRoomCommand`，SDK 提供 `include/sdgo/room_commands.h` 中的 `sdgo::room_commands::Find`（旧 core 缺少该字段时回退到完全一致的本地实现）。`SdgoRoomCommand` 只返回命令与参数的字节区间，不改写房名缓冲；通过 `SDGO_ROOM_COMMAND_ALLOW_COUNT` 开启数字后缀（如 `!ai3`）。原有 `HookSite` 布局保持不变，解析函数有界、无状态且线程安全。
+- **长房名提供者：** 配套组件通过 `include/sdgo/room_titles.h` 向玩法 Mod 提供服务端已确认的完整标题；未启用三端长房名时回退读取原生 20 字节短标题。
+- **多 Mod 共存与 `ai_catalog`：** 各服务端 Mod 分别挂钩各自入口（遵守 core 单所有者的 Hook 规则）。宿主若装有可选的 `ai_catalog`，更新后的 `pvp_ai` / `coop_ai` 直接读取其进程内提供的扩充机体池，不改动自身 `mod.ini`。

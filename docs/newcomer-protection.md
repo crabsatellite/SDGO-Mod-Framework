@@ -1,11 +1,50 @@
 # Newcomer protection
 
-An optional, independent Battle-server Mod for a server owner's selected players. It works in missions and PvP without requiring players to maintain their own protection settings.
+[简体中文](newcomer-protection.zh-CN.md) · [Back to the feature index](../README.md)
 
-In Mod Manager, open **Newcomer protection**, select a Battle service, and search for players by name. Add the players to the local roster, enable protection and save. Repeat for the Battle services that should apply the policy, then restart those services. Health and ordinary weapon damage each default to **2×** and accept multipliers from 1 to 10.
+Newcomer protection is an optional Battle-server Mod that lets a server owner boost **maximum/current HP** and **ordinary weapon damage** (`1`–`10`×, default `2`×) for selected players in both missions and PvP.
 
-The public package is disabled by default and contains an empty roster. Player identities and the owner's settings stay in each server's local `config.ini`; they are not part of the Manager programme, public releases or player content profiles. The panel's selected World INI is used only to read player names.
+- **Server owner configures:** target players and multipliers per BattleServer under **`服主工具`** (Owner tools) → **`新手保护`** (Newcomer protection).
+- **Players do:** nothing—no client mod or per-player setting is required.
+- **Privacy & scope:** Protected rosters stay solely in each BattleServer's local `config.ini`, never in public releases or player packages. Other players, AI units, special attacks, defense, movement, and life counts stay on native rules.
 
-Protection scales the native maximum and current HP after the room's enhancement and life-budget rules. Deck units and normal respawns use the protected HP. Ordinary weapon hits retain the original per-hit input limit before applying the configured multiplier, then continue through native shields, deaths, kills and settlement. Special attacks, defense, movement and the number of lives keep their original rules. Other players and AI are unaffected. No inventory, unit definition or player database record is changed.
+## Configure in Mod Manager
 
-Changing a roster or multiplier requires restarting the corresponding Battle service. Removing the player or disabling the Mod restores native behavior on the next server start; no database rollback is needed.
+Repeat these steps for every BattleServer process that should apply protection:
+
+1. Open SDGO Mod Manager and make sure your BattleServer directories are added and have `newcomer_protection` installed.
+2. Open **`服主工具`** (Owner tools) → **`新手保护`** (Newcomer protection).
+3. On first use, expand **`目录与配置位置`** (Directories & config locations, labeled **`先选择游戏目录与现有配置`** before first save), browse to **`本服 WorldServer.ini（读取玩家名称，不修改数据库）`** (Server `WorldServer.ini` — read-only for pilot names), and click **`保存位置设置`** (Save location settings).
+4. Under **`对战服务进程`** (Battle service process), choose the BattleServer to configure.
+5. Configure the policy:
+   - **`启用新手保护`** (Enable newcomer protection): check to turn protection on for this BattleServer (off by default).
+   - **`生命倍率`** (Health multiplier): `1`–`10` (default `2`, supports decimals).
+   - **`普通武器伤害倍率`** (Ordinary weapon damage multiplier): `1`–`10` (default `2`, supports decimals).
+6. Under **`本服保护名单`** (Server protection roster), type a pilot name in **`输入玩家名称`** (Enter player name), click **`查找玩家`** (Find player), pick the matching account from the dropdown, and click **`加入保护名单`** (Add to protection roster). Use **`移除`** (Remove) next to any entry to drop it.
+7. Click **`保存本服设置`** (Save server settings), then **restart that BattleServer process** for the changes to take effect.
+
+## Walkthrough: onboarding and graduating a new friend
+
+1. **Onboarding:** A friend joins your server for the first time. In **`服主工具`** → **`新手保护`**, pick Battle channel 1 under **`对战服务进程`**, tick **`启用新手保护`**, keep **`生命倍率`** and **`普通武器伤害倍率`** at `2`, search their pilot name with **`查找玩家`**, click **`加入保护名单`**, and click **`保存本服设置`**. Repeat for Battle channel 2 if your server has multiple channels, then restart those BattleServers.
+2. **Graduating:** Once your friend is comfortable with the game, reopen **`新手保护`**, click **`移除`** next to their name (or uncheck **`启用新手保护`** if no one else needs it), click **`保存本服设置`**, and restart the affected BattleServers. Native HP and weapon damage return immediately with no database changes needed.
+
+## How protection behaves in battle
+
+- **HP multiplier:** Applied to native max and current HP after room enhancement and life-budget rules; deck units and normal respawns keep the scaled HP.
+- **Ordinary weapon damage multiplier:** Applied in the server's native damage handler after checking the original per-hit input cap, then passed through native shields, kills, deaths, and settlement.
+- **Unchanged systems:** Special attacks, movement speed, defense, and number of lives keep native rules; inventory, unit definitions, and player database records are never modified.
+
+## Troubleshooting
+
+- **Panel says `请先在 Battle 服务端安装新手保护模组`:** Ensure the BattleServer folder has the `newcomer_protection` component installed in Manager.
+- **Player search returns nothing:** Check that **`本服 WorldServer.ini`** under **`目录与配置位置`** points to a valid `WorldServer.ini` and click **`保存位置设置`**.
+- **Protection did not apply in-game:** Remember to configure **each** BattleServer channel hosting rooms, click **`保存本服设置`**, and **restart** those BattleServer processes.
+
+## Technical details
+
+- **Configuration file:** Settings are stored per BattleServer in `sdgo/mods/newcomer_protection/config.ini` under `[settings]`:
+  - `Enabled` (`false` by default)
+  - `HealthMultiplier` (`2`, range `1`–`10`)
+  - `AttackMultiplier` (`2`, range `1`–`10`)
+  - `ProtectedAccounts` (comma-separated integer account IDs, max `256` valid accounts / `2047` chars; managed via the **`新手保护`** panel under **`显示开发信息`** if inspected directly)
+- **Server-only execution:** `WorldServer.ini` is opened read-only purely to resolve pilot names to account IDs. Max/current HP scaling runs once after human unit construction, room enhancement, and life-budget calculation; respawns preserve the scaled max HP. Ordinary weapon damage scales server-side before shield/death/settlement checks while the special-attack branch is left unscaled.

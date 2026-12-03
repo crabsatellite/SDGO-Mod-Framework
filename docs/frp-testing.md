@@ -1,8 +1,10 @@
 # FRP build and verification
 
-Run these commands in a source checkout on Windows with Visual Studio C++ tools,
-CMake and Python. No game, Sakura account, server, database or credentials are
-required for the automated suites.
+[FRP distribution guide](frp-distribution.zh-CN.md) · [Endpoint routes](net-route.md) · [Back to the feature index](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/README.md)
+
+Run these commands in a source checkout on Windows with Visual Studio 2022 C++ tools, CMake, and Python. No game client, Sakura account, server, database, or credentials are required for the automated suites.
+
+## Automated test commands
 
 ```powershell
 cmake -S . -B build -A Win32
@@ -16,26 +18,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/frp_install_test.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/package.ps1
 ```
 
-The workflow in `.github/workflows/frp-tests.yml` runs the same suites.
-CTest includes the existing native AI contracts, framework regressions and staged
-metadata repair checks. The optional Lua simulation uses the source configured by
-`SDGO_LUA50_SOURCE`; without it the eight native/framework CTest checks still run.
+The CI workflow in `.github/workflows/frp-tests.yml` runs these same suites.
 
-The route tests cover TCP aliases, independent services, UDP reverse translation,
-peek/empty/truncated packets, disabled mode, invalid rules and hook rollback.
-The login fixture verifies the actual supplied argument string, including quoted,
-empty and trailing-backslash arguments. The Agent fixture checks pool exhaustion,
-reuse, call-site/type gates and separate configuration. Installer checks include
-in-place profiles, UTF-16 symbols through the Windows INI API, checksums, unlisted
-framework files, configuration preservation and uninstall scope.
+## What each suite covers
 
-`tools/package_frp.py --out <new-directory>` creates the standalone kit; the normal
-framework package embeds the same kit in `frp/`. Packaging validates DLL versions,
-architecture, archive contents and local documentation links.
+- **`net_route_test.ps1`:** TCP aliases, independent services, UDP reverse translation, `MSG_PEEK`, zero-length and truncated packets, disabled mode, invalid rules, and hook rollback.
+- **`net_login_test.ps1`:** Supplied argument string preservation including quoted, empty, and trailing-backslash arguments.
+- **`agent_udp_pool_test.ps1`:** Pool exhaustion, port reuse, call-site/type gates, and separate configuration.
+- **`frp_install_test.ps1`:** In-place profiles, UTF-16 symbol merging via the Windows INI API, checksum validation, unlisted file rejection, config preservation, and scoped uninstall.
+- **CTest:** Native AI contracts, framework regressions, and staged metadata repair checks (optional Lua simulation uses `SDGO_LUA50_SOURCE`; the eight native/framework CTest checks run without it).
 
-For an optional local package check, `tests/frp_package_audit.py --help` describes
-installing into a minimal copy of a supplied client. It never executes the game or
-writes to the reference client. Its reference core must predate the candidate kit
-for the downgrade check. Tests and game files are not shipped in the Mod kit.
+## Technical details
 
-See [the distribution tutorial](frp-distribution.zh-CN.md) for installation.
+- **Standalone FRP kit packaging:** Run `tools/package_frp.py --out <new-directory>` to generate the standalone kit; the full framework package embeds the same kit in `frp/`. Packaging validates Win32 PE DLL versions, archive contents, `SHA256.json`, and internal Markdown links (`validate_markdown_links`).
+- **Optional local package audit:** `tests/frp_package_audit.py --help` describes installing a candidate kit into an isolated minimal copy of a supplied client without executing the game or modifying the reference client (its reference `core.dll` must predate the candidate kit to verify downgrade rejection).

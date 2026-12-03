@@ -1,66 +1,51 @@
 # Storage claim all
 
-Client Mod `storage_claim` adds **一键领取** beside the two native storage tabs.
-[简体中文](storage-claim.zh-CN.md)
+[简体中文](storage-claim.zh-CN.md) · [Back to the feature index](../README.md)
 
+`storage_claim` adds an **`一键领取`** (Claim all) button beside the two tabs in the game's native **`保管库`** (Storage), letting you collect every page of the selected tab with a single confirmation. No server Mod, database access or running **SDGO Mod Manager** in the background is needed.
 
-Select the items or gifts tab, click the new button, then **确认领取** once for
-the entire batch. Timed rewards may begin their validity period when claimed.
-The whole tab is claimed in one go: the Mod works through it page by page,
-claiming every reward on a page back to back before reading the next five.
-Progress and the result appear on that button itself (for example 领取中 3/12,
-已领取 12 项); click it while claiming to stop
-subsequent requests. Already submitted claims remain subject to the server's
-final result.
+| Item | Details |
+|---|---|
+| Who configures it | Players (received via the owner's client package, or imported in Manager) |
+| Where | Client (`storage_claim`) |
+| Effect | Claims all pages on the current **`物品`** (Items) or **`礼物`** (Gifts) storage tab sequentially |
 
-Each reward still uses the original authenticated preflight and claim protocol,
-sent sequentially: the next request waits for the previous answer and the game's
-own pending-request check to clear. Native grant, item-list and gift-list refreshes
-pause the batch until they finish, then it resumes without another confirmation.
-A quiet receive interval alone never authorizes the next request on a slow
-connection. Lists reload once per page of five rather than after each reward.
-Only rewards on the currently loaded native page are claimed, preserving native
-grant handling. Stable IDs distinguish separate copies of the same item; gift
-letters already claimed are skipped. A reward the server refuses (for example a
-full hangar) is skipped and counted while the rest is claimed; the button then
-shows 已领 N · 拒 K (or 待选 K for choice gifts) instead of one native failure
-dialog per reward.
-Choice-required gifts are left for individual native handling. Disconnect, page
-closure and timeout stop the batch. Unconfirmed claims are never retried
-automatically.
+## How to use
 
-Players receive it with the server owner's client package or update. Otherwise install the
-client portion of a Full package, or close the target client and
-import the dedicated overlay using SDGO Mod Manager. Start the game normally.
-No server Mod, account settings, database access, additional skins, background
-Manager or alternate launcher is required. The supported host is
-`GOnline-54BE1568-00C97000`. Unknown code/layout/skin combinations fail closed,
-preserving the original controls. Developer settings are `ReplyTimeoutMs=10000` and
-`MaxClaims=5000` in `mod.ini`; normal users need not change them. Native page numbers are bounded at
-255: items beyond that range are claimed in a further round, gift letters beyond
-it stop with a notice.
+1. Make sure **`保管库一键领取`** (Storage claim all) is enabled under **`游戏功能`** (Game features) in **SDGO Mod Manager** (included in Full packages, or import the dedicated overlay via **`导入配置包`**).
+2. In game, open **`保管库`** (Storage) and select either the **`物品`** (Items) or **`礼物`** (Gifts) tab.
+3. Click **`一键领取`** (Claim all), then click **`确认领取`** (Confirm claim). Only one confirmation is needed for the whole tab. (Timed items may start their validity countdown upon claiming.)
+4. The Mod claims every reward on the current page back to back, reloads the next page of 5 items, and continues until the tab finishes.
+   - Click **`一键领取`** again while claiming to stop sending new requests (requests already sent still depend on the server's reply).
+   - Server-refused rewards (such as a full hangar) are skipped and counted instead of popping up an error dialog per item.
+   - Choice-required gift packs are skipped for manual selection with the native controls.
 
-The 450×540 native `1396.uir` layout places the new 124×23 button at (291,64)
-and lets its caption carry progress and results, adding no text line, clear of existing rows, pagination, expiration
-warning and close controls. The Mod uses host-allocated skins and controls.
-Each preflight and claim is a self-contained stored-procedure call that does not
-depend on a preceding preflight, so requests can be submitted back to back. The
-World processes requests on several threads and refuses a request of an account
-while another one of the same account is in progress, so exactly one request is
-outstanding at a time. After each grant the game sends follow-ups of its own
-(0x777 -> 0x0593/0x04E6 and a list reload); the next batch request waits until the
-page is loaded again and storage traffic has been quiet for 150 ms, so it never
-overlaps them (an overlap is refused, or shows an empty error box). Success replies are matched by reward ID; error replies
-carry no ID and belong to the only outstanding request. The timeout measures how
-long no answer arrived. Mod list requests mark the page as loading
-like the stock sender; the final reload waits while the stock grant handler is
-reloading the list itself. Delayed cancelled preflight replies are consumed to
-prevent native auto-claim. Successful claims still pass through the game's
-grant/inventory handlers. Page
-attachment and received clicks are logged separately from loading.
+## Button status captions
 
-Automated fixtures use synthetic inventories, packet replies and UI boundaries,
-covering whole-tab collection, back-to-back requests, out-of-order answers, counted refusals, stops
-before and after claims, timeouts and page ranges. The native GameTest page group
-`storage_gift` claims a multi-page tab with one confirmation on a real client and
-server and checks the collected, granted, skipped and remaining counts.
+Progress and results are shown directly on the **`一键领取`** button without adding extra UI text lines:
+
+| Button caption | Meaning |
+|---|---|
+| **`一键领取`** | Ready to start on the current tab |
+| **`确认领取`** | Waiting for your single confirmation to begin claiming |
+| **`领取中 X/Y`** | Claiming in progress (`X` completed out of `Y` collected so far) |
+| **`已领取 N 项`** | Finished cleanly with `N` rewards claimed |
+| **`已领 N · 拒 K`** | Finished with `N` claimed and `K` refused by the server (e.g., hangar full) |
+| **`已领 N · 待选 K`** | Finished with `N` claimed and `K` choice-required gifts left for manual selection |
+| **`已领 N · 余 L`** | Finished with `N` claimed and `L` remaining (both refused and choice-required items) |
+| **`已领 N · 达上限`** / **`已领 N · 页数过多`** | Stopped after reaching the per-batch limit or native page limit; click again for another round |
+| **`先处理赠礼`** | Gift-prompt or recipient dialog must be resolved first |
+| **`结果待确认`** | Connection/reply was not confirmed; wait or re-login to verify before starting another batch |
+| **`回大厅领取`** | Return to the lobby before claiming |
+
+## Installation & settings
+
+Players receive `storage_claim` from the server owner's client package or update (or import its overlay via **`导入配置包`** in Manager while the game is closed). You can turn **`保管库一键领取`** on or off under **`游戏功能`** and restart the client. Normal players do not need to change any parameters.
+
+## Technical details
+
+- **Native layout & skin reuse (`1396.uir`):** On the `450×540` native storage window (`1396.uir`), the Mod places a `124×23` host-skinned button at `(291, 64)` beside the native tabs (`y=64`), keeping all rows, pagination, expiration warnings and the close button unobstructed. During an active batch, row actions, page switches and tab switches are temporarily locked while the close button stays active.
+- **Sequential protocol & pacing:** Each item or gift uses the original authenticated preflight and claim stored-procedure calls sequentially, keeping at most one request in flight per account because multi-threaded WorldServer handlers reject overlapping claims. After each grant (`0x777` -> `0x0593` / `0x04E6` and list reload), the Mod waits for the page reload and a `150 ms` quiet window plus the game's pending-request check before sending the next request, avoiding false refusals or blank error dialogs on slow connections.
+- **Safety & limits:** Items are tracked by full instance ID and gift letters already claimed are skipped; unconfirmed claims are never retried automatically, and late cancelled preflight replies are consumed so native auto-claim does not trigger. Native pagination is capped at `255` pages (`items` re-scan in another round; `gifts` stop with `页数过多`). Supported client: `GOnline-54BE1568-00C97000`.
+- **Developer settings (`mod.ini`, visible under `显示开发信息`):** **`回应超时（毫秒）`** (`ReplyTimeoutMs`, default `10000`, `1000–60000`) and **`单批领取上限`** (`MaxClaims`, default `5000`, `1–100000`).
+- **Verification:** The native GameTest `storage_gift` page group exercises single-confirmation multi-page claiming on a real client and server and verifies collected, granted, skipped and remaining counts.

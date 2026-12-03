@@ -1,47 +1,34 @@
 # MB progression
 
-[简体中文](solo-mb-progression.zh-CN.md) · [Battle rewards](battle-rewards.md)
+[简体中文](solo-mb-progression.zh-CN.md) · [Battle rewards](battle-rewards.md) · [Rule tables](battle-reward-design.md)
 
-In **SDGO Mod Manager → Battle rewards**, preview the progression preset or edit
-the daily/weekly milestones separately. The preset preserves GB and multipliers,
-changes ordinary battle MB floors and enables fixed milestone bonuses. New public
-configurations start with milestones disabled; updates preserve existing settings
-and never issue an immediate grant.
+Add configurable **daily and weekly fixed MB milestones** (and mission MB floors via the solo progression preset) in **SDGO Mod Manager** → **`战斗奖励`** (Battle rewards).
+
+- **Who configures it:** The server owner enables or presets it in Manager. Players earn milestones automatically through normal play—no extra client Mod or claim button is needed.
+- **Default state:** Disabled on new configurations; upgrades preserve existing owner settings and never grant retroactive currency.
+
+## Daily and weekly milestone defaults
 
 | Milestone | Public initial fixed MB |
-|---|---:|
-| First qualifying match each day | 100 |
-| Three qualifying daily matches, additional | 400 |
-| Twelve qualifying weekly matches, additional | 1,000 |
+| --- | ---: |
+| First qualifying match each day (`每日首局 MB`) | `100` |
+| Three qualifying daily matches, additional (`每日累计额外 MB`) | `400` |
+| Twelve qualifying weekly matches, additional (`每周累计额外 MB`) | `1,000` |
 
-Amounts, target match counts, minimum duration and enablement are configurable.
-Set them from your server's prices and intended play frequency. Daily and weekly
-targets share qualifying-match progress. Solo missions and AI matches count;
-defeats can count without MVP or consecutive login days. A match must pass native
-eligibility, meet the configured active time and contain actual combat contribution.
-Damage without a kill can qualify. Spectating, AI accounts and idle/short matches
-do not qualify. Browser previews never submit a payable match.
+- **How matches count:** All three milestones share progress. Solo missions, AI-assisted PvP, and defeats count—no MVP, multiplayer requirement, or consecutive login streak is needed. Each match must pass native settlement eligibility, reach the configured active seconds (default `180`), and deal real combat contribution (damage without a kill qualifies; idle, short, spectator, or AI accounts do not).
+- **Reset & multipliers:** Resets daily at `00:00` and weekly on Monday `00:00` (UTC+8 / `Asia/Shanghai`). Progress is shared across all BattleServers using the same wallet account. Fixed milestone MB never multiplies by base, double-time, difficulty, or human multipliers.
 
-The preset's one-times mission clear/fail MB floors are 2/0.5 with a total cap of
-5. PvP win/loss/draw floors are 5/3/4, with 10 extra for MVP. Fixed milestone bonuses
-do not multiply. Days reset at midnight UTC+8 and weeks on Monday; the same wallet
-account shares progress across BattleServers. Gathering rules have their own
-configurable period/offset and are described in the battle-rewards guide.
+## Setup in Manager
 
-Budget against your own shop prices. A weekly fixed-income estimate is login days
-times (daily first + daily target), plus the weekly target and any gathering bonus.
-Include ordinary battle and holiday income separately. The Manager's four-day
-budget example does not change shop prices or promise a particular purchase time.
+1. Open **SDGO Mod Manager** → **`战斗奖励`** and locate **`轻度养成 · 每日与每周 MB`** (Light progression · daily & weekly MB).
+2. Either:
+   - Click **`预览并应用轻度养成方案…`** (Preview & apply light progression preset…) to keep your existing GB, multipliers, and contribution settings while enabling daily/weekly milestones (`100 / 400 / 1,000 MB`), setting mission 1× clear/fail/cap MB floors to `2 / 0.5 / 5`, and setting PvP 1× win/loss/draw/MVP MB floors to `5 / 3 / 4 / 10`; **or**
+   - Customize **`启用日周奖励`** (Enable daily/weekly rewards), **`每局最低有效秒数`** (`180`–`3600`), **`每日首局 MB`**, **`每日累计局数`** (`2`–`20`), **`每日累计额外 MB`**, **`每周累计局数`** (`3`–`100`), and **`每周累计额外 MB`**, then click **`确认保存日周奖励…`** (Confirm & save daily/weekly rewards…).
+3. Changes take effect on subsequent settlements without restarting BattleServer (assuming your BattleServer Mod and wallet worker are already updated and connected).
 
-Install the matching Battle Mod and Manager after ending the affected battles.
-Installation adds the owned progress objects and preserves native wallet procedures.
-Immutable policy snapshots and original match-end timestamps determine eligibility
-and period attribution. Older v1 jobs can still pay ordinary MB but cannot invent
-missing milestone metadata.
+Budget milestones against your own shop prices using: `play days × (daily first + daily milestone) + weekly milestone + gathering bonus`, plus ordinary match payouts.
 
-Progress, fixed MB, native wallet credit and milestone receipts commit together.
-Ordinary battle MB keeps its own transaction. Retries safely finish between those
-transactions without counting or crediting twice. Editing amounts does not repay
-an already claimed milestone. Disabling affects future settlements; queued jobs
-retain their original snapshot. Preserve pending jobs, policies and wallet receipts.
-Players use the existing native balance notifications, login or shop refresh.
+## Technical details
+
+- **Installation & protocol requirement:** Update both Battle Mod and Manager via **`检查安装 / 更新`** → **`按检查结果安装`** so the three owned progression SQL tables/procedures (`owner/rewards/sql/battle_reward_progression.sql`) are installed alongside native wallet procedures. Daily/weekly milestones require native v2+ jobs; older pending v1 jobs still pay ordinary MB without inventing milestone progress.
+- **Snapshot & atomicity:** BattleServer freezes the policy revision and original match-end timestamp (`completed_unix`). Progress updates, fixed milestone MB, `sp_PocketGC_IO` credits, and milestone receipts commit in one transaction separately from ordinary battle MB, so retries never double-count or double-pay. Keep `runtime/policies`, queued jobs, and database receipts intact; players refresh balances via `0x064B` notifications, login, or shop queries.

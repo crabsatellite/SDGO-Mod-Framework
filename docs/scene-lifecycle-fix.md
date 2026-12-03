@@ -2,35 +2,35 @@
 
 [简体中文](scene-lifecycle-fix.zh-CN.md) · [Back to the feature index](../README.md)
 
-Fixes an occasional cleanup crash after a scene object moves to another area.
+Fixes an occasional crash during scene cleanup after a scene object moves to another area.
 
-## Use
+| mod | host | part |
+|---|---|---|
+| `scene_lifecycle_fix` | client | the whole feature |
 
-`scene_lifecycle_fix` is an automatic client fix with no settings, listed under **修复归档** (fix archive) in
-SDGO Mod Manager. Restart the game after installing the server owner's client package or update; no server
-configuration is needed.
+## What it fixes
 
-The Mod supports the declared original client build only. Before hooking it verifies the host profile, the
-required native symbols and the complete function fingerprint, and a different build is rejected rather than
-patched speculatively. If the log reports a missing symbol or fingerprint mismatch, use the supported client from
-the server owner; include the client log when reporting a failure on that build.
+When a scene object moves from one spatial area to another, the unpatched client removes it from the old area first and only then tries to allocate a list entry for the new area. If that allocation fails, the object can end up half-moved—still pointing to an old owner that no longer tracks it—causing a crash later during cleanup.
 
-## Developer notes
+With this fix active, the new list entry is allocated before detaching the old one, so failed allocations leave the existing scene registration valid and normal movement behaves identically to the original game.
 
-The original client removes a scene object from its current spatial node before allocating the list node its
-destination needs. If that native allocation fails, the scene can still point to the old owner even though the old
-owner no longer tracks it, and later cleanup follows a retired owner.
+## Installation and status
 
-The Mod allocates the destination's detached native list node first. Only after allocation succeeds does it remove
-the old registration, append the prepared node and assign the new owner. Normal movement keeps the original list
-shape and ownership result, and these native behaviors are preserved:
+This fix installs automatically with the client framework (or via the server owner's client package or update) and takes effect after restarting the client; no server configuration is needed. In SDGO Mod Manager it appears under **`修复归档`** (Fix archive) as **`场景登记生命周期修复`** with **`自动生效`** (Automatic) and no user settings.
+
+The Mod activates only on the declared original client build after verifying the host profile, required native symbols, and full function fingerprint. For troubleshooting, click **`显示开发信息`** (Show developer info) to temporarily toggle it off and restart the client.
+
+## Logs and troubleshooting
+
+If `sdgo\logs\sdgo.log` reports a missing symbol or fingerprint mismatch, verify you are running the supported client from the server owner; include the client log when reporting a failure on that build.
+
+## Technical details
+
+The Mod allocates the destination's detached native list node first via the original allocator. Only after allocation succeeds does it remove the old registration, append the prepared node, and assign the new owner. Normal movement preserves the original list shape and ownership, and keeps these native behaviors:
 
 - Moving to the current owner remains a no-op.
-- The original native list allocator, removal routine and owner setter remain in use.
-- A native allocation exception propagates unchanged.
-- A null allocation result leaves the old registration and owner unchanged.
-- The native list-capacity error keeps its original message and exception path.
+- Native list-allocator, removal, and owner-setter routines remain in use.
+- Native allocation exceptions propagate unchanged, and null allocations leave the old registration and owner intact.
+- Native list-capacity errors retain their original message and exception path.
 
-`SdgoSceneLifecycleGetStatusV1` returns read-only counters for reparent calls, allocation attempts, committed
-transfers, same-owner calls, initially unowned scenes, null allocations and capacity errors. The export does not
-mutate scene state or provide a test-only control path.
+`SdgoSceneLifecycleGetStatusV1` exposes read-only counters for reparent calls, allocation attempts, committed transfers, same-owner calls, initially unowned scenes, null allocations, and capacity errors without mutating state.

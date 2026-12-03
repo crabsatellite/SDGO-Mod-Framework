@@ -1,5 +1,9 @@
 # Original constructor resource bindings
 
+[Back to unit family import](unit-import.md)
+
+Developer specification for binding verified per-owner missile effect paths into the original constructor without creating a second projectile controller; players and server owners do not configure this directly.
+
 `sdgo_resource_bindings` is a static importer component. It changes an owned
 resource argument at the existing missile initializer's string-construction
 call. It does not create a second controller, replace projectile rules, or hook

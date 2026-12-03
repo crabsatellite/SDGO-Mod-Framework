@@ -1,89 +1,81 @@
 # PvP map authoring guide
 
-[中文](map-pvp-authoring.zh-CN.md)
+[中文](map-pvp-authoring.zh-CN.md) · [Map and mission import](map-import.md)
 
-This guide is for authors who build a PvP battle map in Blender or another 3D tool and hand it to a server owner for import. It follows the order of the work: size, coordinates, look, ground, spawns, icon and packaging, and ends with a pre-delivery checklist and common problems. The complete field reference is [Map and mission import](map-import.md).
+This guide is for authors who build a PvP battle map in Blender or another 3D tool and hand it to a server owner for import. It follows the order of the work: size, coordinates, look, ground, spawns, icon, and packaging, ending with a pre-delivery checklist and common problems. The complete field reference is in [Map and mission import](map-import.md).
 
-The import only reads the map package you provide and generates the records and resources the game needs. The server owner registers it in Manager, compiles it, installs the client package and writes the server rows; players receive the map through the server owner's client package or update.
+The import only reads the map package you provide and generates the records and resources the game needs. The server owner registers it in Manager, compiles it, installs the client package, checks and applies the server rows, and restarts the World/Battle services; players receive the map through the server owner's client package or update.
+
+## Large map publications
+
+New map publications over **128 MiB** of native archives require the [64-bit live resource worker](client-resource-capacity.md). Enable **`64 位资源后台`** (`resource_worker`) in the player profile and distribute the matching Manager and `map_catalog` programmes.
 
 ## 1. Decide the size
 
-- **Units**: 1 game unit = 1 cm. Coordinates and heights in `map.json` use game units.
-- **Terrain size**: `terrain.half_extent` is 4096, 8192 or 16384, a terrain 81.92, 163.84 or 327.68 m across. Models, spawns and item points must lie inside it.
-- **Play area**: `terrain.play_area` `half_x` and `half_z` are the half widths of the area units can move in, and `ceiling` is the height limit. Units cannot leave the play area, so stands and scenery can sit outside it.
-- Reference: a 160 m stadium uses `half_extent: 8192`, a play area of `half_x/half_z: 3050` (about 61 m square) and `ceiling: 2000`, which suits two teams of six.
+- **Units**: `1` game unit = `1 cm`. Coordinates and heights in `map.json` use game units.
+- **Terrain size**: `terrain.half_extent` is `4096`, `8192`, or `16384` (81.92 m, 163.84 m, or 327.68 m across). Models, spawns, and item points must lie inside it.
+- **Play area**: `terrain.play_area` `half_x` and `half_z` are the half widths of the playable area, and `ceiling` is the height limit. Stands and scenery can sit outside it.
+- **Reference**: A 160 m stadium uses `half_extent: 8192`, `half_x/half_z: 3050` (~61 m square), and `ceiling: 2000`, suitable for 6v6.
 
 ## 2. Coordinates and Blender export
 
-- Game axes: X east, Y up, Z north. Blender axes: X east, Y north, Z up. Exported with the default glTF settings (+Y up), the compiler converts the axes: **Blender +Y is game north**.
-- Model in metres. Before export, apply all transforms so scale and rotation are baked into the vertices. In `map.json` give the object `"position": [0, 0, 0]` and `"scale": 100` (metres to centimetres).
-- `.glb` works, as does `.gltf` with separate `.bin` and texture files. A single package file may not exceed 64 MiB; a package may hold at most 512 MiB, 2048 files and 1024 objects. Use "glTF Separate" for large models and textures.
-- Only static triangle meshes are read: no skins, morph targets or animations. Each material reads one base colour texture (PNG or JPEG, scaled down above 2048 pixels) and its base colour factor; translucent materials use `alphaMode: "BLEND"`, optionally with `doubleSided`.
-- Give nodes meaningful names (for example `Floor`, `Platform_A`); the ground selection uses them.
-- **Scale**: one model may hold about a million vertices and a million triangles; the compiler splits it into nodes within the client's per-node limits (65535 vertices, 21845 triangles). The client is a 32-bit program with about 2 GB of memory, and a map is loaded only for its battles. Reference: a stadium with nineteen 2048-class textures and 490,000 triangles of grass peaks at about 1.4 GB in battle; test larger maps first.
+- Game axes: `X` east, `Y` up, `Z` north. Blender axes: `X` east, `Y` north, `Z` up. Exported with default glTF settings (`+Y` up), the compiler converts the axes: **Blender `+Y` is game north**.
+- Model in metres. Before export, apply all transforms so scale and rotation are baked into the vertices. In `map.json`, set `"position": [0, 0, 0]` and `"scale": 100` (metres to centimetres).
+- `.glb` works, as does `.gltf` with separate `.bin` and texture files. Limits: `64 MiB` per package file, `512 MiB` / `2048` files / `1024` objects per package. Use **glTF Separate** for large models and textures.
+- Only static triangle meshes are read (no skins, morph targets, or animations). Each material reads one base colour texture (PNG or JPEG, scaled down above `2048` px) and `baseColorFactor`; translucent materials use `alphaMode: "BLEND"`, optionally with `doubleSided`.
+- Give nodes meaningful names (for example `Floor`, `Platform_A`) for `objects[].ground`.
+- **Scale**: One model may hold ~1,000,000 vertices and triangles; the compiler splits it into nodes within the client's per-node limits (`65535` vertices, `21845` triangles). The 32-bit client has ~2 GB of memory (enable [Client LAA](client-resource-capacity.md) for extra headroom on 64-bit Windows); test larger maps before delivery.
 
 ## 3. The look: bake lighting into the textures
 
-The client draws only each model's base colour texture: no real-time lighting, normal maps or specular. What the Blender viewport shows, especially with a strong world light or an HDRI, does not reach the game. To get shading, shadows and detail, bake them into the textures:
+The client draws only each model's base colour texture—no real-time lighting, normal maps, or specular. Bake shading, shadows, and ambient occlusion into your textures:
 
-1. Give each object a new non-overlapping UV map (Smart UV Project is fine). Split very large objects into several parts with one texture each, aiming at 1–3 cm per pixel on the ground.
-2. Keep only a sun and a sky light in the scene, with the direction and colour of `terrain.lighting` in `map.json`.
-3. Bake "Diffuse" in Cycles with Direct, Indirect and Color enabled, using the "Standard" view transform. When shadows come out too dark, add about 10 % of a colour-only bake as ambient light.
-4. Use the bake as the new base colour texture and replace the procedural materials before export.
+1. Give each object a non-overlapping UV map (Smart UV Project is fine). Split large objects into parts with one texture each, aiming at `1–3 cm` per pixel on the ground.
+2. Keep only a sun and sky light matching `terrain.lighting` in `map.json`.
+3. Bake **Diffuse** (Direct + Indirect + Color) in Cycles using the **Standard** view transform. If shadows are too dark, blend ~10% of a colour-only bake as ambient light.
+4. Plug the baked image in as the new base colour texture and remove procedural materials before export.
 
 Watch for:
 
-- **Normals must face outwards.** Inverted faces look fine in a Blender render but bake black. Turn on Face Orientation and check that every visible face is blue.
-- **Grass and plants** can be real geometry; a few hundred thousand triangles are fine. Colouring each blade like the ground under it blends best.
-- **Fading while blocking the camera**: small props fade while they block the camera; walkable ground and models wider than 30 m stay opaque by default. Use `objects[].camera_fade` to choose per object. In a stadium, split walls and pillars into their own objects so only the part in front of the camera fades.
+- **Normals must face outwards.** Turn on **Face Orientation** and verify every visible face is blue (inverted faces bake black).
+- **Grass and plants** can be real geometry (a few hundred thousand triangles are fine); matching blade colour to the ground underneath blends best.
+- **Camera fading**: Small props fade when blocking the camera; walkable ground and models wider than 30 m stay opaque by default. Override per object with `objects[].camera_fade`, and split stadium walls/pillars into separate objects so only the blocking piece fades.
 
 ## 4. Ground and terrain
 
-Units do not walk on model triangles but on a 257×257 terrain height field (grid spacing = `half_extent` × 2 / 256, about 64 cm at 8192). There are two approaches:
+Units walk on a `257×257` terrain height field (grid spacing = `half_extent × 2 / 256`, ~64 cm at `8192`), not on raw triangles:
 
-- **Terrain only**: provide `height.png`, terrain layer textures and masks; the game draws the terrain.
-- **Model as ground** (recommended for detailed floors): set `"ground": ["Floor", "Platform_A"]` on the model object so the compiler takes the top surface of these meshes at every grid vertex they cover, and set `"terrain": {"render": false, ...}` to hide the height field so only the model shows.
+- **Terrain only**: Supply `height.png`, terrain layer textures, and masks; the game draws the terrain.
+- **Model as ground** (recommended for detailed floors): Set `"ground": ["Floor", "Platform_A"]` on the model object so the compiler samples the top surface of those meshes onto covered terrain vertices, and set `"terrain": {"render": false, ...}` so only the model shows.
 
-`height.png`:
+Notes:
+- **`height.png`**: `257×257` greyscale PNG (8 or 16 bit); black = `min`, white = `max`. **Row 0 is the north edge (Blender `+Y`) and column 0 is the west edge** (same for masks). Verify in Blender by displacing a plane with `height.png`.
+- **`ground`**: Select only walkable surfaces (floors, platforms, steps—including raised lawns/stands so units do not sink into them, but never walls or roofs). Detail finer than the grid spacing is ignored.
+- **Collision**: `collision: "auto"` generates one box per mesh (good for separate crates/pillars; never use `auto` on an entire stadium—use `"none"` on the stadium and add boxes or separate wall objects), or list 1–64 boxes (`center`, `half_extents`, `rotation_y`).
 
-- 257×257 greyscale PNG (8 or 16 bit); black is `min` and white is `max` (game units).
-- **Row 0 is the north edge (Blender +Y) and column 0 the west edge**, and layer masks use the same orientation. The most common mistake is a vertically flipped image: units walk under the floor and rocks poke through it. Check by displacing a plane with the height image in Blender and comparing it with the model.
+## 5. Spawns, item points, and launch pads
 
-`ground`:
+- `spawns.team_a` and `spawns.team_b` hold 6 points each; `spawns.shared` holds 1–12 points; `grid` mode also requires `grid_respawn_a` and `grid_respawn_b`. Each has `position: [x, y, z]` and `facing: [x, z]` (`[0, 1]` = north).
+- Place spawns ~`200` (2 m) above visible ground (minimum `20` above ground, outside colliding objects). Re-seat spawn heights after updating `ground`.
+- `item_patterns`: Equal numbers of `red` and `blue` sets (8 points each, max 8 sets, or empty lists `[]`). Points cannot be more than `5` below ground or inside objects.
+- `launch_pads`: `position` (trigger center, ~`100` above ground), `target` (landing point inside play area, `>= 20` above ground, below `ceiling`), optional `size` (`50–1000`, default `300`), and `speed` (`16–100`, default `40`). Unobstructed straight flight `157–27081` units. Pads are invisible; place a `collision: "none"` model if you want a visual pad/orb.
 
-- Select only surfaces people should stand on: floors, platforms, steps. Selected walls, roofs and tall props would become walkable too.
-- Platforms higher than the main floor (lawns, stand walkways) must be selected as well, or units sink into them.
-- Detail finer than the grid spacing (small steps, thin railings) does not affect walking height.
+## 6. Sky, fog, and music
 
-Collision:
+- `terrain.sky` (`zenith`, `horizon`, `ground`) and `terrain.fog` (`color`, `start`, `end` with `end > start`).
+- `terrain.lighting`: `sun_direction` must point downward (`y < 0`) and match your baked textures.
+- `presentation.bgm`: An MP3 in the package or `{"native": "BGM\\NNNN.mp3"}`.
 
-- `collision: "auto"` makes one bounding box per mesh, good for separate crates or pillars; `"none"` has no collision; or list 1–64 boxes (`center`, `half_extents`, `rotation_y`).
-- Never use `auto` for a whole stadium: one huge box would block the entire field. Use `"none"` for the stadium and give walls and obstacles their own boxes or objects.
+## 7. Icon, names, and minimap
 
-## 5. Spawns, item points and launch pads
-
-- `spawns.team_a` and `spawns.team_b` hold exactly 6 points each; `spawns.shared` holds 1–12 points without a team; the `grid` mode also needs `grid_respawn_a` and `grid_respawn_b`. Each point has a `position` (`[x, y, z]` in game units) and a `facing` (`[x, z]` direction; `[0, 1]` faces north).
-- Place spawns about 200 (2 m) above the visible ground. The compiler requires at least 20 above the ground and outside colliding objects. After changing the ground (for example adding `ground`), re-seat the spawn heights on the new ground.
-- Keep the two teams balanced, and leave room to walls and the play area edge.
-- `item_patterns`: `red` and `blue` need the same number of sets, each with exactly 8 item points, at most 8 sets; with no items, give both empty lists. Item points may not be more than 5 below the ground or inside an object.
-- `launch_pads`: `position` is the trigger centre (about 100 above the ground) and `target` the landing point, with optional `size` (trigger cube edge 50–1000, default 300) and `speed` (16–100, default 40). The target must be inside the play area, at least 20 above the ground there and below `ceiling`; the flight may not pass through terrain or colliding objects and must be 157–27081 long. The pad itself is invisible; for a visible "orb", place a model with `collision: "none"` at the same position.
-
-## 6. Sky, fog and music
-
-- `terrain.sky` (`zenith`, `horizon`, `ground`) sets the sky colours and `terrain.fog` (`color`, `start`, `end`, with `end` greater than `start`) the distance fog.
-- `terrain.lighting`: `sun_direction` must point down (y < 0). Bake textures with the same sun direction so the picture is consistent.
-- `presentation.bgm`: an MP3 in the package or a shipped `{"native": "BGM\\NNNN.mp3"}`.
-
-## 7. Icon, names and minimap
-
-- **Names**: `name.zh` and `name.en` (up to 48 characters each). `name.en` is written in upper case above the room icon; keep it to about 16 characters of letters, digits and common punctuation.
-- **Icon** (`presentation.preview`): provide only a **scene picture**, any aspect ratio, preferably landscape and at least 480 pixels wide, without text. The compiler crops it to 120×64 in the shipped style and adds the glowing English name tag above it.
-- **Minimap** (`presentation.minimap`): a square PNG covering the **whole terrain** (2 × `half_extent` across), north up and east right. The compiler crops the battle radar to the play area and frames it in orange-yellow. An orthographic top-down render of the baked models matches the game best.
-- `presentation.boundary_lines` (default `true`) paints the play area edge on the terrain; with the terrain hidden (`render: false`) the line is hidden too.
+- **Names**: `name.zh` and `name.en` (up to 48 chars). `name.en` is rendered in uppercase on the glowing room-icon tag—keep it under ~16 letters/digits/punctuation.
+- **Icon (`presentation.preview`)**: Provide a plain **scene picture** (landscape, `>= 480` px wide, no text). The compiler crops it to `120×64` and renders the glowing English name tag above it.
+- **Minimap (`presentation.minimap`)**: Square PNG covering the **entire terrain** (`2 × half_extent` across, north up, east right). The compiler crops the battle radar to the play area with an orange-yellow frame.
+- `presentation.boundary_lines` (default `true`) paints the play area border on the terrain (hidden if `terrain.render` is `false`).
 
 ## 8. `map.json` skeleton
 
-A PvP map that uses a model as ground. `files` must list the SHA-256 of every package file except `map.json`.
+List the SHA-256 of every package file except `map.json` in `files`:
 
 ```json
 {
@@ -128,41 +120,35 @@ A PvP map that uses a model as ground. `files` must list the SHA-256 of every pa
 }
 ```
 
-`files` shows a single entry here; list every package file (models, `.bin`, textures, height image, images).
-
 ## 9. Packaging and delivery
 
-- Layout: `map.json`, `models/` (glTF and textures), `terrain/` (height image, layers and masks), `images/` (scene picture, minimap).
-- Update the SHA-256 values in `files` whenever a file changes.
-- `map_key` identifies the map (3–64 lower-case letters, digits, `.`, `_`, `-`). Registering the same `map_key` again replaces the files and keeps the names and settings the server owner changed in Manager.
-- Hand the whole folder (or an archive) to the server owner, who registers it in Manager's "Map and mission import", compiles, installs the client package, checks and applies the server rows and restarts the World/Battle services.
+- Folder layout: `map.json`, `models/` (glTF and textures), `terrain/` (height image, layers, masks), `images/` (scene picture, minimap).
+- Refresh SHA-256 values in `files` after every edit.
+- Hand the folder or archive to the server owner, who registers it under **`地图与任务导入`**, compiles, installs the client package, checks/applies the server plan, and restarts World/Battle services.
 
 ## 10. Pre-delivery checklist
 
-- [ ] Blender +Y is north; all transforms are applied; `scale` is 100 in `map.json`.
-- [ ] Row 0 of `height.png` and the masks is the north edge, checked against the model.
-- [ ] Face orientation is correct (visible faces are blue); no inverted normals.
-- [ ] Lighting and shadows are baked into the textures; nothing relies on a strong viewport light.
-- [ ] Every surface people stand on is in `ground`; spawns sit about 200 above the ground.
-- [ ] `team_a` and `team_b` have 6 spawns each; `item_patterns` has equal red and blue sets of 8 points (or none).
-- [ ] No file exceeds 64 MiB and the package stays under 512 MiB; textures are at most 2048 pixels.
-- [ ] No skins or animations; translucent materials use `BLEND`.
-- [ ] The whole stadium does not use `collision: "auto"`.
-- [ ] The icon is a plain scene picture; the minimap is north up and covers the whole terrain.
-- [ ] The `files` digests match the files.
+- [ ] Blender `+Y` is north; transforms applied; `scale` is `100` in `map.json`.
+- [ ] `height.png` and masks have row 0 at the north edge, verified against the model.
+- [ ] All visible face normals point outwards (blue in Face Orientation).
+- [ ] Lighting and shadows are baked into base colour textures.
+- [ ] Every walkable surface is in `ground`; spawns sit ~`200` above the final ground.
+- [ ] `team_a` and `team_b` have 6 spawns each; `item_patterns` has matching `red`/`blue` sets of 8 points (or empty).
+- [ ] Every file `<= 64 MiB`, whole package `<= 512 MiB`, textures `<= 2048` px.
+- [ ] No skins/animations; translucent materials use `BLEND`.
+- [ ] Whole stadium does not use `collision: "auto"`.
+- [ ] `preview` is a plain scene picture; `minimap` is north-up covering the full terrain.
+- [ ] All `files` SHA-256 digests match.
 
 ## 11. Common problems
 
 | Symptom | Cause and fix |
 | --- | --- |
-| Units walk under the floor and rocks poke through it | The height image is flipped vertically, or a standing surface is missing from `ground`. |
-| Some faces are black in the game | Inverted normals: a bake lights only the side a normal points to. Fix the face orientation and bake again. |
-| The game looks darker and flatter than Blender | The viewport used a strong world light or HDRI; the game shows only what is baked into the textures. |
-| The whole map turns see-through near the edges | The stadium is one object; compile with Manager 1.16.52 or newer, or set `"camera_fade": false` on that object. |
-| A high-polygon model crashes the client while the map loads | Compile with Manager 1.16.51 or newer (models are split within the client's node limits). |
-| The room icon has no English name | Compile with Manager 1.16.52 or newer; the name comes from `name.en`. |
-| Registration reports a file larger than 64 MiB | Export glTF Separate, or split the model into several objects. |
-| A spawn is "below the ground" | The ground changed but the spawn heights did not; place them 200 above the new ground. |
-# Large map publications
-
-New map publications over 128 MiB of native archives require the [64-bit live resource worker](client-resource-capacity.md). Enable it in the player profile and distribute the matching Manager and Map Catalogue programmes.
+| Units walk under the floor or rocks poke through | `height.png` is vertically flipped, or a walkable surface is missing from `ground`. |
+| Some faces are black in game | Inverted normals during bake. Fix Face Orientation and rebake. |
+| Game looks darker/flatter than Blender | Blender viewport used HDRI/world lighting; only baked base colour textures render in game. |
+| Whole stadium turns see-through near edges | Split walls/pillars out or set `"camera_fade": false` on the stadium object, and compile with current Manager. |
+| High-poly model crashes on load | Compile with current Manager (automatically splits into `65535`-vertex / `21845`-triangle nodes) and check client memory/LAA. |
+| Room icon missing English tag | Compile with current Manager (`name.en` is rendered onto the room icon automatically). |
+| File exceeds `64 MiB` at registration | Export as glTF Separate or split the model into smaller objects. |
+| Spawn reported as "below the ground" | Ground changed after placing spawns; update spawn `y` to ~`200` above the new `ground`. |

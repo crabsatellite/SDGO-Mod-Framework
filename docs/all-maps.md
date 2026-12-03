@@ -2,32 +2,26 @@
 
 [简体中文](all-maps.zh-CN.md) · [Back to the feature index](../README.md#gameplay-extensions)
 
-Expand the room's **All Map / Random Map** choice to the complete PvP map
-catalog. Mission-only maps remain available only in mission modes.
+Expand a PvP room's **All Map / Random Map** option to draw from the complete PvP map pool instead of the smaller default rotation. Mission-only maps remain restricted to mission modes.
 
 | Mod | Install on | Purpose |
-|---|---|---|
-| `all_maps` | Every serving BattleServer | Select and announce the authoritative map from the complete PvP pool |
+| --- | --- | --- |
+| `all_maps` | Every serving BattleServer | Draw and announce the match map from the full PvP pool |
 
-No client Mod is required. The room receives the selected map through the
-game's existing native start and announcement flow.
+Only the server owner configures this feature. Players need no client Mod; rooms receive the chosen map through the game's normal start and announcement flow.
 
-## Use
+## Setup in SDGO Mod Manager
 
-1. Stop the BattleServer instances being updated.
-2. In **SDGO Mod Manager**, enable **Complete PvP random map pool (server)** for
-   every BattleServer that serves these rooms.
-3. Save the changes and restart the affected BattleServer instances.
-4. Create a PvP room and choose **All Map / Random Map** in the native map
-   selector.
+1. Stop every BattleServer instance you plan to update.
+2. Open **SDGO Mod Manager**, select each serving BattleServer, and enable **`完整对战随机地图池（服务端）`** (Complete PvP random map pool (server), `all_maps`).
+3. Save the settings and restart all enabled BattleServer instances.
+4. In game, create a PvP room and choose **All Map / Random Map** in the map selector.
 
-There are no user settings. Disabling the Mod and restarting restores the
-native pool behavior on that BattleServer.
+This Mod has no extra settings. Disabling it in Manager and restarting that BattleServer restores the native random-map pool.
 
 ## Pool rules
 
-The Mod reads the map catalog already loaded by the game. A map is included
-once when it is marked for at least one native PvP family:
+The Mod builds the shared PvP pool from the map catalog loaded by the server. A map is included once if it is marked for at least one standard PvP mode:
 
 - Normal
 - Death Match
@@ -35,42 +29,31 @@ once when it is marked for at least one native PvP family:
 - Tag
 - Leader
 
-The union is shared by supported PvP room modes. The room's battle mode and
-rules remain unchanged; only its All Map selection pool is expanded.
+All supported PvP room modes share this pool while keeping their own battle rules unchanged. Other map choices keep their native behavior:
 
-The following choices keep their native behavior:
-
-- a specific fixed map
+- Specific fixed maps
 - Hot Map
 - Fast Map
-- a custom random set
-- mission and special AI modes
+- Custom random sets
+- Mission and special AI modes
 
-Catalog row zero is the native random-map marker and is never treated as a
-playable map. Mission-only, training-only and archive-only terrain resources
-are not added to PvP.
+Mission-only, training-only, and archive-only terrain resources are never added to the PvP pool.
 
-## Compatibility and troubleshooting
+## Troubleshooting
 
-The Mod supports `BattleServer-548A891D-0046C000`. A different executable or
-an unverified required symbol keeps it disabled. The server writes
-`All Map mode=` when it performs an authoritative draw.
+| Symptom | What to check |
+| --- | --- |
+| **All Map** still uses the small default pool | Confirm **`完整对战随机地图池（服务端）`** (`all_maps`) is enabled on the serving BattleServer and that the server was restarted |
+| Different rooms behave differently | Confirm `all_maps` is enabled on **every** BattleServer instance serving PvP channels |
+| Room start is rejected | Check the BattleServer log for a catalog or random-source error; the Mod rejects the draw rather than falling back to an invalid map |
+| Fixed, Hot, Fast, or custom random maps did not change | By design, those map modes continue to use native selection rules |
 
-| Symptom | Check |
-|---|---|
-| All Map still uses the old small pool | Enable `all_maps` on the serving BattleServer, restart it, and check its log |
-| Different rooms use different pool behavior | Confirm `all_maps` is enabled on every BattleServer that can serve those rooms |
-| Room start is rejected | Check the server log for a catalog or random-source error; the Mod refuses the draw instead of silently selecting catalog row zero |
-| Fixed, Hot, Fast or custom random behavior did not change | These selections intentionally keep their native rules |
+## Technical details
 
-## Developer notes
-
-The server reads its native linked MapFile table and uses rejection-sampled
-system randomness for an unbiased draw. It hooks the authoritative room start
-choice; the client continues to receive the selected map through the native
-flow. The Mod does not rewrite catalog flags or map resources.
-
-The focused policy test is:
+- **Supported host:** `BattleServer-548A891D-0046C000`. Unmatched executables or unverified required symbols leave the Mod disabled.
+- **Catalog & randomness:** Reads the server's native linked `MapFile` table and selects unbiasedly using rejection-sampled system randomness without rewriting catalog flags or map files. Catalog row zero is the native random-map marker and is never treated as a playable map; if the catalog or random source errors, the Mod refuses the draw rather than returning row zero.
+- **Log marker:** Writes `All Map mode=` to the server log when performing an authoritative draw.
+- **Focused policy test:**
 
 ```powershell
 ctest --test-dir build/native -C Release -R all_maps_offline --output-on-failure

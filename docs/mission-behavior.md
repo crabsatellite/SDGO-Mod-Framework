@@ -2,117 +2,72 @@
 
 [简体中文](mission-behavior.zh-CN.md) · [Back to the feature index](../README.md)
 
-Mission behavior profiles let a server owner choose one paired mission behavior for a client and every
-Battle channel in a server group. **OC is the default.** **GCO (current G改 behavior)** is available as
-the unchanged current-data option. The Manager applies one selection and, when needed, one matching
-`profile.bin` to both components:
+Mission behavior profiles let a server owner switch both the game client and every Battle channel in a server group between two paired mission behaviors from one page:
 
-| Mod | Runs in | Responsibility |
+- **`OC（默认）`** (OC — default): restores verified historical OC Boss AI bindings and older mission NPC spawn differences while keeping current missions and rewards intact.
+- **`G改（现有）`** (GCO / current G改 behavior): keeps the current client and server mission data unchanged.
+
+| Component | Installed on | Role |
 |---|---|---|
-| `mission_behavior` | Each participating client | Applies the verified M1 client AI bindings for the selected profile |
-| `mission_behavior_server` | Every Battle channel in the selected group | Applies the verified mission NPC-row differences for the selected profile |
+| `mission_behavior` | Every participating client | Applies the selected profile's client M1 AI bindings |
+| `mission_behavior_server` | Every Battle channel in the group | Applies the selected profile's mission NPC-row differences |
 
-OC restores the verified historical bindings and spawn differences listed below. Other mission data
-stays on the current version.
+- **Server owner configures:** target client + Battle server group, `profile.bin` import, profile selection, and player package export under **`服主工具`** (Owner tools) → **`任务行为`** (Mission behavior).
+- **Players do:** close the game, import the owner's configuration ZIP via **`导入配置包`** (Import config package), and restart normally (or receive the same files through the server owner's client package or update).
 
 ## Profile scope
 
-### OC (default)
+### `OC（默认）` (Default)
 
-The current OC profile restores only the differences supported by the verified reference:
+Restores only the verified historical differences supported by the paired reference:
 
-- 12 M1 client Boss AI bindings, selecting the existing HP-driven map-special AI outside Very Easy;
-- 1,198 older mission NPC-row differences across 18 difficulty modes;
-- those modes belong to five mission groups: G2, G5, G7, G15 and G17.
+- **12 M1 client Boss AI bindings** in **`燃烧的新都市`** (M1), restoring HP-driven map-special AI selection outside Very Easy (Very Easy keeps its current binding).
+- **1,198 mission NPC-row differences** across 18 difficulty modes in five mission groups: **`危机的时间限制`** (G2), **`决战月面要塞`** (G5), **`荣光的扎夫特`** (G7), **`宇宙要塞阿巴瓦·空`** (G15), and **`高达捕获作战`** (G17).
 
-The original Boss scripts keep their own HP conditions and special limits. Very Easy keeps its current
-binding. The profile does not add an unlimited-SP rule.
+Original Boss HP thresholds and special limits remain unchanged; no unlimited-SP rule is added. Missions outside this scope keep current G改 data, all 39 missions stay installed, and rewards, reward multipliers, and unit stats are unchanged.
 
-Mission data without a verified older row continues to use the current G改 data. The complete current
-set of 39 missions remains installed. The profile does not replace rewards, reward multipliers or unit
-stats.
+### `G改（现有）` (Current)
 
-### GCO / G改 (current)
+Keeps the shipped client and server mission data and M1 bindings as-is without modifying game archives or databases. Use this when you prefer current mission behavior or have not imported an OC `profile.bin` bundle.
 
-GCO keeps the current native mission data and current M1 bindings. Selecting it does not rewrite the
-game's mission database or archives. It is the rollback and compatibility profile when the owner does
-not want the verified OC differences.
+## Configure a server group in Mod Manager
 
-## Configure the server group in Mod Manager
+Always configure the entire group on **`服主工具`** (Owner tools) → **`任务行为`** (Mission behavior) rather than editing individual Battle channels separately:
 
-Routine configuration uses the single **Mission behavior** page in SDGO Mod Manager. Do not edit each
-client or Battle channel separately.
+1. Ensure matching `mission_behavior` (client) and `mission_behavior_server` (every Battle channel) components are installed and enabled.
+2. Open **`服主工具`** (Owner tools) → **`任务行为`** (Mission behavior).
+3. Under **`同步目标`** (Sync targets), select your **`客户端`** (Client) and the **`服务端组`** (Server group) containing every participating Battle channel.
+4. If **`配置状态`** (Configuration status) shows no ready OC bundle, browse for your matching `profile.bin` under **`服主任务配置`** (Owner mission config) and click **`导入服主任务配置`** (Import owner mission config).
+5. Under **`选择行为`** (Choose behavior) / **`行为版本`** (Behavior profile), pick **`OC（默认）`** or **`G改（现有）`**.
+6. **Stop the selected client and all Battle channels in the group**, then click **`应用到客户端和全部战斗频道`** (Apply to client and all battle channels). Manager blocks partial groups, disabled components, stale edits, or running processes, and rolls back touched files if a write fails.
+7. Restart the client and every Battle channel in the group.
 
-1. Install the matching client and server components from the server owner's client package or update.
-2. Open **Mission behavior**. Select one client and the server group that contains every participating
-   Battle channel.
-3. If the OC status says that no owner profile is ready, import the matching `profile.bin` supplied or
-   generated for that client/server data set.
-4. Select **OC (default)** or **GCO (current)**.
-5. Close the selected client and all Battle channels in the group, then apply once. The Manager refuses
-   a partial group, a disabled component, a stale edit, or a running target.
-6. Restart the client and all Battle channels. Profile changes are loaded at process startup.
+## Distribute the configuration to players
 
-The operation writes the same selection to both components. When an owner profile is present, it also
-writes the same validated bytes to the client and every Battle channel. A failed write restores files
-already touched by that operation.
+Generic framework releases do not include an owner's `profile.bin`. Once the client and every Battle channel in the group match:
 
-## Distribute the client configuration
+1. On the same **`任务行为`** (Mission behavior) page, click **`导出玩家配置包`** (Export player config package) to download `SDGO-mission-behavior-client.zip` (containing the selected `config.ini`, validated client `profile.bin` when needed, and `mission_behavior`).
+2. Players close the game, open Mod Manager on **`游戏功能`** (Game features), click **`导入配置包`** (Import config package) to install the ZIP, and launch the game normally.
 
-The generic public framework release contains the Mod code and Manager integration, but it does not
-contain an owner's generated `profile.bin`.
+## Example: Training Server OC rollout
 
-After applying and verifying one profile across the whole group, use **Export player package** on the
-same Manager page. Export is refused if the client and any Battle channel disagree about the selected
-profile or bundle. The resulting client package contains the selected `config.ini`, the validated
-client `profile.bin` when one is required, and the public client component.
+1. A server owner builds `training-profile.bin` from their Training Server's paired native client and server mission data.
+2. In Mod Manager under **`服主工具`** (Owner tools) → **`任务行为`** (Mission behavior), they select the Training Server client under **`客户端`** and all Battle channels under **`服务端组`**.
+3. They choose `training-profile.bin` and click **`导入服主任务配置`**, select **`OC（默认）`**, stop the client and every Battle channel, and click **`应用到客户端和全部战斗频道`**.
+4. After restarting the Battle channels and testing the client, they click **`导出玩家配置包`** and send `SDGO-mission-behavior-client.zip` to players, who install it with **`导入配置包`** (sending a raw `.bin` alone does not install the matching client configuration).
 
-Players close the game, import that ZIP with Mod Manager's normal **Import configuration package**
-entry, then start the game normally. They do not generate mission data and do not configure the server
-side. A server owner may instead deliver the same files through their normal client package or update.
+> Note: [Map and mission import](map-import.md) adds new custom maps and missions, whereas **`任务行为`** switches between OC and current behavior on existing missions.
 
-`config.ini` and `profile.bin` are declared configuration files. Framework updates and uninstall keep
-their target-side bytes; importing a newer owner package intentionally installs that package's matching
-configuration.
+## Troubleshooting
 
-## Example: exchange a paired mission behavior profile
+- **OC shows unavailable or missing bundle:** Import the matching `profile.bin` under **`服主任务配置`** (`G改（现有）` remains usable without a bundle).
+- **Baseline mismatch error:** Generate a fresh `profile.bin` from your current client and server mission data rather than reusing a bundle from another server or data build.
+- **`导出玩家配置包` refuses to export:** Select the complete **`服务端组`** and click **`应用到客户端和全部战斗频道`** again so the client and every Battle channel report the same profile and bundle hash.
+- **No change in-game:** Confirm players imported the latest ZIP via **`导入配置包`** and restarted both the client and all Battle channels.
 
-A fictional owner prepares a Training Server profile from matching native mission data, imports
-`training-profile.bin` on the Mission Behavior page, preflights one client and the full Battle group, and applies
-them together. A filename is not an identity: the binary codec, integrity and target baseline are checked.
-Renaming arbitrary JSON, a map package or another BIN does not create a valid profile. This does not extract another
-owner's content or implement new mission logic.
+## Technical details
 
-After checking the paired version and required restarts, export the player configuration package. Players install
-that generated ZIP using **导入配置包**. Sending only the raw BIN does not install the matching programs/configuration.
-[Map mission JSON](map-import.md) defines a new map mission; a behavior profile selects/adapts already-supported
-behavior for its pinned target. These are different import routes.
-
-## If OC is unavailable or refused
-
-- **Owner profile missing:** import a matching `profile.bin` in the Mission behavior page. OC is not
-  applied without a valid bundle; GCO remains usable.
-- **Baseline mismatch:** generate a new owner profile from the currently paired client and server
-  mission data, import it in the Manager, and apply again. Do not reuse another server's bundle or a
-  bundle made for a different data set. A mismatched row is never blindly overwritten.
-- **Targets disagree:** select the complete Battle group and apply once. Player export stays disabled
-  until the client and all channels report the same profile and bundle.
-- **Change appears inactive:** confirm that the player received the latest owner package and restart
-  both the client and every affected Battle channel.
-
-The bundle contains bounded plain mission-row differences and integrity metadata. It contains no
-account data, database credentials, or local paths.
-
-## Boundaries
-
-- Both components operate on process-local native mission records. They do not write SQL or replace
-  game archives.
-- OC restores the verified scope listed above. Missions, difficulties, scripts, rewards, and opcodes
-  outside that scope keep the current behavior.
-- GCO makes no native mission-data changes.
-- Switching is not supported while the client or a selected Battle channel is running.
-
-## Developer notes
-
-- The 12 M1 client bindings are ten Boss001 bindings and two Boss002 bindings.
-- Unverified historical `Clear` opcodes keep their current values and are never blindly overwritten.
+- **Process-local patches:** Both `mission_behavior` and `mission_behavior_server` patch process-local native mission records at startup without writing SQL or modifying game archives.
+- **M1 & opcode scope:** The 12 M1 client bindings consist of 10 `Boss001` bindings and 2 `Boss002` bindings. Unverified historical `Clear` opcodes keep their current values and are never overwritten.
+- **Bundle validation:** `profile.bin` carries bounded plain mission-row differences and SHA-256/baseline integrity metadata (no account data, database credentials, or local paths). Filenames are ignored—codec layout, integrity, and target baseline are verified on import.
+- **Preserved config files:** Both `config.ini` and `profile.bin` are declared `config_files`, so framework updates and uninstalls preserve existing target-side bytes while importing a newer owner package intentionally replaces them.

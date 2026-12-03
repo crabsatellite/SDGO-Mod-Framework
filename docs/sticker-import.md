@@ -1,37 +1,42 @@
 # Custom sticker import
 
+[简体中文](sticker-import.zh-CN.md) · [Back to the feature index](../README.md)
+
 ![Native library, placement preview, server-confirmed save and a fresh entry](sticker-import-demo.webp)
 
-Use **Mod Manager → Owner tools → Custom stickers** to turn an image into a native emblem. A project holds its name, transparent image and first-placement size. The generated client resources and server definitions form a pair; original emblems are preserved.
+Open **SDGO Mod Manager → 服主工具 → 自定义贴纸** (Custom stickers) to turn an image into an in-game emblem. Each project stores a name, a transparent PNG, and a first-placement size, and outputs paired client resources and server definitions while keeping original emblems intact.
 
-Baseline Chinese sticker names are a [separate Mod](sticker-localization.md). Authored names remain under the author's control.
+Baseline Chinese sticker names come from the [separate sticker localization Mod](sticker-localization.md); authored sticker names stay under your own control.
 
-## Create and apply
+## Quickstart with the built-in preset (5 steps)
 
-1. Create a project or choose the bundled public **大肥鱼** example.
-2. Set its name and select an existing client and WorldServer in Manager. Import the image and inspect its proportions and transparency. Animated inputs require explicit first-frame acknowledgement.
-3. Save the first-placement dimensions. They control the initial free-layer placement on the model; subsequent in-game editing remains available. Authoring-preview pixel dimensions are separate.
-4. Run native preflight to check the supported client, identifiers, resources and server ownership. The client checks the native registry again at startup.
-5. Close the selected client and install the client content. Review and apply the matching server definition while the service group is stopped, then restart normally and verify readiness.
-6. Provide the emblem through the owner's existing inventory, shop or reward tools. Place, preview and save it in the factory's sticker library. Consumption follows the [unit appearance](unit-appearance.md) settings.
+Use the built-in **`大肥鱼`** preset to verify your pipeline end-to-end before creating custom artwork:
 
-Import does not grant inventory, create offers or set prices. Players receive the matching content through **the server owner's client package or update**. Player installation never executes database scripts.
+1. **Create & save the project**: Under **`贴纸项目`**, click **`使用此预设`** (Use this preset) on the **`大肥鱼`** card. Under **`项目信息`**, select your **`客户端`** (Client) and **`服务器`** (Server), check **`首次放置尺寸`** (`0.2–8.0`), and click **`保存项目`** (Save project).
+2. **Run preflight**: Under **`生成与安装`**, click **`原生预检`** (Native preflight) to verify the client build, ID allocation, resources, and server ownership.
+3. **Install to the client**: Close the target game client, then click **`安装到客户端`** (Install to client) (or click **`编译资源`** to download a compiled ZIP for distribution).
+4. **Apply to the server**: Stop your server group, click **`生成服务器计划`** (Generate server plan) if you want to inspect it first, then click **`应用服务器定义`** (Apply server definitions) and confirm the change dialog.
+5. **Restart & use in game**: Restart the server and client normally. Grant the emblem using your existing inventory, shop, or reward tools, then place, preview, and save it in the factory sticker library. (Consumption rules follow [unit appearance](unit-appearance.md).)
 
-## Images and proportions
+Import registers definitions only—it never grants inventory, creates shop offers, or sets prices. Players receive the matching client files through **the server owner's client package or update** without running database scripts.
 
-The import page reports the codecs actually available and the file/pixel limits. It checks image bytes rather than trusting extensions. Common raster formats, including PNG, JPEG, BMP, GIF, WebP, TIFF, TGA, DDS, ICO, AVIF and HEIC/HEIF, are normalized to transparent-capable PNG. HEIC/HEIF uses a decoder-only build with native security limits enabled.
+## Importing custom artwork
 
-Self-contained SVG is accepted through a bounded shape-only subset. The importer reconstructs approved paths and basic shapes before rasterization; it rejects declarations, entities, scripts, styles, text and fonts, embedded images, external references, resource URLs and excessive dimensions or complexity.
+Click **`新建空白项目`** (New blank project), fill in **`名称`**, **`说明`**, **`客户端`**, and **`服务器`**, then select an image under **`图片`** (`<= 16 MiB`) and click **`导入所选图片`** (Import selected image):
 
-Existing transparency is preserved. White backgrounds are not automatically removed by color, which could erase white clothing or artwork. Prepare an alpha image when a cutout is needed. Native materials use a 512 × 512 canvas with aspect-preserving contain and transparent padding. The thumbnail uses the same material.
+- **Supported formats**: The **`图片格式`** card lists all codecs enabled on your machine (typically PNG, JPEG, BMP, GIF, WebP, TIFF, TGA, DDS, ICO, AVIF, HEIC/HEIF, and a bounded shape-only SVG subset). Animated GIF/WebP inputs require checking **`如果 GIF / WebP 是动画，确认只使用第 1 帧`** (Keep frame 1 only).
+- **Transparency & sizing**: Existing alpha transparency is preserved (white backgrounds are not auto-removed). Textures normalize to a `512 × 512` aspect-preserving canvas with transparent padding.
+- **Preview vs. in-game size**: **`制作预览尺寸`** controls the neutral shield preview stage in Manager; **`首次放置尺寸`** (`0.2–8.0`) controls the initial free-layer size when placed on a unit in the factory (players can resize afterwards).
 
-A smooth shield surface with reasonable margins usually gives a cleaner composition. The neutral shield silhouette is an authoring preview; the real model, lighting, placement and style determine the in-game result.
+## Troubleshooting
 
-## Projects and protocol
+- **Missing client/server operations**: If buttons under **`生成与安装`** are disabled, check the status banner in that card for the exact missing host selection or unsaved project state (always click **`保存项目`** before running native actions).
+- **Deleting a project**: **`删除项目`** removes only the Manager project; already-installed server definitions and player inventory remain intact. Reapplying an installed project preserves its native ID.
+- **Developer diagnostics**: Toggle **`显示开发信息`** (Show developer info) in the bottom-left sidebar to expand **`开发者详情`** JSON receipts inside **`生成与安装`**.
 
-Projects support create, open, edit and delete. Deleting a project does not unregister installed server definitions or erase player inventory. Reapplying an installed project preserves its native ID and other projects. Baseline IDs, foreign ownership and unrecorded author edits are refused.
+## Technical details
 
-The neutral image-package schema is `sdgo.owner-stickers/1`. A generic authoring example, using your own transparent image:
+### Neutral image-package protocol (`sdgo.owner-stickers/1`)
 
 ```python
 from pathlib import Path
@@ -51,27 +56,18 @@ protocol.validate_payloads(
 Path("manifest.json").write_bytes(protocol.encode_manifest(manifest))
 ```
 
-Each asset uses `images/<id>.png` and declares its byte count, dimensions and SHA-256. Duplicate IDs/paths and unknown top-level fields are rejected. Payload bytes must match all descriptors. An image package is authoring input, not a native overlay to copy directly into the game.
+Each asset uses `images/<id>.png` with declared byte count, dimensions, and SHA-256 (authoring input only, never copied directly into the game). Manager's `sdgo.sticker-project/1` adds a 32-character hex project ID and selected hosts; `owner.stickers.compiler.definition(project, image, native_id)` validates a native definition (names up to 49 BMP characters).
 
-Manager's `sdgo.sticker-project/1` adds a 32-character hexadecimal project identity and selected hosts. `owner.stickers.compiler.definition(project, image, native_id)` validates a native definition; `textures`, `compile_content` and `server_plan` produce paired outputs. Native names allow at most 49 BMP characters. Target preflight allocates IDs, preserving an already installed project's ID.
-
-## Native contract
+### Native contract (`SDGOST1`)
 
 | Output | Purpose |
 | --- | --- |
 | `catalog.bin` | `SDGOST1` v1 catalog: kind-38 409-byte emblems, linked kind-34 614-byte categories, and separate first-placement dimensions |
-| `definitions.json` | Project ownership, emblem/category IDs, names, source-image hashes and default sizes |
+| `definitions.json` | Project ownership, emblem/category IDs, names, source-image hashes, and default sizes |
 | `resources.zdx` / `resources.zpk` | Validated thumbnail and material resources |
 | `resource-overlay.ini` | SHA-256 binding for the sealed resource archive |
 | `manifest.json` | Portable content hashes used by owner-profile distribution |
 | `server-plan.json` | Definition-only plan, without credentials or player grants |
 
-The linked family-17 category is required by the original inventory and grant procedures. Its `RefIndex` points to the emblem and its thumbnail points to the same SPR. Registering this category does not create a shop offer. Server plans contain both `rows` and `categories`; grant tools use the category ID.
-
-The current ordinary-emblem profile uses unrestricted level/faction/unit fields and `StickerType=1`. The native name starts at `+5`, SPR path at `+109`, and material path at `+209`. The DWORD at `+205` stays zero: it is not an image-size field. First-placement dimensions belong to the catalog extension.
-
-Only `sprs/sdgo_stickers_<id>.spr` and `txrs/sdgo_stickers_<id>.txr` are served by the shared resource broker's `sticker_catalog` domain. The `.txr` contains a PNG accepted by the native loader. Original archives are not rewritten.
-
-Server application checks ownership, changes fixed definitions and records hashes in one transaction. Its legacy varchar name is an ASCII internal token; the displayed name comes from the client's UTF-16 row.
-
-Client installation uses a cross-process target lease, hash receipts and a durable recovery journal. Retry can recover interrupted installation. Foreign author edits cause refusal with recovery materials preserved. Distribute the paired files through the existing owner-content publication flow.
+- **Linked category & offsets**: Original inventory/grant procedures require the linked family-17 category (`RefIndex` pointing to the emblem). The ordinary-emblem layout uses unrestricted level/faction/unit fields and `StickerType=1`, with native name at `+5`, SPR path at `+109`, material path at `+209`, and `+205` kept zero (`default_width`/`default_height` live in the catalog extension).
+- **Resource broker & SQL**: Only `sprs/sdgo_stickers_<id>.spr` and `txrs/sdgo_stickers_<id>.txr` are served by the `sticker_catalog` domain without rewriting original archives. Server application checks ownership and commits fixed definitions and hashes in one transaction (using an ASCII internal token in SQL while displaying the client UTF-16 name). Client installation uses a cross-process target lease, hash receipts, and a durable recovery journal.

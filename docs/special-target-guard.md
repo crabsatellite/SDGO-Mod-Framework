@@ -1,17 +1,31 @@
 # Special-target selection guard
 
-This automatic fix contains an out-of-bounds read in the native randomized special-target selection path. The supported function stores at most 12 target identifiers. When randomized selection sees a signed count below zero or above 12, the component returns the function's native failure value: a `Vec3` whose three components are positive zero.
+[简体中文](special-target-guard.zh-CN.md) · [Back to the feature index](../README.md)
 
-## Preserved behavior
+Prevents out-of-bounds memory reads when the client's randomized special-attack target picker encounters a corrupted target count.
 
-Non-random selection always calls the original function without consulting the list count. Random selection also calls the original function for an empty list and every valid count from 1 through 12. These paths retain native default-target lookup, random selection, target-state checks, virtual calls, return pointer and output value.
+| mod | host | part |
+|---|---|---|
+| `special_target_guard` | client | the whole feature |
 
-The guard reads the same signed count field used by the native function only after the random-selection flag is true. Its comparisons use the full 32-bit signed range without arithmetic that can overflow. Values such as signed `0xA6A5A4A3`, `INT_MIN`, 13 and `INT_MAX` therefore take the zero-result path without division, remainder calculation or list access. The count and owner object are not modified.
+## What it fixes
 
-The component binds only when the shipped function's exact entry bytes match the supported executable. Its passive observer reports forwarded calls, rejected counts and the last rejected signed value.
+When a special attack picks a random target, the game reads from a list that holds at most 12 targets. If memory corruption leaves that count negative or above 12, the unpatched client tries to index outside the list and can crash.
 
-## Limits and verification boundary
+With this fix active, any out-of-range count immediately returns the game's normal "no target" result instead of reading past the list. Non-random targeting and valid lists of 0–12 targets work exactly as before.
 
-This component contains the unsafe consumer. It does not identify or repair the producer of an invalid count, establish object lifetime, or fix a use-after-free. The owner and output pointers must still be readable and writable exactly as the original function requires. The guard does not catch access violations, swallow exceptions, allocate replacement list storage or intercept the general heap.
+## Installation and status
 
-Static recovery establishes the Win32 `this`/output/flag ABI, the signed count field, the 12-entry storage and the native zero-vector failure result. The production-DLL fixture covers forwarding, signed boundary values, output bits, unchanged owner bytes and original-call suppression. An isolated client also exercised five invalid counts through the hooked shipped entry with a synthetic FSM, checking exact zero results, the return pointer, adjacent sentinels and unchanged object bytes. This proves the native consumer error path; it does not reproduce the corruption producer or a real battle.
+This fix installs automatically with the client framework (or via the server owner's client package or update) and takes effect after restarting the client. In SDGO Mod Manager it appears under **`修复归档`** (Fix archive) as **`特殊目标随机选择保护`** with **`自动生效`** (Automatic) and no user settings.
+
+For troubleshooting, click **`显示开发信息`** (Show developer info) to temporarily toggle it off and restart the client.
+
+## Logs and troubleshooting
+
+This component only guards the consumer when reading the target list; it does not identify or repair whatever wrote a corrupted count or fix unrelated use-after-free bugs. Check `sdgo\logs\sdgo.log` to confirm activation on the supported client build.
+
+## Technical details
+
+When the random-selection flag is false, or when the signed count is between `0` and `12` inclusive, the guard forwards directly to the original function (preserving default-target lookup, random selection, target-state checks, virtual calls, return pointer, and output `Vec3`).
+
+When the random-selection flag is true and the 32-bit signed count is `< 0` or `> 12` (checked without overflow-prone arithmetic, covering `INT_MIN` through `-1` and `13` through `INT_MAX`), the guard returns the native failure result—a `Vec3` with three positive-zero components—without division, remainder calculation, list access, or mutating the count or owner object. It binds only when the shipped function's entry bytes match the supported executable, and exposes a read-only observer for forwarded calls, rejected counts, and the last rejected value.

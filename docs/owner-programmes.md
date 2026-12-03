@@ -2,49 +2,49 @@
 
 [简体中文](owner-programmes.zh-CN.md) · [Manager](mod-manager.md) · [Content boundaries](content-boundaries.md)
 
-An owner programme package locks an official framework baseline and adds explicitly distributable client Mods. Its source stays in the owner's private development repository. Players receive compiled programmes and metadata through the owner's distribution endpoint; units, audiovisual resources and shared settings remain a separate content layer.
+**Who needs this:** Only server owners who build and distribute their own custom client Mods (`distribution=owner` DLLs) from a private development repository. If you only distribute custom units, operators, maps, capsules, shop offers, stickers, or shared INI settings, you do not need an owner programme package—use [owner configuration and content updates](owner-updates.md) directly.
 
-The owner chooses the combination. Players import one owner configuration address and then start `GOnline.exe`: Manager downloads and verifies the locked programmes and content, commits them together, rechecks the remote configuration and starts the original game. A failed download or digest check preserves the installation and blocks launch. Matching mirrors can resume the same release; they cannot substitute another publisher or default content.
-
-When importing a content address, Manager also reads that endpoint's `profile-source.json`, checks publisher identity and channel, and saves the owner's declared mirror list. Legacy endpoints may omit this file. An invalid or unreadable descriptor reports an error instead of silently discarding backup sources.
-
-An already open Manager can handle the launch using its current Windows privilege context. During self-replacement, the progress window continues to track the request's persisted completion receipt across a temporary session interruption and closes when the launch finishes.
+An owner programme package locks an official framework baseline together with explicitly distributable client patches. Units, audiovisual assets, and shared settings remain in the separate content layer, while players still import only one owner configuration address and launch `GOnline.exe` normally.
 
 ## Publish from Manager
 
-1. Use a maintainer client and review the official baseline in **Updates and management**. Development clients keep their previews and do not follow player updates.
-2. Import the separately built owner Mods. Their `mod.ini` and `manager.json` must both declare `distribution=owner`; the DLL carries the framework's owner-distribution marker. They install to `sdgo/owner-mods/<id>/`.
-3. In **Publish owner programmes**, choose a dedicated output directory, matching distribution addresses, the formal or test channel, and the named Mods to distribute. Git publication can use an existing authenticated SSH or HTTPS remote; an offline directory is also supported.
-4. Publish the configuration and content that lock this programme revision. Test and formal configurations use separate output locations and addresses. Advancing a programme channel alone does not upgrade players whose configuration still locks an earlier revision.
+1. **Select a baseline:** Open your authoring/maintainer client in Manager, go to **`更新`** (Updates) -> **`整合包维护与服主发布`** (Pack maintenance and owner publication), switch to **`服主 DIY`**, and adopt the official framework baseline you tested.
+2. **Install owner Mods:** Install your separately built owner Mods (`distribution=owner`) under `sdgo/owner-mods/<id>/`.
+3. **Publish programmes:** Scroll to **`发布本服程序`** (Publish owner programmes) and fill in:
+   - **`本服程序发布目录`** (Owner programme publish directory): an output directory for the programme package.
+   - **`本服程序镜像地址（每行一项）`** (Owner programme mirror URLs, one per line): player-accessible HTTPS, Git, or offline locations serving the same release.
+   - **`本服程序 Git 发布地址（可选）`** (Owner programme Git publish URL, optional) and **`本服程序分支`** (Owner programme branch, for example `owner-runtime/beta`).
+   - Select the Mods to include and choose **`本服测试版`** (Owner beta) or **`本服正式版`** (Owner stable).
+4. Click **`保存并发布本服程序`** (Save and publish owner programme).
+5. **Lock with content:** Under **`发布服主配置与内容`** (Publish owner config and content), click **`保存并导出服主配置档`** (Save and export owner profile) so the owner profile locks both this programme revision and your content. Advancing a programme branch alone does not bypass an earlier revision lock in the player's profile.
 
-Programme packages accept a module DLL, its two manifests and an optional symbol fragment. They do not contain original game files, server DLLs, SQL, credentials or assets. Shared owner parameters are rendered from the content configuration rather than changing the programme's identity or native interfaces.
+### Example: fictional `training_hud` patch
 
-## Distribution and versions
+Suppose an owner builds a fictional client HUD patch `training_hud` marked `distribution=owner` and installs it to `sdgo/owner-mods/training_hud/` on the authoring client:
 
-| Scope | Installation | Export |
+1. Under **`发布本服程序`**, set **`本服程序发布目录`** to `D:\ExampleFeed\training-programmes`, check `training_hud`, select **`本服测试版`**, and click **`保存并发布本服程序`**.
+2. Under **`发布服主配置与内容`**, export the profile to `D:\ExampleFeed\training`. The exported `server-profile.json` locks both the official baseline and the `training_hud` programme revision; players import only the single profile address under **`服主配置与内容更新`**.
+
+## Distribution scopes
+
+| Scope | Install directory | Distribution route |
 | --- | --- | --- |
-| `public` | `sdgo/mods/` | Official/fork framework release |
+| `public` | `sdgo/mods/` | Official or fork framework Release |
 | `owner` | `sdgo/owner-mods/` | Explicit owner programme package |
-| `local_only` | `sdgo/local-mods/` | Local installation only |
+| `local_only` | `sdgo/local-mods/` | Local machine only (never exported) |
 
-Public guards reject owner programmes and source. Owner guards continue to reject local-only files, including renamed files and stripped manifests. Changing a module's intended audience requires a newly declared build and acceptance; modifying an old ZIP does not grant distribution rights.
-
-The owner's Stable/Beta channel is independent of the official channel. A formal combination may pin a specifically tested official Beta when it needs those Mods. Official version strings remain unchanged; owner programme and content revisions are tracked separately. Both programme and content mirrors must match the selected owner channel.
-
-## Contract and update transaction
-
-`owner-programme.json` uses kind `sdgo-owner-programme`, schema 1. It records publisher identity, channel, revision, the exact official baseline, selected Mod versions and every file's size/SHA-256. Git bindings pin a commit. HTTPS and offline publication retain immutable revision directories, so a later publication cannot destroy an earlier lock.
-
-Owner configuration schema 2 records the programme binding and content channel. Older Managers reject that schema instead of silently ignoring a patch. Its player source uses `manager_policy=owner`: the matching Manager is included in the approved programme update and automatically hands off a pending launch when it must replace itself. Ordinary profiles without this programme layer retain their existing Manager policy.
-
-The installation receipt records the effective files and both programme/content revisions. Shared settings, dependency checks, staging, installation and rollback use the same transaction. Personal login/display settings, recovery state and other personal files remain local.
-
-In managed player clients, undeclared files in Mod loading directories are saved to local recovery and removed from the loading path. Unknown ordinary files are preserved. This check covers the framework's Mod roots; it is not an inventory of every third-party DLL injection mechanism. Maintainer directories are not automatically quarantined.
+The owner's **`本服正式版`** / **`本服测试版`** channel is independent of the official Stable/Beta channel. A formal owner combination may lock a tested official Beta baseline when required by its Mods, and both programme and content mirrors must match the chosen owner channel.
 
 ## Troubleshooting
 
-- A baseline without the owner-programme capability is rejected; select a compatible official package.
-- Programme/content identity, channel, revision or digest disagreements stop installation. Fix the release or its matching mirror rather than replacing it with another package.
-- Damaged installed metadata can be replaced or quarantined by the approved update; the original files remain in recovery.
-- To roll back a programme, publish a new configuration revision that locks the previously accepted programme. Reusing a revision for different bytes or automatically decreasing its revision is rejected. Database changes still use the server maintenance workflow.
-- Source repositories and player distribution endpoints have different audiences. A private Git repository readable by players must not contain server secrets on another branch.
+- **Incompatible baseline rejected:** Select an official baseline that supports the owner-programme capability.
+- **Identity, channel, revision, or digest mismatch:** Fix the hosted release or matching mirror rather than swapping in another package.
+- **Rolling back a programme:** Publish a new configuration revision locking the previously accepted programme revision; reusing a revision number for different bytes or lowering a revision number automatically is rejected.
+- **Git access scope:** Source repositories and player distribution endpoints have different audiences—never put server secrets on another branch of a private Git repository readable by players.
+
+## Technical details
+
+- **Manifest & lock contracts:** `owner-programme.json` uses kind `sdgo-owner-programme`, schema `1`, recording publisher identity, channel, revision, official baseline lock, selected Mod versions, and each file's byte size and SHA-256. Git bindings pin a commit; HTTPS and offline feeds preserve immutable revision directories.
+- **Owner profile schema 2 & Manager self-update:** Owner profiles using an owner programme layer use `schema_version=2` (rejected by older Managers rather than silently ignoring patches) and `manager_policy=owner`, allowing the matching Manager executable to update alongside the programme and hand off pending launches across self-replacement via persistent completion receipts.
+- **Mod manifests & binary markers:** Both `mod.ini` and `manager.json` must declare `distribution=owner`, and the compiled DLL must carry the framework's owner-distribution marker. Programme packages accept only the module DLL, both manifests, and an optional symbol fragment—never original game files, server DLLs, SQL, credentials, or assets.
+- **Quarantine in managed player clients:** Undeclared files inside managed Mod root directories (`sdgo/mods/`, `sdgo/owner-mods/`) are moved to local recovery storage and removed from the loading path while ordinary personal files are preserved. Maintainer DIY directories are not automatically quarantined.
