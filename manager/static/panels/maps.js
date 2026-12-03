@@ -43,7 +43,7 @@ export async function mount(root,ctx){
  root.append(addCard);
 
  const examples=e('section',undefined,'manager-card');
- examples.append(e('h2','OPEN 默认示例'),e('p','Manager 已内置并校验完整的公开任务包源码。查看文件不会登记、编译、安装、写数据库或启用任务；需要试玩时再明确登记。','muted'));
+ examples.append(e('h2','内置示例地图与任务'),e('p','Manager 已内置并校验完整的公开任务包源码。查看文件不会登记、编译、安装、写数据库或启用任务；需要试玩时再明确登记。','muted'));
  for(const item of state.examples||[]){
   const card=e('div',undefined,'manager-subcard'),title=e('h3',item.name.zh),tree=e('details'),treeList=textPane(),source=e('details'),files=e('div',undefined,'actions'),preview=textPane();
   const packageFiles=item.package_files||[];
@@ -51,8 +51,8 @@ export async function mount(root,ctx){
   tree.append(e('summary',`完整源码树（${packageFiles.length} 个清单文件）`),treeList);
   source.append(e('summary','打开源码文件'),files,preview);
   for(const file of item.source_files||[])files.append(button(file,async()=>{const value=await ctx.request('/api/maps/examples/file',{id:item.id,file});preview.textContent=value.text;source.open=true;},ctx,'ui-btn is-ghost'));
-  card.append(title,e('p',item.description,'muted'),e('p',item.cached?'默认副本已在 Manager 工作区缓存并通过摘要校验。':'默认副本尚未缓存。','muted'),tree,source,
-   button('登记默认副本',async()=>{const value=await ctx.request('/api/maps/examples/add',{id:item.id});state=value.state;render();report(value.message);},ctx,'ui-btn'));
+  card.append(title,e('p',item.description,'muted'),e('p',item.cached?'示例包已在工作区缓存并通过完整性校验。':'示例包尚未缓存。','muted'),tree,source,
+   button('加入示例到工作区',async()=>{const value=await ctx.request('/api/maps/examples/add',{id:item.id});state=value.state;render();report(value.message);},ctx,'ui-btn'));
   examples.append(card);
  }
  root.append(examples);
@@ -67,7 +67,7 @@ export async function mount(root,ctx){
   ['install-client','安装客户端包','安装到配置的客户端目录？请先关闭该客户端。'],
   ['server/preflight','检查服务端（不写入）',''],
   ['server/apply','应用到服务端','写入配置的游戏数据库？已有不属于地图导入的同键行时会整体拒绝。'],
-  ['server/readback','读回服务端',''],
+  ['server/readback','核对服务端数据',''],
  ]){
   actions.append(button(label,async()=>{
    if(confirmText&&!confirm(confirmText))return;

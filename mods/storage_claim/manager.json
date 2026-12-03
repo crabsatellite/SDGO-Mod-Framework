@@ -10,6 +10,6 @@
   "mechanism": "游戏页内确认一次：逐页处理当前页签，每页奖品的原生预检和领取请求一笔接一笔连续发出（不停顿、不逐件刷新列表），领完再读下一页。普通物品与礼物使用各自原生协议；服务器拒绝的奖品跳过并计数，需要手动选择的礼包留给原生按钮。离开页面或断线时停止，不自动重发领取请求。无需 Manager 常驻、额外皮肤或服务器配置。",
   "settings": [
     {"id":"replytimeoutms","key":"ReplyTimeoutMs","label":"回应超时（毫秒）","type":"integer","default":10000,"file":"mod.ini","section":"settings","audience":"developer","activation":"restart_required","minimum":1000,"maximum":60000},
-    {"id":"maxclaims","key":"MaxClaims","label":"单批领取上限","type":"integer","default":5000,"file":"mod.ini","section":"settings","audience":"developer","activation":"restart_required","minimum":1,"maximum":100000}
+    {"id":"maxclaims","key":"MaxClaims","label":"单批最多领取件数（件，1–100000）","type":"integer","default":5000,"file":"mod.ini","section":"settings","audience":"developer","activation":"restart_required","minimum":1,"maximum":100000}
   ]
 }

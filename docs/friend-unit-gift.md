@@ -32,22 +32,22 @@ When selecting a unit in the encyclopedia (**`机体一览`**), units received a
 ## Server owner setup in Manager
 
 1. Ensure `friend_unit_gift_server` is installed on both **AgentServer** and **WorldServer**, and `friend_unit_gift_client` is included in the client package.
-2. Open **SDGO Mod Manager** and select the **`好友机体赠送`** (Friend unit gifts) card on **AgentServer** and **WorldServer**:
+2. Open **SDGO Mod Manager** and select the **`好友机体赠送 · 服务端`** (Friend unit gifts · Server) card on **AgentServer** and **WorldServer**:
    - **`启用好友机体赠送`** (Enable friend unit gifts) — default **off** (`false`).
-   - **`发件人最低对战数`** (Sender minimum battles) — default `20`.
-   - **`发件人最低玩家击坠数`** (Sender minimum player kills) — default `1`.
-   - **`须满足的等级类型组合数`** (Required rank/type tier combinations out of 12: C, CS, CR, B, BS, BR, A, AS, AR, S, SS, SR) — default `12`.
-   - **`每个组合最低不同机体数`** (Minimum distinct units per tier) — default `2`.
+   - **`发件人最低对战数（场，0 = 不限制）`** (Sender minimum battles; `0` = no limit) — default `20`.
+   - **`发件人最低玩家击坠数（次，0 = 不限制）`** (Sender minimum player kills; `0` = no limit) — default `1`.
+   - **`须持有的等级类型组合数（0–12 组，0 = 不限制）`** (Required rank/type tier combinations out of 12: C, CS, CR, B, BS, BR, A, AS, AR, S, SS, SR; `0` = no limit) — default `12`.
+   - **`每个组合须持有的不同机体数（台，1–1200）`** (Minimum distinct units per tier; `1–1200`) — default `2`.
 3. Save settings and **restart both AgentServer and WorldServer**.
 
 ### Casual-server example (open gifting)
 
-To let friends trade units freely without requiring a full 12-tier hangar or PvP kill requirements, set the thresholds in **`好友机体赠送`** to:
+To let friends trade units freely without requiring a full 12-tier hangar or PvP kill requirements, set the thresholds in **`好友机体赠送 · 服务端`** to:
 
 - **`启用好友机体赠送`**: On
-- **`发件人最低对战数`** (`MinBattles`): `0`
-- **`发件人最低玩家击坠数`** (`MinPlayerKills`): `0`
-- **`须满足的等级类型组合数`** (`RequiredTiers`): `0`
+- **`发件人最低对战数（场，0 = 不限制）`** (`MinBattles`): `0`
+- **`发件人最低玩家击坠数（次，0 = 不限制）`** (`MinPlayerKills`): `0`
+- **`须持有的等级类型组合数（0–12 组，0 = 不限制）`** (`RequiredTiers`): `0`
 
 Save and restart both **AgentServer** and **WorldServer**.
 

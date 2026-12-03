@@ -1,4 +1,4 @@
-# AI mech catalog (separate addon)
+# AI unit catalog (`AI 机体清单`, separate addon)
 
 [中文](ai-catalog.zh-CN.md) · [Back to the feature index](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/README.md)
 
@@ -10,11 +10,11 @@ It requires the existing AI features (`coop_ai` + `mission_ai` for missions, `pv
 
 Open **`AI 机体清单`** (AI catalog) in SDGO Mod Manager:
 
-1. **Setup locations**: Expand the top **`先选择游戏目录与现有配置`** / **`目录与配置位置`** card and configure:
-   - **`原生服务器 INI（二选一）`** (Native server INI): Manager reads the server unit tables directly from the database.
+1. **Setup locations**: Expand the top **`第一步：设置配置文件与游戏／服务器路径`** (Step 1: Set config file & game/server paths) / **`工作目录与配置文件路径（点此修改）`** (Working dir & config file paths — click to edit) card and configure:
+   - **`游戏服务器配置文件（WorldServer.ini，用于读取机体表）`** (Game server config file, used to read unit tables): Manager reads the server unit tables directly from the database.
    - **`配套客户端目录`** (Matching client folder): Manager reads the client unit and NPC tables.
    - **`生成目录`** (Output folder), **`配套 Mod 包或框架 stage 目录`** (Paired Mod package or framework stage folder, used for exporting), **`客户端安装目录`** (Client install target), and **`BattleServer 安装目录`** (BattleServer install target).
-   - *(Developer fields)*: Click **`显示开发信息`** (Show developer info) in the bottom-left sidebar to reveal **`目录表 JSON 来源目录（二选一）`** (`db_export`), **`已解包的配套 gdrs 目录`** (`client_gdrs`), **`服主机体分级规则 JSON（可选）`** (`rules`), and **`上一版 catalog.json（更新时使用）`** (`previous`).
+   - *(Developer fields)*: Open **`开发者选项`** (Developer Options) in the bottom-left sidebar to reveal **`目录表 JSON 来源目录（二选一）`** (`db_export`), **`已解包的配套 gdrs 目录`** (`client_gdrs`), **`服主机体分级规则 JSON（可选）`** (`rules`), and **`上一版 catalog.json（更新时使用）`** (`previous`).
    Click **`保存位置设置`** (Save locations).
 2. **Check and generate**:
    - Click **`检查目录`** (Check catalog) to run a dry-run audit without building an installable package.
@@ -32,7 +32,7 @@ Open **`AI 机体清单`** (AI catalog) in SDGO Mod Manager:
 
 By default, only `tbl_Units` rows with `SallyReady=1` and `HP > 0` are included, grouped by rank: `C → LV1`, `B → LV2`, `A → LV3`, `S → LV4`, `SS/SR → LV5`.
 
-To override which units enter which pools or bind a specific native NPC template, click **`显示开发信息`** (Show developer info) and select your JSON file in **`服主机体分级规则 JSON（可选）`**. See `backend/ai_catalog.rules.example.json`:
+To override which units enter which pools or bind a specific native NPC template, open **`开发者选项`** (Developer Options) and select your JSON file in **`服主机体分级规则 JSON（可选）`**. See `backend/ai_catalog.rules.example.json`:
 
 ```json
 {

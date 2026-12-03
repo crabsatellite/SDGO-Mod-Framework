@@ -2,18 +2,22 @@
   "schema_version": 1,
   "distribution": "public",
   "id": "daily_rewards",
-  "title": "每日双倍奖励",
+  "title": "每日双倍奖励 · 对战服务端",
   "category": "gameplay",
   "hosts": [
     "battle"
   ],
   "provider": "rewards",
-  "description": "每天固定时段（默认 18:00–22:00）战斗 GB 和经验翻倍。",
+  "configuration_files": [
+    "config.ini"
+  ],
+  "description": "每天固定时段（24 小时制，默认 18:00–22:00）战斗 GB 和经验翻倍。",
   "settings": [
     {
       "id": "starttime",
       "key": "StartTime",
-      "label": "双倍开始时间",
+      "label": "双倍开始时间（24 小时制 HH:MM，如 18:00）",
+      "description": "按服务器本机时间计算，24 小时制格式 HH:MM（例如 18:00）。修改后重启 BattleServer 生效。",
       "type": "string",
       "default": "18:00",
       "file": "config.ini",
@@ -25,7 +29,8 @@
     {
       "id": "endtime",
       "key": "EndTime",
-      "label": "双倍结束时间",
+      "label": "双倍结束时间（24 小时制 HH:MM，如 22:00）",
+      "description": "按服务器本机时间计算，24 小时制格式 HH:MM（例如 22:00）。修改后重启 BattleServer 生效。",
       "type": "string",
       "default": "22:00",
       "file": "config.ini",

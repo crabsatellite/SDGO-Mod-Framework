@@ -4,9 +4,9 @@ export function field(label,value,type='text'){const box=e('label',label),input=
 export function reviewChange(plan){
  return new Promise(resolve=>{const dialog=e('dialog'),list=e('ul'),actions=e('div',undefined,'actions');
   dialog.append(e('h2',plan.title),e('p',plan.maintenance));for(const effect of plan.effects)list.append(e('li',effect));dialog.append(list);
-  if(plan.nodes?.length)dialog.append(e('p','涉及服务：'+plan.nodes.join('、'),'muted'));
+  if(plan.nodes?.length)dialog.append(e('p','需要停止并稍后重启的服务：'+plan.nodes.join('、'),'muted'));
   let accepted=false;const close=()=>dialog.close();
-  actions.append(button('返回修改',close,{message:()=>{}},'ui-btn is-ghost'),button('确认本次变更',()=>{accepted=true;close();},{message:()=>{}},'ui-btn is-primary'));
+  actions.append(button('取消',close,{message:()=>{}},'ui-btn is-ghost'),button('我已关闭上述服务，确认执行',()=>{accepted=true;close();},{message:()=>{}},'ui-btn is-primary'));
   dialog.append(actions);dialog.onclose=()=>{dialog.remove();resolve(accepted);};dialog.oncancel=()=>{accepted=false;};document.body.append(dialog);dialog.showModal();
  });
 }

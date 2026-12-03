@@ -10,10 +10,10 @@
 ## Setup in SDGO Mod Manager
 
 1. Stop the BattleServer instances you want to configure.
-2. Open **SDGO Mod Manager**, select each BattleServer, and open the **`每日双倍奖励`** (Daily double rewards) card.
+2. Open **SDGO Mod Manager**, select each BattleServer, and open the **`每日双倍奖励 · 对战服务端`** (Daily double rewards · Battle Server) card.
 3. Ensure the Mod is enabled and set:
-   - **`双倍开始时间`** (Double start time) — default `18:00`
-   - **`双倍结束时间`** (Double end time) — default `22:00`
+   - **`双倍开始时间（24 小时制 HH:MM，如 18:00）`** (Double start time, 24h `HH:MM`, e.g. `18:00`) — default `18:00`
+   - **`双倍结束时间（24 小时制 HH:MM，如 22:00）`** (Double end time, 24h `HH:MM`, e.g. `22:00`) — default `22:00`
 4. Save settings and restart all configured BattleServer instances.
 
 Daily transitions follow the server clock automatically—you do not need scheduled restarts. If BattleServers run on different machines, keep their system timezones and clocks synchronized.
@@ -22,7 +22,7 @@ Daily transitions follow the server clock automatically—you do not need schedu
 
 Times use strict 24-hour `HH:MM` format. Overnight windows are supported.
 
-| **`双倍开始时间`** | **`双倍结束时间`** | Effective active period (server local time) | Notes |
+| **`双倍开始时间（24 小时制 HH:MM，如 18:00）`** | **`双倍结束时间（24 小时制 HH:MM，如 22:00）`** | Effective active period (server local time) | Notes |
 | --- | --- | --- | --- |
 | `18:00` | `22:00` | 18:00:00 – 21:59:59 | Default evening window (4 hours) |
 | `22:00` | `02:00` | 22:00:00 – 23:59:59 and 00:00:00 – 01:59:59 | Cross-midnight window |
@@ -38,7 +38,7 @@ Times use strict 24-hour `HH:MM` format. Overnight windows are supported.
 ## Verification, disabling, and removal
 
 - **Confirm it is active:** Check `sdgo/logs/sdgo.log` for `loaded Daily double battle rewards` and verify the configured local window. To test outside the normal window without changing the system clock, temporarily set a window covering the current server time, enable **`诊断日志`** (Diagnostic log, visible in developer view) and restart BattleServer; the first 32 active settlements log before/after values (for example `pilot EXP 100->200, G 200->400, unit EXP 300->600`). Restore your normal window and turn off diagnostics afterward.
-- **Disable:** Close BattleServer, toggle **`每日双倍奖励`** off in Manager, save, and restart BattleServer.
+- **Disable:** Close BattleServer, toggle **`每日双倍奖励 · 对战服务端`** off in Manager, save, and restart BattleServer.
 - **Remove only this Mod:** With BattleServer closed, remove `sdgo/mods/daily_rewards/` while keeping the shared framework and other Mods.
 
 ## Technical details

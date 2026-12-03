@@ -21,7 +21,7 @@ export function socialEditor(parent,api,refresh,onError){
   custom.onchange=()=>{table=custom.checked?countInputs.map(n=>n.value):[];for(const n of countInputs)n.disabled=!custom.checked;};
   for(const n of countInputs)n.onchange=()=>{if(custom.checked)table=countInputs.map(x=>x.value);};
   const enabled=field(card,'启用周期聚会奖励',input('checkbox',config.enabled));enabled.onchange=()=>config.enabled=enabled.checked;
-  for(const [key,label,min,max] of [['minimum_active_seconds','本人及计数真人的最低有效秒数',30,3600],['utc_offset_minutes','周期时区（UTC分钟偏移）',-720,840]]){
+  for(const [key,label,min,max] of [['minimum_active_seconds','本人及计数真人的最低有效秒数',30,3600],['utc_offset_minutes','周期时区（UTC 分钟偏移，北京时间填 480）',-720,840]]){
    const n=field(card,label,input('number',config[key]));n.min=min;n.max=max;n.onchange=()=>config[key]=Number(n.value);
   }
   const contribution=field(card,'本人及计数真人必须有实际战斗贡献',input('checkbox',config.require_contribution));contribution.onchange=()=>config.require_contribution=contribution.checked;
@@ -29,7 +29,7 @@ export function socialEditor(parent,api,refresh,onError){
    const row=e('fieldset');card.append(row);row.append(e('legend',rule.title));
    const title=field(row,'规则名称',input('text',rule.title));title.oninput=()=>rule.title=title.value;
    const on=field(row,'启用本条规则',input('checkbox',rule.enabled));on.onchange=()=>rule.enabled=on.checked;
-   row.append(e('small','编号 '+rule.id+'（绑定领取记录；删除后用新编号重建代表另一份奖励）'));
+   row.append(e('small','规则内部识别码：'+rule.id+'（用于关联已领取记录；删除后重建视为新规则）'));
    const cycle=field(row,'奖励周期',select([['match','每场'],['day','每日首次'],['week','每周首次']],rule.period));cycle.onchange=()=>rule.period=cycle.value;
    for(const [key,label,min,max] of [['minimum_humans','最低真人数',2,12],['gb','固定 GB',0,1000000],['mb','固定 MB',0,100000]]){
     const n=field(row,label,input('number',rule[key]));n.min=min;n.max=max;n.onchange=()=>rule[key]=Number(n.value);
@@ -40,7 +40,7 @@ export function socialEditor(parent,api,refresh,onError){
    row.append(action('删除此规则',()=>{config.rules=config.rules.filter(r=>r!==rule);render();}));
   }
   card.append(action('添加聚会规则（初始不发币）',()=>{config.rules.push({id:'rule_'+crypto.randomUUID().replaceAll('-','').slice(0,16),title:'新聚会规则',enabled:true,minimum_humans:2,period:'week',modes:['pvp','pve'],gb:0,mb:0});render();}));
-  card.append(e('p','AI和观战者不计真人。人数、参与时长与贡献来自原生结算快照，不接受玩家网页上报。周期按对局结束时间计算；回包丢失重试不会重复发放。GB补给通过原生钱包单独入账，不占单局65,535字段。'));
+  card.append(e('p','AI 和观战者不计入真人数。人数、参战时长与贡献直接取自 BattleServer 结算结果，不信任网页上报。周期按对局结束时间计算，网络重试不会重复发奖。GB 补给通过原生钱包单独入账，不受单局 65,535 上限影响。'));
   card.append(action('保存人数与聚会规则',async()=>{const saved=await api('/social-rules',{rules:{human_multipliers:table,gathering:config}});refresh(saved);}));
  }
  return {update(state){value=state;table=structuredClone(value.human_multipliers||[]);config=structuredClone(value.gathering.config);render();}};

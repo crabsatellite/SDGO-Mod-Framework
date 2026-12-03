@@ -2,16 +2,16 @@
 
 [简体中文](client-resource-capacity.zh-CN.md) · [Back to the feature index](../README.md)
 
-Large custom maps and multi-part archives can exceed the default 32-bit client's 2 GiB memory limit or the legacy 128 MiB single-archive loader. SDGO Mod Manager provides two complementary features to handle them: **Large Address Aware (`LAA`)** for 32-bit memory headroom on 64-bit Windows, and the **64-bit live resource worker (`resource_worker`)** for streaming large map archives.
+Large custom maps and multi-part archives can exceed the default 32-bit client's 2 GiB memory limit or the legacy 128 MiB single-archive loader. SDGO Mod Manager provides two complementary features to handle them: **4GB Large Address Aware (`LAA`)** for 32-bit memory headroom on 64-bit Windows, and the **64-bit live resource worker (`resource_worker`)** for streaming large map archives.
 
-## Enabling Client LAA (4 GiB address space)
+## Enabling 4GB Large Address Aware (4 GiB address space)
 
-By default, **`客户端 LAA`** is shown only for DIY-managed clients (clients that follow a server owner's runtime package inherit their LAA state from that package). To reveal and toggle **`客户端 LAA`**:
+By default, **`4GB 大内存支持 (LAA)`** (4GB Large Address Aware) is shown only for DIY-managed clients (clients that follow a server owner's runtime package inherit their LAA state from that package). To reveal and toggle **`4GB 大内存支持 (LAA)`**:
 
-1. In Manager's left sidebar, click **`更新`** (Updates), go to **`整合包维护与服主发布`** (Modpack maintenance & owner publishing), select your client directory, choose **`服主 DIY：自行接管维护与发布`** (Owner DIY) and click **`保存维护方式`** (Save maintenance mode) — or click **`接管为服主 DIY`** if shown.
-2. Return to **`游戏功能`** (Game features) and select that client in the top **`管理对象`** dropdown.
-3. **Close the game client completely**, then click **`客户端 LAA`** in the top summary bar and confirm.
-4. Manager checks the registered 32-bit executable's full original SHA-256 digest before toggling the PE LAA flag (letting it use up to 4 GiB of virtual address space on 64-bit Windows). Click **`客户端 LAA`** again later to restore the original executable bytes.
+1. In Manager's left sidebar, click **`更新`** (Updates), go to **`服主自制（DIY）与玩家更新包发布`** (Owner DIY & player update publishing), select your client directory, choose **`服主 DIY`** (Owner DIY) and click **`保存模式`** (Save mode) — or click **`切换为服主 DIY`** if shown.
+2. Return to **`游戏功能`** (Game features) and select that client in the top **`当前目录`** (Current Directory) dropdown.
+3. **Close the game client completely**, then click **`4GB 大内存支持 (LAA)`** in the top summary bar and confirm.
+4. Manager checks the registered 32-bit executable's full original SHA-256 digest before toggling the PE LAA flag (letting it use up to 4 GiB of virtual address space on 64-bit Windows). Click **`4GB 大内存支持 (LAA)`** again later to restore the original executable bytes.
 
 ## 64-bit live resource worker & large map ZIPs
 
@@ -23,9 +23,9 @@ By default, **`客户端 LAA`** is shown only for DIY-managed clients (clients t
 | **`地图与任务导入`** (`map_catalog`) | Automatically launches the 64-bit worker when mounting marked map packages; smaller/older packages keep their existing loading path. |
 | **64-bit Mod Manager (`resource_worker`)** | Runs the session worker from the game directory to validate, decompress, and cache individual map resources on demand during play. |
 | **Capsule, Unit, and Operator catalogs** | Share the native resource broker when active; their own archives keep their existing loading paths and remain independent of maps. |
-| **Map server policy & LAA** | Separate concerns: new maps still require their server plan, and **`客户端 LAA`** can be toggled independently of `resource_worker`. |
+| **Map server policy & LAA** | Separate concerns: new maps still require their server plan, and **`4GB 大内存支持 (LAA)`** can be toggled independently of `resource_worker`. |
 
 ## Technical details
 
-- **PE LAA toggle**: Toggling **`客户端 LAA`** verifies the host executable's exact registered baseline digest before flipping `IMAGE_FILE_LARGE_ADDRESS_AWARE` (`0x0020`) in the PE file header (`Characteristics`), avoiding blind patching of modified binaries.
+- **PE LAA toggle**: Toggling **`4GB 大内存支持 (LAA)`** verifies the host executable's exact registered baseline digest before flipping `IMAGE_FILE_LARGE_ADDRESS_AWARE` (`0x0020`) in the PE file header (`Characteristics`), avoiding blind patching of modified binaries.
 - **Worker lifecycle & session fallback**: The 64-bit worker process starts on demand when a marked map package is mounted. If the worker fails to launch, the client leaves that package unregistered. If the worker disconnects mid-session after a map is already mounted, the client can still read the exact sealed original entries for the remainder of that session. Native per-resource, model, and GPU limits continue to apply.

@@ -4,8 +4,8 @@
 
 Add `!rand` or `!random` (case-insensitive) as a standalone word in a room title to assign every human player a new unit or 4-unit deck from **their own hangar** at the start of every round—without leaving or recreating the room.
 
-- **Server owner configures:** the server's `WorldServer.ini` path under **`每局随机机体`** (Per-round random loadouts) on each BattleServer.
-- **Players receive:** **`每局随机机体 · 客户端同步`** (`room_random_client`) via the server owner's client package or update, with no settings to configure.
+- **Server owner configures:** the server's `WorldServer.ini` path under **`每局随机机体 · 对战服务端`** (Per-round random loadouts · Battle Server) on each BattleServer.
+- **Players receive:** **`每局随机机体 · 客户端`** (`room_random_client`) via the server owner's client package or update, with no settings to configure.
 
 | Component | Installed on | Role |
 |---|---|---|
@@ -18,7 +18,7 @@ Both sides are required. Removing `!rand` / `!random` from the room title immedi
 
 Combine `!rand` freely with AI commands such as `!ai !rand`, `!ai3 lv4 !rand`, `!rand !ai e2 a1 lv4`, or `!ai coop !rand`. Keep AI arguments right after `!ai` and **before** `!rand` (see [combined commands](room-commands.md)). AI pilots continue using their own unit pools.
 
-With [extended room titles](room-titles.md) enabled across client, Agent, and Battle servers, full titles up to 128 Unicode scalars / 512 UTF-8 bytes work, e.g., `Friendly practice for newcomers !ai e2 a1 lv4 !rand`. Without the title extension, the native 20-byte limit applies.
+With [extended room titles](room-titles.md) enabled across client, Agent, and Battle servers, full titles up to 128 characters (at most 512 UTF-8 bytes) work, e.g., `Friendly practice for newcomers !ai e2 a1 lv4 !rand`. Without the title extension, the native 20-byte limit applies.
 
 ## Randomization rules
 
@@ -31,16 +31,16 @@ With [extended room titles](room-titles.md) enabled across client, Agent, and Ba
 
 ## Settings in Mod Manager
 
-### BattleServer (`每局随机机体`)
+### BattleServer (`每局随机机体 · 对战服务端`)
 
 1. Open SDGO Mod Manager, select your BattleServer directory, and go to **`游戏功能`** (Game features).
-2. Open **`每局随机机体`** (Per-round random loadouts) → **`设置`** (Settings).
+2. Open **`每局随机机体 · 对战服务端`** (Per-round random loadouts · Battle Server) → **`设置`** (Settings).
 3. Fill in **`原生服务器 INI 路径`** (Native server INI path) with the path to your `WorldServer.ini` (for example `D:\SDGO-Server\Server\WorldServer\WorldServer.ini`, or a path relative to the Mod folder). Only the INI path is saved—credentials are never copied; keep `config.ini` out of client packages.
 4. Click **`保存设置`** (Save settings) and **restart the BattleServer**.
 
-### Client (`每局随机机体 · 客户端同步`)
+### Client (`每局随机机体 · 客户端`)
 
-Ensure **`每局随机机体 · 客户端同步`** (`room_random_client`) is enabled under **`游戏功能`** (Game features) on every participating client. It has no settings to edit.
+Ensure **`每局随机机体 · 客户端`** (`room_random_client`) is enabled under **`游戏功能`** (Game features) on every participating client. It has no settings to edit.
 
 ## Troubleshooting
 
@@ -50,7 +50,7 @@ Ensure **`每局随机机体 · 客户端同步`** (`room_random_client`) is ena
 
 ## Technical details
 
-- **Configuration & developer settings:** Stored in `sdgo/mods/room_random/config.ini` (`[settings]`): `DatabaseIni`, plus developer fields (visible under **`显示开发信息`**) `Driver` (`SQL Server`, 32-bit ODBC), `QueryTimeoutSeconds` (`2`, range `1`–`30`), and `MaxRowsPerPlayer` (`4096`, range `1`–`65536`).
+- **Configuration & developer settings:** Stored in `sdgo/mods/room_random/config.ini` (`[settings]`): `DatabaseIni`, plus developer fields (visible under **`开发者选项`**) `Driver` (`SQL Server`, 32-bit ODBC), `QueryTimeoutSeconds` (`2`, range `1`–`30`), and `MaxRowsPerPlayer` (`4096`, range `1`–`65536`).
 - **Database query & DP deck enumeration:** Before native start validation, `room_random` runs one read-only parameterized hangar query for the room, computes every human's loadout plan (using dynamic programming for exact 10-point deck sets), and feeds it into the native human battle constructor across all four start paths (normal/mission, AI 11, AI 12, and 13/14). Releasing battle pilots restores original sortie data; disconnect recovery retires stale caches only after native start clears pilot records.
 - **Wire synchronization (`0x06C3`, `0x0861`, `0x098B`):** After building all humans under the room lock, the server submits `0x06C3` once and queues `0x0861` full-unit records (and `0x098B` full-ship records for modes 6/7) to humans and observers. A per-room 4-bit round marker (`1`..`15`, wrapping to `1`) is carried on the wire in the high nibble of `+0x1F` of `0x06C3` and unused high route bits; post-settlement restores use round `0` (suppressing only the nested local view-1 request). `room_random_client` clears high bits before native consumers, holds start until matching round markers arrive and update tasks finish, and supplies private complete records at human construction (3D room model prioritized).
 - **Skill-part UID identity check:** Returning from a random unit preserves account, inventory UID, and skill-part identity prior to profile refresh, clearing stale depletion comparisons only when switching to a different inventory UID.

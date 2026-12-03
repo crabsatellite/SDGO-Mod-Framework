@@ -272,7 +272,7 @@ void __cdecl ReplyReceived(void* token,std::uint16_t command,std::int32_t status
     if(command==layerwire::get&&status==static_cast<int>(WireStatus::invalid_argument)){legacyServer=true;notice=L"自由贴花需要更新配套服务端";retryAt=GetTickCount64()+30000;return;}
     layerwire::Response response;const bool valid=!status&&layerwire::DecodeResponse(data,bytes,response)&&response.authority.unitSerial==uid;
     if(!valid){
-        if(command==layerwire::commit){editor.Timeout();notice=L"结果待确认，正在查询原保存凭据";retryAt=GetTickCount64()+1000;}
+        if(command==layerwire::commit){editor.Timeout();notice=L"正在确认保存结果，不会重复扣费…";retryAt=GetTickCount64()+1000;}
         else{InvalidateQuote();notice=L"服务暂未就绪，稍后重试";wanted.insert(uid);retryAt=GetTickCount64()+5000;}
         if(status==static_cast<int>(WireStatus::unit_unavailable)||status==static_cast<int>(WireStatus::not_authorized)){
             saved.erase(uid);wanted.erase(uid);if(editor.Preview().unitSerial==uid){Close();editor=layer::Editor{};}notice=L"机体归属已变化，请重新选择";}
@@ -367,7 +367,7 @@ void Action(ui::Action action){
     if(armed||BlockingRequest())return;
     if(action==ui::Action::add){page.Navigate(ui::Action::library);return;}
     const auto* item=layer::Find(editor.Preview(),selected);
-    if(action==ui::Action::hideNative){editor.HideNative(editor.Preview().hiddenNative==0);notice=L"原生槽位显示已调整";return;}
+    if(action==ui::Action::hideNative){editor.HideNative(editor.Preview().hiddenNative==0);notice=L"原版纹章显示已调整";return;}
     if(!item)return;
     if(action==ui::Action::place){placing=true;page.Navigate(ui::Action::properties);notice=L"左键放置，右键调整视角";return;}
     if(action==ui::Action::orbit){placing=false;dragging=mouseDown=false;notice=L"拖动调整视角";return;}

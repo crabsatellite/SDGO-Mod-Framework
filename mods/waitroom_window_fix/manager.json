@@ -5,8 +5,8 @@
   "title": "房间窗口初始化保护",
   "category": "fixes",
   "hosts": ["client"],
-  "description": "处理房间视图尚未绑定时收到的 Windows 图标查询。",
+  "description": "修复等待房间视图尚未初始化完成时收到系统窗口图标查询消息导致的异常。",
   "settings": [],
   "presentation": "automatic_fix",
-  "mechanism": "仅在原生等待房间视图为空时，让图标查询沿原来的默认窗口路径处理；就绪视图和其他消息保持原逻辑。"
+  "mechanism": "当等待房间界面对象尚未创建完成时，将窗口图标查询交由默认窗口流程处理；界面就绪后的所有消息仍按原版逻辑执行。"
 }

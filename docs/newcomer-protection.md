@@ -14,18 +14,18 @@ Repeat these steps for every BattleServer process that should apply protection:
 
 1. Open SDGO Mod Manager and make sure your BattleServer directories are added and have `newcomer_protection` installed.
 2. Open **`服主工具`** (Owner tools) → **`新手保护`** (Newcomer protection).
-3. On first use, expand **`目录与配置位置`** (Directories & config locations, labeled **`先选择游戏目录与现有配置`** before first save), browse to **`本服 WorldServer.ini（读取玩家名称，不修改数据库）`** (Server `WorldServer.ini` — read-only for pilot names), and click **`保存位置设置`** (Save location settings).
+3. On first use, expand **`第一步：设置配置文件与游戏／服务器路径`** (Step 1: Set config file & game/server paths; labeled **`工作目录与配置文件路径（点此修改）`** once configured), browse to **`本服 WorldServer.ini（读取玩家名称，不修改数据库）`** (Server `WorldServer.ini` — read-only for pilot names), and click **`保存位置设置`** (Save location settings).
 4. Under **`对战服务进程`** (Battle service process), choose the BattleServer to configure.
 5. Configure the policy:
    - **`启用新手保护`** (Enable newcomer protection): check to turn protection on for this BattleServer (off by default).
-   - **`生命倍率`** (Health multiplier): `1`–`10` (default `2`, supports decimals).
-   - **`普通武器伤害倍率`** (Ordinary weapon damage multiplier): `1`–`10` (default `2`, supports decimals).
-6. Under **`本服保护名单`** (Server protection roster), type a pilot name in **`输入玩家名称`** (Enter player name), click **`查找玩家`** (Find player), pick the matching account from the dropdown, and click **`加入保护名单`** (Add to protection roster). Use **`移除`** (Remove) next to any entry to drop it.
+   - **`生命倍率（1=原版，2=两倍）`** (Health multiplier: 1 = native, 2 = double): `1`–`10` (default `2`, supports decimals; labeled **`生命倍率（1–10 倍，1 = 原版，2 = 两倍）`** in Game features settings).
+   - **`普通武器伤害倍率（1=原版，2=两倍）`** (Ordinary weapon damage multiplier: 1 = native, 2 = double): `1`–`10` (default `2`, supports decimals; labeled **`普通武器伤害倍率（1–10 倍，1 = 原版，2 = 两倍）`** in Game features settings).
+6. Under **`本服保护名单`** (Server protection roster), type a pilot name in the **`输入玩家名称后回车或点击查找`** (Enter player name and press Enter or click Find) box, click **`查找玩家`** (Find player), pick the matching account from the dropdown, and click **`加入保护名单`** (Add to protection roster). Use **`移除`** (Remove) next to any entry to drop it.
 7. Click **`保存本服设置`** (Save server settings), then **restart that BattleServer process** for the changes to take effect.
 
 ## Walkthrough: onboarding and graduating a new friend
 
-1. **Onboarding:** A friend joins your server for the first time. In **`服主工具`** → **`新手保护`**, pick Battle channel 1 under **`对战服务进程`**, tick **`启用新手保护`**, keep **`生命倍率`** and **`普通武器伤害倍率`** at `2`, search their pilot name with **`查找玩家`**, click **`加入保护名单`**, and click **`保存本服设置`**. Repeat for Battle channel 2 if your server has multiple channels, then restart those BattleServers.
+1. **Onboarding:** A friend joins your server for the first time. In **`服主工具`** → **`新手保护`**, pick Battle channel 1 under **`对战服务进程`**, tick **`启用新手保护`**, keep **`生命倍率（1=原版，2=两倍）`** and **`普通武器伤害倍率（1=原版，2=两倍）`** at `2`, search their pilot name with **`查找玩家`**, click **`加入保护名单`**, and click **`保存本服设置`**. Repeat for Battle channel 2 if your server has multiple channels, then restart those BattleServers.
 2. **Graduating:** Once your friend is comfortable with the game, reopen **`新手保护`**, click **`移除`** next to their name (or uncheck **`启用新手保护`** if no one else needs it), click **`保存本服设置`**, and restart the affected BattleServers. Native HP and weapon damage return immediately with no database changes needed.
 
 ## How protection behaves in battle
@@ -37,7 +37,7 @@ Repeat these steps for every BattleServer process that should apply protection:
 ## Troubleshooting
 
 - **Panel says `请先在 Battle 服务端安装新手保护模组`:** Ensure the BattleServer folder has the `newcomer_protection` component installed in Manager.
-- **Player search returns nothing:** Check that **`本服 WorldServer.ini`** under **`目录与配置位置`** points to a valid `WorldServer.ini` and click **`保存位置设置`**.
+- **Player search returns nothing:** Check that **`本服 WorldServer.ini（读取玩家名称，不修改数据库）`** under **`工作目录与配置文件路径（点此修改）`** points to a valid `WorldServer.ini` and click **`保存位置设置`**.
 - **Protection did not apply in-game:** Remember to configure **each** BattleServer channel hosting rooms, click **`保存本服设置`**, and **restart** those BattleServer processes.
 
 ## Technical details
@@ -46,5 +46,5 @@ Repeat these steps for every BattleServer process that should apply protection:
   - `Enabled` (`false` by default)
   - `HealthMultiplier` (`2`, range `1`–`10`)
   - `AttackMultiplier` (`2`, range `1`–`10`)
-  - `ProtectedAccounts` (comma-separated integer account IDs, max `256` valid accounts / `2047` chars; managed via the **`新手保护`** panel under **`显示开发信息`** if inspected directly)
+  - `ProtectedAccounts` (comma-separated integer account IDs, max `256` valid accounts / `2047` chars; managed via the **`新手保护`** panel under **`开发者选项`** (Developer Options) if inspected directly)
 - **Server-only execution:** `WorldServer.ini` is opened read-only purely to resolve pilot names to account IDs. Max/current HP scaling runs once after human unit construction, room enhancement, and life-budget calculation; respawns preserve the scaled max HP. Ordinary weapon damage scales server-side before shield/death/settlement checks while the special-attack branch is left unscaled.

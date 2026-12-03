@@ -193,7 +193,7 @@ def make_server(workspace, port=0):
                     from .owner_channel import mode
                     host = workspace.host(query['host'][0] if method == 'GET' else body['host'])
                     if host['role'] != 'client' or mode(host) != 'owner':
-                        raise ValueError('LAA 只能在 DIY 客户端设置；服主管理的客户端由其发布版本决定')
+                        raise ValueError('4GB 大内存支持 (LAA) 只能在「服主 DIY」模式下调整；跟随服主的客户端由服主配置统一控制')
                     result = (client_memory.inspect(host['path']) if method == 'GET' else
                               client_memory.configure(host['path'], body['enabled'], body['sha256']))
                     return self.send_json(200, result)

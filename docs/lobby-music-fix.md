@@ -16,9 +16,9 @@ With this fix active, native lobby requests for `BGM/0042.mp3` play `BGM/0043.mp
 
 ## Installation and status
 
-This fix installs automatically with the client framework (or via the server owner's client package or update) and takes effect after restarting the client; no server installation or room command is needed. In SDGO Mod Manager it appears under **`修复归档`** (Fix archive) as **`首次登录大厅音乐修复`** with **`自动生效`** (Automatic) and no user settings.
+This fix installs automatically with the client framework (or via the server owner's client package or update) and takes effect after restarting the client; no server installation or room command is needed. In SDGO Mod Manager it appears under **`内置修复`** (Built-in Fixes) as **`首次登录大厅音乐修复`** with **`自动生效`** (Automatic) and no user settings.
 
-Supports `GOnline-54BE1568-00C97000`; mismatched signatures refuse to load. For troubleshooting, click **`显示开发信息`** (Show developer info) to temporarily toggle it off and restart the client.
+Supports `GOnline-54BE1568-00C97000`; mismatched signatures refuse to load. For troubleshooting, click **`开发者选项`** (Developer Options) to temporarily toggle it off and restart the client.
 
 ## Logs and troubleshooting
 

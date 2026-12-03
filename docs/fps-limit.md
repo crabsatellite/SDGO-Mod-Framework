@@ -15,9 +15,9 @@ Set your rendering frame-rate limit in **SDGO Mod Manager** without speeding up 
 ## How to set it
 
 1. Close the game if it is running and open **SDGO Mod Manager**.
-2. Choose your client under **`管理对象`** (Target host) and open **`游戏功能`** (Game features).
+2. Choose your client under **`当前目录`** (Current Directory) and open **`游戏功能`** (Game features).
 3. Make sure **`FPS 上限`** (FPS cap) is switched on, then click **`设置`** (Settings).
-4. Set **`FPS 上限`** to your target value (integer from `1` to `1000`, default `60`) — for example, `144` for a 144 Hz display or `160` for a 160 Hz display.
+4. Set **`最高画面帧率（FPS，填 30–1000，推荐等于显示器刷新率）`** (Maximum frame rate in FPS; `30–1000` recommended to match your monitor refresh rate; integer `1`–`1000`, default `60`) — for example, `144` for a 144 Hz display or `160` for a 160 Hz display.
 5. Click **`保存设置`** (Save settings), then start the game with its usual launcher. Restart the game whenever you change this number.
 
 Manager updates your existing `config.xml` directly and keeps your other client settings intact.
@@ -26,7 +26,7 @@ Manager updates your existing `config.xml` directly and keeps your other client 
 
 | Manager label | Default | Allowed values | Takes effect |
 |---|---|---|---|
-| **`FPS 上限`** (FPS cap) | `60` | Integer `1`–`1000` | After restarting the client |
+| **`最高画面帧率（FPS，填 30–1000，推荐等于显示器刷新率）`** | `60` | Integer `1`–`1000` (`30`–`1000` recommended) | After restarting the client |
 
 - **Gameplay speed stays 60 Hz:** Whether you pick `30`, `60`, `120`, `144` or `160`, simulation updates, movement and AI remain at native 60 Hz. Resolution, aspect ratio and the native clock source do not change.
 - **Smooth battle rendering:** In busy AI battles, if a slow logic update needs to catch up, rendering continues so the screen does not freeze for several seconds while battle logic keeps running.
@@ -48,5 +48,5 @@ Logs are written to `sdgo/logs/sdgo.log` in your client folder. With a cap of `1
 - **Configuration storage:** **`FPS 上限`** reads and writes `Framework/Timer@updatefps` directly in the client's `config.xml`; the Mod does not store a separate cap. Missing or invalid values fall back to `60`.
 - **Rendering vs. simulation:** The Mod hooks `fps.device.present` to pace `Present` calls at the configured ceiling while keeping the native 60 Hz simulation timer and accumulated time unchanged across menus and battles.
 - **Battle catch-up gate:** In native battle state `22`, rendering stays admitted while the simulation timer catches up after slow frames, avoiding multi-second stalls; loading and menu transitions keep their native render admission.
-- **Developer FPS sampling:** Turn on **`显示开发信息`** (Show developer info) in Manager, open **`FPS 上限`** -> **`设置`** -> **`帧率采样日志`** (`LogFps` in `mod.ini`), click **`保存设置`**, and restart the client. `sdgo/logs/sdgo.log` records `render FPS sample` every five seconds with the average rate of successful `Present` calls (occluded or failed submissions are counted separately). Turn it off again after testing.
+- **Developer FPS sampling:** Turn on **`开发者选项`** (Developer Options) in Manager, open **`FPS 上限`** -> **`设置`** -> **`帧率采样日志`** (`LogFps` in `mod.ini`), click **`保存设置`**, and restart the client. `sdgo/logs/sdgo.log` records `render FPS sample` every five seconds with the average rate of successful `Present` calls (occluded or failed submissions are counted separately). Turn it off again after testing.
 - **Supported client & tests:** Targets `GOnline-54BE1568-00C97000`. Developers can reproduce parameter and pacing checks with the [native GameTest FPS suite](game-test.md#fps-cap-without-account-login).

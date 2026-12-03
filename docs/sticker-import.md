@@ -4,7 +4,7 @@
 
 ![Native library, placement preview, server-confirmed save and a fresh entry](sticker-import-demo.webp)
 
-Open **SDGO Mod Manager → 服主工具 → 自定义贴纸** (Custom stickers) to turn an image into an in-game emblem. Each project stores a name, a transparent PNG, and a first-placement size, and outputs paired client resources and server definitions while keeping original emblems intact.
+Open **SDGO Mod Manager → 服主工具 → 自定义贴纸导入** (Custom sticker import; panel title **`自定义贴纸`**) to turn an image into an in-game emblem. Each project stores a name, a transparent PNG, and a first-placement size, and outputs paired client resources and server definitions while keeping original emblems intact.
 
 Baseline Chinese sticker names come from the [separate sticker localization Mod](sticker-localization.md); authored sticker names stay under your own control.
 
@@ -13,9 +13,9 @@ Baseline Chinese sticker names come from the [separate sticker localization Mod]
 Use the built-in **`大肥鱼`** preset to verify your pipeline end-to-end before creating custom artwork:
 
 1. **Create & save the project**: Under **`贴纸项目`**, click **`使用此预设`** (Use this preset) on the **`大肥鱼`** card. Under **`项目信息`**, select your **`客户端`** (Client) and **`服务器`** (Server), check **`首次放置尺寸`** (`0.2–8.0`), and click **`保存项目`** (Save project).
-2. **Run preflight**: Under **`生成与安装`**, click **`原生预检`** (Native preflight) to verify the client build, ID allocation, resources, and server ownership.
-3. **Install to the client**: Close the target game client, then click **`安装到客户端`** (Install to client) (or click **`编译资源`** to download a compiled ZIP for distribution).
-4. **Apply to the server**: Stop your server group, click **`生成服务器计划`** (Generate server plan) if you want to inspect it first, then click **`应用服务器定义`** (Apply server definitions) and confirm the change dialog.
+2. **Run pre-install check**: Under **`安装到游戏与生成玩家包`** (Install to game & generate player package), click **`1. 安装前检查（可选）`** (Pre-install check, optional) to verify the client build, ID allocation, resources, and server ownership.
+3. **Install to the client**: Close the target game client, then click **`2. 安装到本机客户端`** (Install to local client) (or click **`生成玩家分发包`** (Generate player package) to download a compiled ZIP for distribution).
+4. **Apply to the server**: Stop your server group, click **`预览数据库 SQL（可选）`** (Preview database SQL, optional) if you want to inspect it first, then click **`3. 写入服务端数据库`** (Write to server database) and confirm the change dialog.
 5. **Restart & use in game**: Restart the server and client normally. Grant the emblem using your existing inventory, shop, or reward tools, then place, preview, and save it in the factory sticker library. (Consumption rules follow [unit appearance](unit-appearance.md).)
 
 Import registers definitions only—it never grants inventory, creates shop offers, or sets prices. Players receive the matching client files through **the server owner's client package or update** without running database scripts.
@@ -26,13 +26,13 @@ Click **`新建空白项目`** (New blank project), fill in **`名称`**, **`说
 
 - **Supported formats**: The **`图片格式`** card lists all codecs enabled on your machine (typically PNG, JPEG, BMP, GIF, WebP, TIFF, TGA, DDS, ICO, AVIF, HEIC/HEIF, and a bounded shape-only SVG subset). Animated GIF/WebP inputs require checking **`如果 GIF / WebP 是动画，确认只使用第 1 帧`** (Keep frame 1 only).
 - **Transparency & sizing**: Existing alpha transparency is preserved (white backgrounds are not auto-removed). Textures normalize to a `512 × 512` aspect-preserving canvas with transparent padding.
-- **Preview vs. in-game size**: **`制作预览尺寸`** controls the neutral shield preview stage in Manager; **`首次放置尺寸`** (`0.2–8.0`) controls the initial free-layer size when placed on a unit in the factory (players can resize afterwards).
+- **Preview vs. in-game size**: **`制作预览尺寸`** controls the **`灰底盾牌参考框与透明棋盘格预览`** (Gray shield reference frame & transparent checkerboard preview) stage in Manager; **`首次放置尺寸`** (`0.2–8.0`) controls the initial free-layer size when placed on a unit in the factory (players can resize afterwards).
 
 ## Troubleshooting
 
-- **Missing client/server operations**: If buttons under **`生成与安装`** are disabled, check the status banner in that card for the exact missing host selection or unsaved project state (always click **`保存项目`** before running native actions).
+- **Missing client/server operations**: If buttons under **`安装到游戏与生成玩家包`** are disabled, check the status banner in that card for the exact missing host selection or unsaved project state (always click **`保存项目`** before running native actions).
 - **Deleting a project**: **`删除项目`** removes only the Manager project; already-installed server definitions and player inventory remain intact. Reapplying an installed project preserves its native ID.
-- **Developer diagnostics**: Toggle **`显示开发信息`** (Show developer info) in the bottom-left sidebar to expand **`开发者详情`** JSON receipts inside **`生成与安装`**.
+- **Developer diagnostics**: Open **`开发者选项`** (Developer Options) in the bottom-left sidebar to expand **`开发者详情`** JSON receipts inside **`安装到游戏与生成玩家包`**.
 
 ## Technical details
 

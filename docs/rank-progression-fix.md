@@ -22,11 +22,11 @@ Stop the target WorldServer, install the server package with the `World` role, a
 powershell -ExecutionPolicy Bypass -File .\install_server.ps1 -ServerRoot "D:\Server\WorldServer" -Role World
 ```
 
-Every WorldServer that settles battles must load it (sharing one database is not enough). In SDGO Mod Manager it appears under **`修复归档`** (Fix archive) as **`军衔回退修复`** with **`自动生效`** (Automatic) and no user settings.
+Every WorldServer that settles battles must load it (sharing one database is not enough). In SDGO Mod Manager it appears under **`内置修复`** (Built-in Fixes) as **`军衔回退修复`** with **`自动生效`** (Automatic) and no user settings.
 
 The mod reads only the database name from WorldServer's `[DB Game]` section and reuses the server's existing database session without reading credentials. That database account must be allowed to read the two native procedures and create the mod's own schema, state table, and procedures.
 
-For troubleshooting, click **`显示开发信息`** (Show developer info), toggle the fix off in **`修复归档`**, and restart WorldServer; unused SQL objects created by the mod can safely stay in the database.
+For troubleshooting, open **`开发者选项`** (Developer Options), toggle the fix off in **`内置修复`** (Built-in Fixes), and restart WorldServer; unused SQL objects created by the mod can safely stay in the database.
 
 ## Logs and troubleshooting
 

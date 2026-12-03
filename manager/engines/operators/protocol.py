@@ -163,7 +163,7 @@ def describe():
                     (
                         "原生输入路径只接受 gdrs/数字.gdt、sprs/数字.spr、txrs/数字.txr、"
                         "sdrs/数字.zsd。resources.profile 精确包含 dialogue、七个 sprites 和"
-                        " intro_voice；空字符串表示该角色沿用目标 source_template。"
+                        " intro_voice；空字符串表示该素材槽位沿用目标 source_template。"
                     ),
                     (
                         "SPR 接受 version 10000/11000、kind 20、1–1024 帧；所有帧的尺寸、"
@@ -175,9 +175,9 @@ def describe():
                         "sdgo/optex/<operator_id>/<numeric_index>.txr，由相同编号的副官资源包提供。"
                     ),
                     (
-                        "710 字节台词表保留 event(+0)、event_variant(+50)、caption(+100)，"
-                        "以及 +502/+602 两个独立 50-wchar 语音变体。提取器遍历全部台词行；"
-                        "39 个已知 row/variant 只用于可用性报告，不是固定文件数或完整事件上限。"
+                        "台词表会完整保留每条台词的事件名、姿态变体、字幕文本与两条独立语音路径。"
+                        "提取器会遍历表内全部台词行；39 组常见事件／姿态槽位只用于可用性检查与报告，"
+                        "并非固定文件数或完整事件上限。"
                     ),
                     (
                         "provided_only 会清空未提供的台词语音引用；native_fallback 才允许"

@@ -57,7 +57,7 @@ reuse a sample key; existing example keys are refused.
 ## Import and explicitly publish
 
 1. Unzip the author archive and import its `shop.json` using Shop's **导入配置** in the same workspace, not Game
-   Features' **导入配置包**.
+   Features' **`导入功能扩展包`** (Import Feature Pack).
 2. Confirm existing offers are unchanged, all examples disabled, and terms match `selection.json`.
 3. For a listing test, explicitly enable one example in an isolated environment, save/apply, and read back the real
    product, subitem, price and currency.

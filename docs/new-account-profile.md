@@ -6,7 +6,7 @@ A server-side fix for `WorldServer`, enabled by default. The stock server gives 
 
 ## Configure in Mod Manager
 
-1. Open SDGO Mod Manager, select your `WorldServer` directory in the top **`管理对象`** (Target host) dropdown on **`游戏功能`** (Game features), and make sure **`新账号默认配置`** (New-account starter profile) is switched on.
+1. Open SDGO Mod Manager, select your `WorldServer` directory in the top **`当前目录`** (Current Directory) dropdown on **`游戏功能`** (Game features), and make sure **`新账号默认配置`** (New-account starter profile) is switched on.
 2. Click **`设置`** (Settings) on the **`新账号默认配置`** card to adjust the starter values:
 
 | Manager label | Default | Range in UI | Meaning |

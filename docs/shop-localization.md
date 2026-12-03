@@ -14,9 +14,9 @@ Prices, currencies, durations and billing never change (rental/permanent labels 
 
 ## Client settings
 
-Players receive `shop_localization` with the server owner's client package or update (or import its overlay via **`导入配置包`** in Manager).
+Players receive `shop_localization` with the server owner's client package or update (or import its overlay via **`导入功能扩展包`** (Import Feature Pack) in Manager).
 
-1. Open **SDGO Mod Manager**, select your client under **`管理对象`** (Target host), and go to **`游戏功能`** (Game features).
+1. Open **SDGO Mod Manager**, select your client under **`当前目录`** (Current Directory), and go to **`游戏功能`** (Game features).
 2. Make sure **`商城中文汉化`** (Chinese shop localization) is enabled, then click **`设置`** (Settings).
 3. Adjust the five switches (all on by default):
    | Manager label | What it translates / enables |
@@ -55,7 +55,7 @@ Chinese search requires updating two search procedures in SQL (no WorldServer re
 
 If expected translations do not appear, check your client files in Manager first:
 
-1. Select your actual client under **`管理对象`** (Target host) in **SDGO Mod Manager**.
+1. Select your actual client under **`当前目录`** (Current Directory) in **SDGO Mod Manager**.
 2. Open **`游戏功能`** -> **`商城中文汉化`** -> **`设置`** (or **`机体内容导入`** -> **`设置`**).
 3. Under **`汉化数据检查`** (Localization data check), click **`检查汉化数据`** (Check localization data).
    - This is a read-only check (no database writes or receipt edits). The AI/bug-report copy buttons attach the same bounded summary without leaking source strings.

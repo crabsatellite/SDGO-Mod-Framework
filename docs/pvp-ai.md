@@ -6,7 +6,7 @@ Put `!ai` in any two-team PvP room title to add AI opponents and teammates that 
 
 ![AI teammates and opponents in battle](pvp-ai-demo.webp)
 
-- **Server owner configures:** unit pools, default pool level, and death-match life costs under **`对战 AI · 服务端`** (PvP AI · Server) on Battle servers.
+- **Server owner configures:** unit pools, default pool level, and death-match life costs under **`对战 AI · 对战服务端`** (PvP AI · Battle Server) on Battle servers.
 - **Players receive:** the client companion (`match_ai`) through the server owner's client package or update, with no per-player setup required.
 
 | Component | Installed on | Role |
@@ -79,7 +79,7 @@ AI rooms support up to 8 total participants across free slots. Starts are cancel
 
 ### Long titles and random loadouts
 
-With [extended room titles](room-titles.md) enabled on clients, Agents, and Battle servers, `pvp_ai` reads commands anywhere in the full title (up to 128 Unicode scalars / 512 UTF-8 bytes), such as `Friendly practice for newcomers !ai e2 a1 lv4 !rand`. With [per-round random loadouts](room-random.md) enabled, humans draw random owned units each round while AI keep their own pools. Keep AI options like `e2 a1 lv4` after `!ai` and before `!rand`. Without the title extension, the native 20-byte limit applies. See [combined commands](room-commands.md).
+With [extended room titles](room-titles.md) enabled on clients, Agents, and Battle servers, `pvp_ai` reads commands anywhere in the full title (up to 128 characters, at most 512 UTF-8 bytes), such as `Friendly practice for newcomers !ai e2 a1 lv4 !rand`. With [per-round random loadouts](room-random.md) enabled, humans draw random owned units each round while AI keep their own pools. Keep AI options like `e2 a1 lv4` after `!ai` and before `!rand`. Without the title extension, the native 20-byte limit applies. See [combined commands](room-commands.md).
 
 ### Default `lv1`–`lv5` unit pools
 
@@ -100,18 +100,18 @@ To add your server's own playable units to `lv1`–`lv5`, use **`AI 机体清单
 
 ## Manager configuration
 
-### Server owner (`对战 AI · 服务端`)
+### Server owner (`对战 AI · 对战服务端`)
 
 1. Open SDGO Mod Manager, select your BattleServer directory, and go to **`游戏功能`** (Game features).
-2. Open **`对战 AI · 服务端`** (PvP AI · Server) → **`设置`** (Settings) to adjust:
-   - **`默认 AI 等级`** (Default AI level): pool level (`1`–`5`, default `2`) used when the room title omits `lvN`.
-   - **`C 级机体的对战生命消耗`** / **`B 级机体的对战生命消耗`** / **`A 级机体的对战生命消耗`** / **`S 级机体的对战生命消耗`** (Death-match life costs for C/B/A/S AI units): defaults `250` / `334` / `455` / `556` (matching player unit costs; set `0` to keep the stock AI NPC cost).
-   - **`等级 1 机体池`** – **`等级 5 机体池`** (Level 1–5 unit pools): comma-separated NPC IDs for each tier.
+2. Open **`对战 AI · 对战服务端`** (PvP AI · Battle Server) → **`设置`** (Settings) to adjust:
+   - **`默认 AI 等级（1–5，对应下方 1–5 级机体池）`** (Default AI level): pool level (`1`–`5`, default `2`) used when the room title omits `lvN`.
+   - **`C 级机体生命消耗（千分比，250 = 约 4 条命，0 = 不扣生命）`** / **`B 级机体生命消耗（千分比，334 = 约 3 条命，0 = 不扣生命）`** / **`A 级机体生命消耗（千分比，455 = 约 2.2 条命，0 = 不扣生命）`** / **`S 级机体生命消耗（千分比，556 = 约 1.8 条命，0 = 不扣生命）`** (Death-match life costs for C/B/A/S AI units in permille): defaults `250` / `334` / `455` / `556` (matching player unit costs; set `0` to keep the stock AI NPC cost).
+   - **`等级 1 机体池（逗号分隔 NPC 编号）`** – **`等级 5 机体池（逗号分隔 NPC 编号）`** (Level 1–5 unit pools): comma-separated NPC IDs for each tier.
 3. Click **`保存设置`** (Save settings) and **restart the affected BattleServer processes**.
 
 ### Client (`对战 AI · 客户端`)
 
-Players receive `match_ai` through the server owner's client package or update and leave it enabled in **`游戏功能`** (Game features). It has no user settings; only developer log switches appear after clicking **`显示开发信息`** (Show developer info).
+Players receive `match_ai` through the server owner's client package or update and leave it enabled in **`游戏功能`** (Game features). It has no user settings; only developer log switches appear after clicking **`开发者选项`** (Developer Options).
 
 ## Troubleshooting
 
@@ -127,7 +127,7 @@ Logs are written to `sdgo/logs/sdgo.log` inside the client or BattleServer folde
   - `DefaultLevel` (`1`–`5`, default `2`)
   - `LifeCostGrade1`..`LifeCostGrade4` (defaults `250`, `334`, `455`, `556`; `0` preserves stock cost)
   - `Level1`..`Level5` (comma-separated `tbl_NpcData` IDs in `3604001`–`3607000`)
-  - Developer log switches (visible under **`显示开发信息`**): `LogRoom` (`1` by default, logs room state at start) and `LogBattle` (`0` by default, logs score/death/respawn events) on `pvp_ai`; `LogErrors` (`0`) and `LogDiagnostics` (`0`) on `match_ai`.
+  - Developer log switches (visible under **`开发者选项`**): `LogRoom` (`1` by default, logs room state at start) and `LogBattle` (`0` by default, logs score/death/respawn events) on `pvp_ai`; `LogErrors` (`0`) and `LogDiagnostics` (`0`) on `match_ai`.
 - **Host simulation & synchronization:** The room host's client simulates the AI while remote clients display synchronized copies. Locally simulated AI waiting for transformation confirmation use the native player acknowledgement path so NPC message logic does not re-enter transformation state; completed model-swap animations also finish through the local receiver.
 - **Spawn & death-zone handling:** When an AI falls into a DeathZone, the host client sends the standard death report and the server deducts lives and schedules respawn. If native respawn would place an AI on a human's start point, it is returned to its assigned map spawn point with native spawn-collision checks still running (teams larger than a side's spawn count cycle through existing points).
 - **Propulsion pads & map objects:** With `battle_ai` enabled, terrain routes can target loaded propulsion pads while native 3D movement retains control of the transit; after arrival, the bot replans from its landing position. Destructible gates and teleports follow native damage, HP preservation, and server removal rules.

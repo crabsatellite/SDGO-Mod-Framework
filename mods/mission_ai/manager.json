@@ -23,7 +23,7 @@
     {
       "id": "enemy_aggro_range",
       "key": "EnemyAggroRange",
-      "label": "敌人索敌距离",
+      "label": "敌人索敌距离（游戏距离单位，0–100000，默认 2500）",
       "type": "integer",
       "default": 2500,
       "file": "mod.ini",

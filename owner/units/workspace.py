@@ -477,7 +477,7 @@ class Workspace:
                     for resource in resolved['manifest']['runtime_resources']:
                         member=resource['member']
                         if member not in file_entries:
-                            raise ValueError('blueprint client-template resource is missing: '+member)
+                            raise ValueError('缺少设计图客户端展示模板资源：'+member)
                         template_resource_entries[resource['path']]=file_entries[member]
                     if resolved['manifest']['admission']['resource_closure_verified']:
                         need('blueprint_template_native_ui',
@@ -503,7 +503,7 @@ class Workspace:
         elif profile=='native-self-transform-v1' and (len(forms)!=1 or any(r['transform_target']!=i for i,r in forms.items())):
             need('behavior_mismatch','自变形机体要求单条记录且变形目标为自身','behavior_profile','error')
         elif profile=='native-self-transform-v1':
-            need('self_reference_semantics','自引用记录会保留，但变形目标等于自身不会自动产生第二种状态；R行为需要配套的原生消费者、动作及实机证据。需要两个独立状态时应提供两条完整互指记录',
+            need('self_reference_semantics','自引用记录会保留，但变形目标等于自身不会自动产生第二种状态；R 动作行为需要配套的客户端支持、动作文件及实机测试确认。需要两个独立状态时应提供两条完整互指记录',
                  'behavior_profile','warning')
         elif profile=='native-entry-forms-v1':
             if len(forms)!=1 or not any(r['transform_target'] and r['transform_target'] not in forms for r in forms.values()):
@@ -581,7 +581,7 @@ class Workspace:
                         skill=row['server'].get(name)
                         if name in ('SkillNumber_1','SkillNumber_2') and skill:
                             from .skill_slots import ordinary
-                            if not ordinary(skill):need('skill_slot_category',f'{row["id"]} 的技能 {skill} 被原生客户端分到额外技能槽，不能直接用于机体技能1/2；请使用普通技能编号或配套的类别适配器',name,'error')
+                            if not ordinary(skill):need('skill_slot_category',f'{row["id"]} 的技能 {skill} 属于额外技能槽范围，不能直接填入机体技能1/2；请使用普通技能编号',name,'error')
                         if skill and skill in self.repository.catalog.get('pending_skill_ids',set()):
                             need('skill_runtime_pending',f'技能 {skill} 的制作数据已保存；请先保存草稿，使用该技能的机体尚不能发布',
                                  f'forms.{row["id"]}.{name}','error')
@@ -660,11 +660,11 @@ class Workspace:
             try:self.repository.check_plan(self.plan(draft))
             except (ValueError,KeyError) as e:need('server_plan',str(e),None,'required',accept='.json')
         if self.publisher is None and (not self.module_binary or not self.module_binary.is_file()):
-            need('runtime','缺少配套的 unit_catalog 客户端组件，不能发布',None,'error')
+            need('runtime','未找到配套的客户端机体组件（unit_catalog.dll），请在模块设置中配置客户端目录',None,'error')
         elif self.publisher is None and profile=='native-directed-forms-v1':
             from .runtime_capabilities import directed_forms
             if directed_forms(self.module_binary.read_bytes())<len(forms):
-                need('runtime_directed','配套客户端组件未声明所需的有向多形态能力，请先更新框架程序',None,'error')
+                need('runtime_directed','当前客户端机体组件版本不支持有向多形态能力，请先更新客户端组件',None,'error')
         for warning in draft.get('parse_warnings',[]):need('scan_note',warning,None,'warning')
         need('manual_acceptance','静态预览不等于实机验收；变形条件、同步和各武器行为仍需游戏内测试',None,'warning')
         return issues

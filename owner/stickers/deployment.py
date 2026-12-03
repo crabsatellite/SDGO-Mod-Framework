@@ -40,7 +40,7 @@ def programme(root):
         or struct.unpack_from("<H", raw, pe + 4)[0] != 0x14C
         or ABI not in raw
     ):
-        raise ValueError("贴纸导入程序缺少配套的 kind-38/409B 协议能力，请先更新程序")
+        raise ValueError("客户端贴纸导入组件版本过旧或缺少贴纸目录写入所需协议支持，请先通过 Manager 更新对应客户端组件")
     config = storage.ini_values(ini.read_bytes())
     if (
         config.get("mod", "id", fallback="") != "sticker_catalog"
@@ -132,7 +132,7 @@ def recover(client):
             if (raw is None and path.exists()) or (
                 raw is not None and path.read_bytes() != raw
             ):
-                raise ValueError("纹章安装恢复读回失败，已保留恢复材料")
+                raise ValueError("贴纸安装恢复读回失败，已保留恢复材料")
         _journal_cleanup(root)
         return True
 
@@ -141,7 +141,7 @@ def safe(root, relative):
     root = Path(os.path.abspath(root))
     path = root / relative
     if not path.is_relative_to(root):
-        raise ValueError("纹章路径越界")
+        raise ValueError("贴纸路径越界")
     for part in (
         root,
         *[
@@ -156,44 +156,44 @@ def safe(root, relative):
         if stat.S_ISLNK(info.st_mode) or getattr(
             info, "st_file_attributes", 0
         ) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400):
-            raise ValueError("纹章安装路径不能经过链接")
+            raise ValueError("贴纸安装路径不能经过链接")
     return path
 
 
 def installed(client):
     root = safe(client, "sdgo/mods/sticker_catalog")
     if safe(root, JOURNAL).exists():
-        raise ValueError("存在未完成的纹章安装，请重试安装以恢复")
+        raise ValueError("存在未完成的贴纸安装，请重试安装以恢复")
     receipt = safe(root, "manifest.json")
     present = [name for name in compiler.CONTENT_FILES if safe(root, name).exists()]
     if not present:
         if receipt.exists():
-            raise ValueError("纹章安装回执存在，但内容缺失")
+            raise ValueError("贴纸安装回执存在，但内容缺失")
         return [], {}, None
     if set(present) != compiler.CONTENT_FILES or not receipt.is_file():
-        raise ValueError("已安装纹章内容不完整或缺少归属回执")
+        raise ValueError("已安装贴纸内容不完整或缺少归属回执")
     if receipt.stat().st_size > 1024 * 1024:
-        raise ValueError("纹章安装回执过大")
+        raise ValueError("贴纸安装回执过大")
     state = json.loads(receipt.read_bytes())
     if (
         set(state) != {"schema", "files", "revision"}
         or state["schema"] != "sdgo.sticker-content/1"
         or set(state["files"]) != compiler.CONTENT_FILES
     ):
-        raise ValueError("纹章安装回执无效")
+        raise ValueError("贴纸安装回执无效")
     if state["revision"] != compiler.sha(compiler.json_bytes(state["files"])):
-        raise ValueError("纹章安装回执版本校验失败")
+        raise ValueError("贴纸安装回执版本校验失败")
     raw = {}
     for name in compiler.CONTENT_FILES:
         p = safe(root, name)
         if p.stat().st_size > 128 * 1024 * 1024:
-            raise ValueError("纹章内容超过预算")
+            raise ValueError("贴纸内容超过预算")
         raw[name] = p.read_bytes()
         if compiler.sha(raw[name]) != state["files"][name]:
-            raise ValueError("已安装纹章有未登记修改，请先保存作者内容")
+            raise ValueError("已安装贴纸有未登记修改，请先保存作者内容")
     doc = compiler.validate_definitions(json.loads(raw["definitions.json"]))
     if raw["catalog.bin"] != compiler.catalog(doc["entries"]):
-        raise ValueError("纹章原生目录与定义不一致")
+        raise ValueError("贴纸原生目录与定义不一致")
     config = configparser.ConfigParser(interpolation=None, strict=True)
     config.read_string(raw["resource-overlay.ini"].decode("ascii"))
     if set(config.sections()) != {"runtime"} or dict(config["runtime"]) != {
@@ -203,7 +203,7 @@ def installed(client):
         "index_sha256": compiler.sha(raw["resources.zdx"]),
         "archive_sha256": compiler.sha(raw["resources.zpk"]),
     }:
-        raise ValueError("纹章资源绑定无效")
+        raise ValueError("贴纸资源绑定无效")
     resources = read_archive_bytes(
         raw["resources.zdx"],
         raw["resources.zpk"],
@@ -213,7 +213,7 @@ def installed(client):
         max_total_bytes=128 * 1024 * 1024,
     )
     if set(resources) != {p for e in doc["entries"] for p in compiler.paths(e["id"])}:
-        raise ValueError("纹章资源范围不一致")
+        raise ValueError("贴纸资源范围不一致")
     return doc["entries"], resources, state["revision"]
 
 
@@ -225,12 +225,12 @@ def install(client, files, expected_revision):
     if not (client / "GOnline.exe").is_file():
         raise ValueError("请选择客户端")
     if set(files) != compiler.CONTENT_FILES:
-        raise ValueError("纹章安装文件不完整")
+        raise ValueError("贴纸安装文件不完整")
     if any(
         not isinstance(raw, bytes) or len(raw) > compiler.MAX_NATIVE_ARCHIVE_BYTES
         for raw in files.values()
     ):
-        raise ValueError("纹章安装文件超过预算或不是固定字节")
+        raise ValueError("贴纸安装文件超过预算或不是固定字节")
     resources = read_archive_bytes(
         files["resources.zdx"],
         files["resources.zpk"],
@@ -241,14 +241,14 @@ def install(client, files, expected_revision):
     )
     document = compiler.validate_definitions(json.loads(files["definitions.json"]))
     if compiler.compile_content(document["entries"], resources) != files:
-        raise ValueError("待安装的纹章目录、定义和资源不匹配，未写入任何文件")
+        raise ValueError("待安装的贴纸目录、定义和资源不匹配，未写入任何文件")
     with LOCK, lease("host:" + str(client.resolve()).casefold()):
         if running(client / "GOnline.exe"):
-            raise ValueError("请关闭所选客户端后再安装纹章")
+            raise ValueError("请关闭所选客户端后再安装贴纸")
         recover(client)
         _, _, revision = installed(client)
         if revision != expected_revision:
-            raise storage.Conflict("所选客户端的纹章目录已改变，请重新预检")
+            raise storage.Conflict("所选客户端的贴纸目录已改变，请重新预检")
         root = safe(client, "sdgo/mods/sticker_catalog")
         programme(root)
         old = {
@@ -264,7 +264,7 @@ def install(client, files, expected_revision):
         pending = {**files, "manifest.json": compiler.json_bytes(state)}
         directory = safe(root, JOURNAL)
         if directory.exists():
-            raise ValueError("存在未完成的纹章安装，请先恢复")
+            raise ValueError("存在未完成的贴纸安装，请先恢复")
         directory.mkdir()
         for name, raw in old.items():
             if raw is not None:
@@ -287,7 +287,7 @@ def install(client, files, expected_revision):
                 _write(safe(root, name), raw)
             for name, raw in pending.items():
                 if safe(root, name).read_bytes() != raw:
-                    raise ValueError("纹章安装读回不一致")
+                    raise ValueError("贴纸安装读回不一致")
         except Exception:
             recover(client)
             raise

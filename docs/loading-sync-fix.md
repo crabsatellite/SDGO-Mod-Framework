@@ -17,9 +17,9 @@ Two server bugs can stall a multiplayer match on the loading screen:
 
 ## Installation and status
 
-This fix installs automatically with the server framework package on every BattleServer that hosts these rooms and takes effect after restarting the affected channels. No client files, room commands, or user settings are required. In SDGO Mod Manager it appears under **`修复归档`** (Fix archive) as **`多人加载同步修复`** with **`自动生效`** (Automatic).
+This fix installs automatically with the server framework package on every BattleServer that hosts these rooms and takes effect after restarting the affected channels. No client files, room commands, or user settings are required. In SDGO Mod Manager it appears under **`内置修复`** (Built-in Fixes) as **`多人加载同步修复`** with **`自动生效`** (Automatic).
 
-For troubleshooting, click **`显示开发信息`** (Show developer info) to temporarily toggle it off and restart the affected BattleServer channels.
+For troubleshooting, click **`开发者选项`** (Developer Options) to temporarily toggle it off and restart the affected BattleServer channels.
 
 ## Logs and troubleshooting
 

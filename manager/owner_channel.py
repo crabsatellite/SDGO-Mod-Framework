@@ -13,7 +13,8 @@ import time
 from urllib.parse import urljoin, urlsplit, urlunsplit
 import uuid
 import zipfile
-from . import distribution, storage, updates
+from . import client_runtime, distribution, storage, updates
+from .target_locks import lease
 from .unit_receipts import BLOCKED as RESOURCE_BLOCKED
 
 SERVICE = 'manager.owner_updates'
@@ -555,18 +556,23 @@ class OwnerChannels:
                     prepared['publication']={**source,'directory':str(directory),'extras':extras,'git_remote':remote,'branch':branch}
             prepared['runtime_mode']=chosen
             prepared['runtime_mode_source']='explicit'
-            with storage.LOCK:
+            with lease('host:'+str(root.resolve()).casefold()),storage.LOCK:
                 before_host=copy.deepcopy(host);before_services=copy.deepcopy(self.workspace.settings.get('services'))
-                paths=[updates.child(root,n) for n in (BINDING,RECEIPT,MAINTAINER)]
+                paths=[updates.child(root,n) for n in (BINDING,RECEIPT,MAINTAINER,client_runtime.SOURCE,client_runtime.RECEIPT)]
                 before_files={p:p.read_bytes() if p.exists() else None for p in paths}
                 try:
                     if source is not None and chosen=='player':storage.atomic(paths[0],storage.json_bytes(source))
-                    elif paths[0].exists() or paths[1].exists():
+                    elif paths[0].exists() or paths[1].exists() or (chosen=='starter' and (paths[3].exists() or paths[4].exists())):
                         # Explicit role change is the only path out of a player binding.
                         saved=self.cache/'unbound'/uuid.uuid4().hex
                         if before_files[paths[0]] is not None:storage.atomic(saved/'source.json',before_files[paths[0]])
                         if paths[1].exists():storage.atomic(saved/'release.json',before_files[paths[1]]);paths[1].unlink()
                         paths[0].unlink(missing_ok=True)
+                        if chosen=='starter':
+                            if before_files[paths[3]] is not None:storage.atomic(saved/'client-source.json',before_files[paths[3]])
+                            if before_files[paths[4]] is not None:storage.atomic(saved/'client-runtime.json',before_files[paths[4]])
+                            paths[3].unlink(missing_ok=True)
+                            paths[4].unlink(missing_ok=True)
                     if chosen=='owner':storage.atomic(paths[2],storage.json_bytes({'schema_version':1,'mode':'owner'}))
                     else:paths[2].unlink(missing_ok=True)
                     host.clear();host.update(prepared)
@@ -582,6 +588,10 @@ class OwnerChannels:
                         else:storage.atomic(p,raw)
                     raise
                 self.plans.pop(host_id,None);self.downloads.pop(host_id,None)
+                if chosen=='starter':
+                    cr=getattr(self.workspace,'client_runtime',None)
+                    if cr is not None:
+                        with cr.lock:cr.plans.pop(host_id,None);cr.results.pop(host_id,None)
             if chosen=='player' and automatic:self.start()
         finally:self.busy.release()
         return self.state()

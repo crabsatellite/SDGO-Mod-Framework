@@ -2,7 +2,7 @@
   "schema_version": 1,
   "distribution": "public",
   "id": "capsule_price_probe",
-  "title": "扭蛋价格诊断",
+  "title": "扭蛋价格探针",
   "category": "development",
   "hosts": [
     "client"
@@ -10,5 +10,5 @@
   "provider": "capsules",
   "description": "开发诊断：只读记录扭蛋列表价格标签的刷新。",
   "settings": [],
-  "presentation": "configurable"
+  "presentation": "diagnostic"
 }

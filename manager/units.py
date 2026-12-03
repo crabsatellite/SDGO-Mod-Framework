@@ -62,7 +62,7 @@ class Units(Provider):
     def _batch_server_ini(self):
         ini = self.config.get('server_ini')
         if not ini:
-            raise ValueError('请先在机体导入模块配置 WorldServer INI；批量阵容只能应用到已配置的服务器')
+            raise ValueError('请先在「机体导入」模块设置中配置 WorldServer INI；批量阵容只能写入已配置的服务器')
         return ini
 
     def start_batch(self, folder, wait=120.0):
@@ -273,12 +273,12 @@ class Units(Provider):
         capsule=self.workspace.providers['capsules']
         ini=self.config.get('server_ini')
         if not ini or not capsule.config.get('catalog'):
-            return {'available':False,'changes_applied':False,'message':'请先配置本机体宿主与扭蛋目录，才能检查获取闭环'}
+            return {'available':False,'changes_applied':False,'message':'请先在模块设置中配置服务端 INI 与扭蛋目录，才能检查获取途径'}
         rows=self.for_server(ini)
-        if not rows:return {'available':False,'changes_applied':False,'message':'请先确认并应用机体定义，再检查其获取途径'}
+        if not rows:return {'available':False,'changes_applied':False,'message':'请先确认并导入机体定义，再检查其获取途径'}
         from owner.units.repository import database_target_key
         if not capsule.config.get('server_ini') or database_target_key(Path(ini))!=database_target_key(Path(capsule.config['server_ini'])):
-            raise ValueError('获取途径和机体导入必须使用同一宿主数据库')
+            raise ValueError('扭蛋目录与机体导入必须连接同一个服务器数据库')
         app=capsule.get_engine()
         with app.store.lock:catalog,_=app.store.read()
         configuration=read_configuration(ini);tables=configuration['tables']
@@ -482,7 +482,7 @@ def sync_capsule_units(provider, expected, unit_ids=None):
                 raise ValueError('这些机体尚未登记到同一服务器：' + '、'.join(map(str, sorted(missing)[:10])))
             rows = [row for row in rows if row['unit_id'] in wanted]
         if not rows:
-            raise ValueError('没有已应用到同一 WorldServer 的机体发布。请先确认机体导入并选择相同服务器 INI')
+            raise ValueError('当前服务器尚无已确认导入的机体。请先在「机体导入」确认导入，并确保两边选择了同一个 WorldServer INI')
         catalog, raw = engine.store.read()
         engine.store._expect(catalog, expected)
         candidate = copy.deepcopy(catalog)
@@ -635,7 +635,7 @@ def create_project_activity_draft(provider,body):
     units=provider.workspace.providers['units'];engine=units.get_engine()
     ini=units.config.get('server_ini');capsule_ini=provider.config.get('server_ini')
     if not ini or not capsule_ini or database_target_key(Path(ini))!=database_target_key(Path(capsule_ini)):
-        raise ValueError('活动机台与机体资料必须配置同一宿主；先生成草稿，不会更改宿主')
+        raise ValueError('扭蛋机与机体导入必须连接同一台服务器数据库；生成草稿不会改动服务端数据')
     app=provider.get_engine()
     with app.store.lock,engine.lock:
         if body.get('project_id'):
@@ -643,7 +643,7 @@ def create_project_activity_draft(provider,body):
             if source['status']=='disabled' or model.content_revision(source)!=body.get('source_revision'):
                 raise ValueError('机体项目已变化或停用，请刷新后重选')
             if not source.get('published') or not source.get('published_server_result',source.get('server_result',{})).get('applied'):
-                raise ValueError('先完成机体的宿主登记，再生成以该机体为奖品的活动草稿；图片仍可提前复用')
+                raise ValueError('请先在「机体导入」确认并写入服务端，再以该机体作为奖品生成活动机草稿；图片与资料可提前在素材库复用')
             family=resolve_family(units,source['family_key'],None,ini)
         else:
             family=resolve_family(units,body['family_key'],None,ini)

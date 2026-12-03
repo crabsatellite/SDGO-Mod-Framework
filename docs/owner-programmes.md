@@ -8,22 +8,22 @@ An owner programme package locks an official framework baseline together with ex
 
 ## Publish from Manager
 
-1. **Select a baseline:** Open your authoring/maintainer client in Manager, go to **`更新`** (Updates) -> **`整合包维护与服主发布`** (Pack maintenance and owner publication), switch to **`服主 DIY`**, and adopt the official framework baseline you tested.
+1. **Select a baseline:** Open your authoring/maintainer client in Manager, go to **`更新`** (Updates) -> **`服主自制（DIY）与玩家更新包发布`** (Owner DIY & player update publishing), switch to **`服主 DIY`**, and adopt the official framework baseline you tested.
 2. **Install owner Mods:** Install your separately built owner Mods (`distribution=owner`) under `sdgo/owner-mods/<id>/`.
-3. **Publish programmes:** Scroll to **`发布本服程序`** (Publish owner programmes) and fill in:
-   - **`本服程序发布目录`** (Owner programme publish directory): an output directory for the programme package.
-   - **`本服程序镜像地址（每行一项）`** (Owner programme mirror URLs, one per line): player-accessible HTTPS, Git, or offline locations serving the same release.
-   - **`本服程序 Git 发布地址（可选）`** (Owner programme Git publish URL, optional) and **`本服程序分支`** (Owner programme branch, for example `owner-runtime/beta`).
+3. **Publish programmes:** Scroll to **`高级：发布自编译客户端补丁 DLL（本服程序包）`** (Advanced: publish self-compiled client patch DLLs — owner programme package) and fill in:
+   - **`本服程序包导出目录（请填客户端之外的文件夹）`** (Owner programme export directory, outside the client folder): an output directory for the programme package.
+   - **`本服程序包下载地址（每行一个）`** (Owner programme download URLs, one per line): player-accessible HTTPS, Git, or offline locations serving the same release.
+   - **`本服程序包 Git 推送地址（可选）`** (Owner programme Git push URL, optional) and **`本服程序包 Git 分支`** (Owner programme Git branch, for example `owner-runtime/beta`).
    - Select the Mods to include and choose **`本服测试版`** (Owner beta) or **`本服正式版`** (Owner stable).
-4. Click **`保存并发布本服程序`** (Save and publish owner programme).
-5. **Lock with content:** Under **`发布服主配置与内容`** (Publish owner config and content), click **`保存并导出服主配置档`** (Save and export owner profile) so the owner profile locks both this programme revision and your content. Advancing a programme branch alone does not bypass an earlier revision lock in the player's profile.
+4. Click **`保存并发布本服程序包`** (Save and publish owner programme package).
+5. **Lock with content:** Above, under **`发布服主配置与内容（推荐：日常更新机体、扭蛋、素材与参数）`** (Publish owner config and content), click **`保存并生成玩家配置档`** (Save and generate player profile) so the owner profile locks both this programme revision and your content. Advancing a programme branch alone does not bypass an earlier revision lock in the player's profile.
 
 ### Example: fictional `training_hud` patch
 
 Suppose an owner builds a fictional client HUD patch `training_hud` marked `distribution=owner` and installs it to `sdgo/owner-mods/training_hud/` on the authoring client:
 
-1. Under **`发布本服程序`**, set **`本服程序发布目录`** to `D:\ExampleFeed\training-programmes`, check `training_hud`, select **`本服测试版`**, and click **`保存并发布本服程序`**.
-2. Under **`发布服主配置与内容`**, export the profile to `D:\ExampleFeed\training`. The exported `server-profile.json` locks both the official baseline and the `training_hud` programme revision; players import only the single profile address under **`服主配置与内容更新`**.
+1. Under **`高级：发布自编译客户端补丁 DLL（本服程序包）`**, set **`本服程序包导出目录（请填客户端之外的文件夹）`** to `D:\ExampleFeed\training-programmes`, check `training_hud`, select **`本服测试版`**, and click **`保存并发布本服程序包`**.
+2. Under **`发布服主配置与内容（推荐：日常更新机体、扭蛋、素材与参数）`**, export the profile to `D:\ExampleFeed\training`. The exported `server-profile.json` locks both the official baseline and the `training_hud` programme revision; players import only the single profile address under **`玩家联机同步：安装并跟随服主配置`**.
 
 ## Distribution scopes
 
@@ -38,7 +38,7 @@ The owner's **`本服正式版`** / **`本服测试版`** channel is independent
 ## Troubleshooting
 
 - **Incompatible baseline rejected:** Select an official baseline that supports the owner-programme capability.
-- **Identity, channel, revision, or digest mismatch:** Fix the hosted release or matching mirror rather than swapping in another package.
+- **Identity, channel, revision, or digest mismatch:** Verify that the hosted release and every mirror serve identical files and revision metadata for the selected release.
 - **Rolling back a programme:** Publish a new configuration revision locking the previously accepted programme revision; reusing a revision number for different bytes or lowering a revision number automatically is rejected.
 - **Git access scope:** Source repositories and player distribution endpoints have different audiences—never put server secrets on another branch of a private Git repository readable by players.
 

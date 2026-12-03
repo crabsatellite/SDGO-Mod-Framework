@@ -16,9 +16,9 @@ With this fix active, the full room-view error reply is forwarded cleanly. Whene
 
 ## Installation and status
 
-Install the server framework package on every AgentServer serving players and restart those AgentServer processes; clients need no matching component. In SDGO Mod Manager it appears under **`修复归档`** (Fix archive) as **`房间视图错误转发修复`** with **`自动生效`** (Automatic) and no user settings.
+Install the server framework package on every AgentServer serving players and restart those AgentServer processes; clients need no matching component. In SDGO Mod Manager it appears under **`内置修复`** (Built-in Fixes) as **`房间视图错误转发修复`** with **`自动生效`** (Automatic) and no user settings.
 
-For troubleshooting, click **`显示开发信息`** (Show developer info) to temporarily toggle it off and restart AgentServer.
+For troubleshooting, click **`开发者选项`** (Developer Options) to temporarily toggle it off and restart AgentServer.
 
 ## Logs and troubleshooting
 

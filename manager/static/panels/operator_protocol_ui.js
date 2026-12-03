@@ -43,7 +43,7 @@ const bonusEditor=(title,value={})=>{
 
 export function createAbilitiesEditor(root,value,options={}){
  const heading=node('div',undefined,'section-heading');
- const copy=node('div');copy.append(node('h2','副官能力'),node('p','只编辑协议已经定义的原生奖励字段。扩展能力按登记名称保存，不根据字段名猜测效果。','note'));
+ const copy=node('div');copy.append(node('h2','副官能力'),node('p','编辑副官的结算加成与定时加成规则；扩展能力请使用服务端已登记的扩展名称。','note'));
  const mode=document.createElement('select');
  mode.append(new Option('沿用模板能力','inherit'),new Option('自定义能力','custom'));
  const modeLabel=node('label','能力模式','compact-field');modeLabel.append(mode);
@@ -88,7 +88,7 @@ export function createAbilitiesEditor(root,value,options={}){
  addTimed.onclick=()=>{if(timed.length<4){timed.push({start:'00:00',end:'00:00',gp_percent:0,unit_exp_percent:0,energy_save_percent:0});renderTimed();}};
 
  const extensionDetails=node('details',undefined,'ability-extensions'),summary=node('summary','协议扩展');
- const extensionHelp=node('p','JSON 键必须是服务端已登记的扩展名称。未登记名称会由后端拒绝；界面不会把未知字段标成已证实能力。','note');
+ const extensionHelp=node('p','填写服务端已登记的扩展能力名称与参数（JSON 对象格式）；未登记的名称会被服务端拒绝。','note');
  const registered=options.registered_extensions||[];
  if(registered.length)extensionHelp.append(document.createTextNode(' 当前登记：'+registered.join('、')));
  const extensions=document.createElement('textarea');extensions.rows=5;extensions.spellcheck=false;
@@ -135,7 +135,7 @@ export function createAbilitiesEditor(root,value,options={}){
 }
 
 const valueText=value=>{
- if(value===null)return 'null';
+ if(value===null)return '空';
  if(value===undefined)return '—';
  if(Array.isArray(value))return value.join('、')||'—';
  if(typeof value==='object')return JSON.stringify(value);
@@ -177,11 +177,11 @@ export function renderPackPreview(root,result){
   root.append(missing);
  }
  if(preview.base_dependencies?.length){
-  const warning=node('details',undefined,'notice warning');warning.append(node('summary','此包使用目标客户端的 '+preview.base_dependencies.length+' 项原生 fallback'));
+  const warning=node('details',undefined,'notice warning');warning.append(node('summary','此包将沿用目标客户端的 '+preview.base_dependencies.length+' 项原版副官素材'));
   warning.append(node('p',preview.base_dependencies.join('、'),'mono-wrap'));root.append(warning);
  }
  if(preview.resources?.profile){
-  const details=node('details');details.append(node('summary','资源角色 profile'),node('pre',JSON.stringify(preview.resources.profile,null,2),'protocol-json'));root.append(details);
+  const details=node('details');details.append(node('summary','素材槽位'),node('pre',JSON.stringify(preview.resources.profile,null,2),'protocol-json'));root.append(details);
  }
  if(preview.abilities)root.append(fact('能力层','包含'));
  if(preview.acquisition)root.append(fact('获取层','包含'));
@@ -197,11 +197,11 @@ export function renderDeveloperProtocol(root,protocol){
  const cards=node('div',undefined,'protocol-grid');
  for(const [key,title,text] of [
   ['resources','资源层','声明台词表、七个图像角色、出击语音及完整依赖。'],
-  ['abilities','能力层','使用已登记的能力 schema；未知扩展名称 fail-closed。'],
+  ['abilities','能力层','使用已登记的能力配置格式；未知扩展名称将被安全拒绝。'],
   ['acquisition','获取层','携带发放方式与掉落草稿，导入后仍需保存和应用。'],
   ['storefront','商城层','只预填商品草稿字段，创建时保持未上架。'],
  ]){
-  const card=node('section',undefined,'protocol-card');card.append(node('h3',title),node('p',text,'note'),node('code','layer version '+(layers[key]??'—')));cards.append(card);
+  const card=node('section',undefined,'protocol-card');card.append(node('h3',title),node('p',text,'note'),node('code','协议第 '+(layers[key]??'—')+' 版'));cards.append(card);
  }
  root.append(cards);
  if(Array.isArray(protocol?.sections)){
@@ -214,7 +214,7 @@ export function renderDeveloperProtocol(root,protocol){
  }
  const resources=node('section',undefined,'protocol-doc');
  resources.append(node('h3','资源格式与命名空间'),node('p','原生资源只允许 gdrs/数字.gdt、sprs/数字.spr、txrs/数字.txr、sdrs/数字.zsd。导入编译后改写到每个新副官自己的客户端资源命名空间，不覆盖模板默认文件。'));
- resources.append(node('p','台词表记录为 710 bytes；语音路径是 offset 502 与 602 的两个独立 50-wchar 字段。完整副官合同跟踪 39 个 row/variant 角色，同时保留表内其他有效事件。'));
+ resources.append(node('p','台词表会完整保留各事件的文字与两条独立语音路径，默认覆盖全部 39 个常用姿态与台词槽位，同时保留表内其他有效事件。'));
  const api=node('section',undefined,'protocol-doc');api.append(node('h3','Manager API'));
  const list=node('ul');
  for(const line of [
@@ -225,6 +225,6 @@ export function renderDeveloperProtocol(root,protocol){
   'GET /api/operators/{id}/share — 导出当前配置的 .opack。',
  ])list.append(node('li',line));
  api.append(list);root.append(resources,api);
- const extension=node('section',undefined,'protocol-doc');extension.append(node('h3','扩展方法'),node('p','version 1 的 required_features 必须为空。能力扩展使用目录中已登记的稳定命名空间，并由受信任的原生 Mod 通过 SDK 提供处理器；素材包不能自行登记或执行扩展。未知层版本、命名空间或处理器应 fail-closed。'));root.append(extension);
+ const extension=node('section',undefined,'protocol-doc');extension.append(node('h3','扩展方法'),node('p','version 1 的 required_features 必须为空。能力扩展使用目录中已登记的稳定命名空间，并由受信任的原生 Mod 通过 SDK 提供处理器；素材包不能自行登记或执行扩展。未知层版本、命名空间或处理器将被安全拒绝。'));root.append(extension);
  const raw=node('details');raw.append(node('summary','服务器返回的协议描述'),node('pre',JSON.stringify(protocol||{},null,2),'protocol-json'));root.append(raw);
 }

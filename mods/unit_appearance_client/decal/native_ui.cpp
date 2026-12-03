@@ -113,7 +113,7 @@ bool Page::Attach(void* service,void* source){
         const auto value=std::wstring(keys[i])+L"Value";ok=add(value.c_str(),L"",Action::none,{layout_.width-126,y,90,20})&&ok;}
     ok=add(L"SurfaceWrap",L"贴合拐角",Action::wrap,layout_.wrap)&&ok;ok=add(L"SurfacePattern",L"更换划痕",Action::pattern,layout_.pattern)&&ok;
     ok=add(L"SurfaceVisibility",L"显示当前图层",Action::visible,layout_.visible)&&ok;
-    ok=add(L"SurfaceNative",L"隐藏原生槽位",Action::hideNative,layout_.hideNative)&&ok;
+    ok=add(L"SurfaceNative",L"隐藏原版纹章",Action::hideNative,layout_.hideNative)&&ok;
     ok=add(L"SurfaceStatus",L"",Action::none,{24,470,layout_.width-60,20})&&ok;
     ok=add(L"SurfaceSave",L"保存外观",Action::save,layout_.save)&&ok;ok=add(L"SurfaceCancel",L"取消",Action::cancel,layout_.cancel)&&ok;
     if(!ok||!AdoptDraw()){for(auto& c:controls_)Put<std::uint8_t>(c.pointer,0x162,0);Detach();return false;}return true;
@@ -181,7 +181,7 @@ void Page::Render(bool edit,bool placing,unsigned id,bool busy,bool dirty,bool a
         if(c.action==Action::previous||c.action==Action::next){show=show&&(armed_||tab_!=Tab::properties)&&Count()>layout_.visibleRows;enable=!busy&&(c.action==Action::previous?Offset()>0:Offset()+layout_.visibleRows<Count());}
         if(c.action==Action::add||c.action==Action::duplicate||c.action==Action::remove){show=show&&!armed_&&tab_==Tab::layers;enable=enable&&a&&(c.action==Action::remove?selected!=nullptr:a->items.size()<policy_.maxLayers&&(c.action==Action::add||selected));}
         if(c.action>=Action::top&&c.action<=Action::bottom){show=show&&!armed_&&tab_==Tab::layers;enable=enable&&selected;}
-        if(c.action==Action::hideNative){show=show&&!armed_&&tab_==Tab::layers;Text(c,a&&a->hiddenNative?L"✓ 隐藏原生槽位":L"显示原生槽位");}
+        if(c.action==Action::hideNative){show=show&&!armed_&&tab_==Tab::layers;Text(c,a&&a->hiddenNative?L"✓ 隐藏原版纹章":L"显示原版纹章");}
         const bool property=c.action==Action::place||c.action==Action::orbit||c.action==Action::wrap||c.action==Action::pattern||c.action==Action::visible||c.name.rfind(L"SurfaceRotation",0)==0||c.name.rfind(L"SurfaceSize",0)==0||c.name.rfind(L"SurfaceWear",0)==0;
         if(property){show=show&&!armed_&&tab_==Tab::properties;enable=enable&&selected;if(c.action==Action::wrap||c.action==Action::pattern)enable=enable&&positioned;}
         if(c.action==Action::wrap)Text(c,selected&&selected->style.wrap?L"✓ 贴合拐角":L"平面投影");

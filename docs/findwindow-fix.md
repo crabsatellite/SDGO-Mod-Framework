@@ -22,9 +22,9 @@ With this fix active, calls from `GOnline.exe` and `SDPlus.dll` keep `SDPlus.dll
 
 ## Installation and status
 
-This fix installs automatically with the client framework (it requires the matching `sdgo\core.dll` for `HookSystemExport`) and takes effect after restarting the client. In SDGO Mod Manager it appears under **`修复归档`** (Fix archive) as **`输入法兼容修复`** with **`自动生效`** (Automatic) and no user settings.
+This fix installs automatically with the client framework (it requires the matching `sdgo\core.dll` for `HookSystemExport`) and takes effect after restarting the client. In SDGO Mod Manager it appears under **`内置修复`** (Built-in Fixes) as **`输入法兼容修复`** with **`自动生效`** (Automatic) and no user settings.
 
-For troubleshooting, click **`显示开发信息`** (Show developer info) to temporarily toggle it off (writing `findwindow_fix=0` under `[mods]` in `sdgo\sdgo.ini`) or open **`说明`** (Details) to enable **`诊断日志`** (`Trace`, which logs the returned handle for every external lookup instead of only the first one—without window names); restart the client to apply.
+For troubleshooting, click **`开发者选项`** (Developer Options) to temporarily toggle it off (writing `findwindow_fix=0` under `[mods]` in `sdgo\sdgo.ini`) or open **`说明`** (Details) to enable **`诊断日志`** (`Trace`, which logs the returned handle for every external lookup instead of only the first one—without window names); restart the client to apply.
 
 ## Logs and troubleshooting
 

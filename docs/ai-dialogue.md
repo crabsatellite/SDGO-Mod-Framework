@@ -24,10 +24,10 @@ All settings, `prompt.txt`, and `personas.json` reload automatically after click
 | **`启用 AI 互动台词`** | Off | Master switch; no API calls are made while off |
 | **`触发方式`** | **`按概率触发`** | **`按概率触发`** (`probability`) or **`每次符合条件的事件`** (`always`) |
 | **`每次事件触发概率（%）`** | `35` | Roll percentage (`0`–`100`) per eligible event |
-| **`谁能看到`** | **`仅自己可见`** | **`仅自己可见`** (`local`, private HUD only) or **`本局战斗频道（所有人可见）`** (`room`, battle chat) |
-| **`发言最短间隔（秒，0 为每次事件）`** | `8` | Minimum cooldown in seconds (`0`–`300`; `0` allows back-to-back events subject to concurrency/cap) |
-| **`每局 API 调用上限（含失败）`** | `24` | Max calls per battle (`1`–`1000`, including failed calls to prevent runaway retries) |
-| **`启用队友集火与掩护建议`** | On | Lets your assigned allied AI suggest focus-fire targets |
+| **`可见范围`** (Visibility) | **`仅自己可见`** | **`仅自己可见`** (`local`, private HUD only) or **`本局战斗频道（所有人可见）`** (`room`, battle chat) |
+| **`发言最短间隔（秒，0 = 无冷却限制）`** | `8` | Minimum cooldown in seconds (`0`–`300`; `0` allows back-to-back events subject to concurrency/cap) |
+| **`每局最多调用次数（含失败）`** (Mod settings label: **`每局最多调用次数（次，含失败，1–1000）`**) | `24` | Max calls per battle (`1`–`1000`, including failed calls to prevent runaway retries) |
+| **`启用队友集火和掩护建议`** | On | Lets your assigned allied AI suggest focus-fire targets |
 | **`DeepSeek API 地址`** | `https://api.deepseek.com` | API base URL (re-save your local key if you change this address) |
 | **`快速模型名称`** | `deepseek-flash` | Fast model name (runs with thinking disabled) |
 | **`台词语言`** | `简体中文` | Output language for generated lines |
@@ -35,7 +35,7 @@ All settings, `prompt.txt`, and `personas.json` reload automatically after click
 Additional panel controls:
 - **`本机 API`**: **`保存本机密钥`** / **`清除本机密钥`** (Save / Clear local key). Keys never leave your PC and are excluded from exported packages, owner content, and AI support summaries.
 - **Background service**: **`启动台词服务`** / **`停止台词服务`** (Start / Stop dialogue service). Stopping the service immediately halts new API requests.
-- **Editors**: **`角色与战况提示词`** (`prompt.txt`) and **`机体与机师设定（JSON）`** (`personas.json`).
+- **Editors**: **`角色与战况提示词`** (`prompt.txt`) and **`高级：机体与机师台词设定（JSON，选填）`** (`personas.json`).
 
 ## Scope & how dialogue appears
 
@@ -45,7 +45,7 @@ Additional panel controls:
 
 ## Customizing `personas.json` and `prompt.txt`
 
-Edit **`机体与机师设定（JSON）`** (`personas.json`) directly in the Manager panel to map specific unit IDs or name fragments to pilots, series, and personalities (`unit_ids` take priority over `name_patterns`; unmapped units fall back to an inferred series tone or generic soldier voice). Example based on the bundled `mods/ai_dialogue/personas.json`:
+Expand **`高级：机体与机师台词设定（JSON，选填）`** (`personas.json`) in the Manager panel to map specific unit IDs or name fragments to pilots, series, and personalities (`unit_ids` take priority over `name_patterns`; unmapped units fall back to an inferred series tone or generic soldier voice). Example based on the bundled `mods/ai_dialogue/personas.json`:
 
 ```json
 {

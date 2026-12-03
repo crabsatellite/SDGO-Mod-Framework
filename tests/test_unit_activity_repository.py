@@ -791,7 +791,7 @@ class RepositoryTests(unittest.TestCase):
         self.backend.tables["tbl_ItemMachineShareIdxPrime"][MACHINE_ID][0][
             "PNum"
         ] += 1
-        with self.assertRaisesRegex(ValueError, "账本外修改"):
+        with self.assertRaisesRegex(ValueError, "已被外部工具修改"):
             self.repository.verify(config())
 
     def test_foreign_row_in_any_native_table_blocks_registration(self):
@@ -812,7 +812,7 @@ class RepositoryTests(unittest.TestCase):
                 with patch.object(
                     activity_repository, "_connect", side_effect=fixture.connect
                 ):
-                    with self.assertRaisesRegex(ValueError, "已被原生"):
+                    with self.assertRaisesRegex(ValueError, "已被原版或其他机台占用"):
                         ActivityRepository(Path("private.ini")).preflight(
                             config()
                         )
@@ -848,7 +848,7 @@ class RepositoryTests(unittest.TestCase):
         self.backend.tables["tbl_ItemMachineShareIdxPrime"][MACHINE_ID][0][
             "CurPNum"
         ] = POOL_SIZE
-        with self.assertRaisesRegex(ValueError, "CurPNum"):
+        with self.assertRaisesRegex(ValueError, "当前序列位置"):
             self.repository.verify(config())
 
     def test_template_cas_change_between_review_and_write_rolls_back(self):
@@ -886,7 +886,7 @@ class RepositoryTests(unittest.TestCase):
         old_ledger = copy.deepcopy(self.backend.ledger[MACHINE_ID])
         self.backend.force_ledger_cas_failure = True
         revised = config(revision="d" * 64, price=300)
-        with self.assertRaisesRegex(ValueError, "CAS"):
+        with self.assertRaisesRegex(ValueError, "并发冲突"):
             self.apply(revised)
         self.assertEqual(
             self.backend.tables["tbl_ItemMachinePrice"][MACHINE_ID],
@@ -904,7 +904,7 @@ class RepositoryTests(unittest.TestCase):
         self.assertTrue(self.apply(revised)['applied'])
         self.assertTrue(self.repository.verify(revised)['verified'])
         self.backend.force_ledger_cas_failure=True
-        with self.assertRaisesRegex(ValueError,'CAS'):
+        with self.assertRaisesRegex(ValueError,'并发冲突'):
             self.apply(config(revision='e'*64,price=301))
 
     def test_renumber_preserves_native_sequence_pool_and_pinned_machine(self):
@@ -1001,7 +1001,7 @@ class RepositoryTests(unittest.TestCase):
         self.backend.user_machine_ids.add(MACHINE_ID)
         before = self.backend.snapshot()
         with self.assertRaisesRegex(
-            ValueError, "tbl_UserItemMachineList 将保持原样"
+            ValueError, "玩家机台抽取记录将保持原样"
         ):
             self.repository.renumber(target, MACHINE_ID)
         self.assertEqual(self.backend.snapshot(), before)
@@ -1013,7 +1013,7 @@ class RepositoryTests(unittest.TestCase):
         self.apply(source)
         changed = copy.deepcopy(target)
         changed["price"] += 1
-        with self.assertRaisesRegex(ValueError, "除 id/revision 外"):
+        with self.assertRaisesRegex(ValueError, "除编号与版本外"):
             self.repository.preflight_renumber(changed, MACHINE_ID)
         self.backend.tables["tbl_ItemMachinePrice"][target["id"]] = [
             {
@@ -1023,7 +1023,7 @@ class RepositoryTests(unittest.TestCase):
                 "Disable": 0,
             }
         ]
-        with self.assertRaisesRegex(ValueError, "目标 MachineID"):
+        with self.assertRaisesRegex(ValueError, "目标机台编号"):
             self.repository.preflight_renumber(target, MACHINE_ID)
         self.assertIn(MACHINE_ID, self.backend.ledger)
 
@@ -1032,7 +1032,7 @@ class RepositoryTests(unittest.TestCase):
         self.apply(source)
         self.backend.tables["tbl_ItemMachinePrime"][MACHINE_ID][0]["PNum"] += 2
         before = self.backend.snapshot()
-        with self.assertRaisesRegex(ValueError, "账本外修改"):
+        with self.assertRaisesRegex(ValueError, "已被外部工具修改"):
             self.repository.renumber(target, MACHINE_ID)
         self.assertEqual(self.backend.snapshot(), before)
 
@@ -1132,7 +1132,7 @@ class RepositoryTests(unittest.TestCase):
         self.backend.ledger[target["id"]]["OwnerKey"] = OWNER_KEY
 
         self.backend.ledger[target["id"]]["InstalledHash"] = "0" * 64
-        with self.assertRaisesRegex(ValueError, "账本外修改"):
+        with self.assertRaisesRegex(ValueError, "已被外部工具修改"):
             self.repository.preflight_renumber(revised, MACHINE_ID)
         state = {
             table: self.backend.tables[table][target["id"]]
@@ -1155,7 +1155,7 @@ class RepositoryTests(unittest.TestCase):
         revised["revision"] = "c" * 64
         revised["project_key"] = "fixture.other-project"
         with self.assertRaisesRegex(
-            ValueError, "不能更换 project、根机体或原生模板身份"
+            ValueError, "不允许变更所属项目、主机体或基础模板"
         ):
             self.repository.preflight_renumber(revised, MACHINE_ID)
 

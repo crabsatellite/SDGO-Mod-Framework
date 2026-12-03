@@ -350,7 +350,7 @@ def plan(controller,host,source):
     delegated={**authorized,'channel':declared['channel']}if authorized.get('transport')==declared.get('transport')else declared
     report(phase='framework')
     combined,effective,layers=runtime_layers.compose(controller,{**source,'framework':delegated},contract,root,entries,None,identity,shared_data=(folder/SHARED).read_bytes())
-    if layers['framework']['manifest'].get('capabilities',{}).get('runtime_profiles')!=1:raise ValueError('所选框架程序尚不支持通用服主配置档；保留现有客户端')
+    if layers['framework']['manifest'].get('capabilities',{}).get('runtime_profiles')!=1:raise ValueError('所选官方框架版本尚不支持通用服主配置档，已保留现有客户端')
     if layers.get('owner_programme'):
         for mod_id in layers['owner_programme']['manifest']['mods']:
             cfg=updates.read_ini((Path(layers['owner_programme']['bundle'])/'sdgo/owner-mods'/mod_id/'mod.ini').read_bytes())

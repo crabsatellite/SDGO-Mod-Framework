@@ -410,6 +410,42 @@ class Profiles(unittest.TestCase):
         plan=self.controller.plan(self.host);self.controller.install(self.host,plan['digest'])
         self.assertEqual(executable.read_bytes(),b'newer Manager with download progress')
 
+    def test_unbinding_client_source_to_starter_preserves_files_and_allows_rebinding(self):
+        from manager.client_runtime import ClientRuntime
+        from manager.owner_channel import OwnerChannels,mode
+        from manager.workspace import Workspace
+        workspace=Workspace(self.root/'frontend',self.root/'addons');self.addCleanup(workspace.close)
+        workspace.settings['hosts']=[self.host]
+        workspace.save_workspace()
+        plan=self.controller.plan(self.host);self.controller.install(self.host,plan['digest'])
+        self.assertTrue((self.game/'sdgo/client-source.json').is_file())
+        self.assertTrue((self.game/'sdgo/local-state/client-runtime.json').is_file())
+        other_repo=self.root/'content2';other_repo.mkdir()
+        other_profile={**self.profile,'source_id':'c'*32,'label':'Second owner'}
+        (other_repo/p.MANIFEST).write_bytes(storage.json_bytes(other_profile))
+        other={**self.source,'source_id':'c'*32,'label':'Second owner','feeds':['local+'+(other_repo/p.MANIFEST).as_uri()]}
+        other_marker=self.root/'other-source.json'
+        other_marker.write_bytes(storage.json_bytes(other))
+        controller=ClientRuntime(workspace)
+        with patch.object(controller,'start'),self.assertRaisesRegex(ValueError,'另一位服主'):
+            controller.bind_profile(self.host['id'],[],str(other_marker))
+        channels=OwnerChannels(workspace)
+        state=channels.configure(self.host['id'],{'mode':'starter'})
+        row=next(h for h in state['hosts']if h['id']==self.host['id'])
+        self.assertEqual(row['mode'],'starter')
+        self.assertFalse(row['complete_runtime'])
+        self.assertEqual(mode(self.host),'starter')
+        self.assertFalse((self.game/'sdgo/client-source.json').exists())
+        self.assertFalse((self.game/'sdgo/local-state/client-runtime.json').exists())
+        backups=list((channels.cache/'unbound').glob('*/client-source.json'))
+        self.assertEqual(len(backups),1)
+        self.assertEqual((self.game/'config.xml').read_bytes(),b'personal display preferences')
+        self.assertEqual((self.game/'sprs/new-unit.spr').read_bytes(),b'new custom unit')
+        with patch.object(controller,'start'):
+            controller.bind_profile(self.host['id'],[],str(other_marker))
+        self.assertEqual(storage.read_json(self.game/'sdgo/client-source.json')['source_id'],'c'*32)
+        self.assertEqual(mode(self.host),'player')
+
 
 class ReleaseTransport(unittest.TestCase):
     def test_exact_release_lock_uses_public_release_without_git(self):

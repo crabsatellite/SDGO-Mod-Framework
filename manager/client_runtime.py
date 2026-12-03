@@ -207,7 +207,7 @@ class ClientRuntime:
         from . import server_profiles,framework_source
         from .owner_channel import mode
         host=self.workspace.host(identity);root=Path(host['path']).resolve()
-        if host['role']!='client'or mode(host)=='owner':raise ValueError('在玩家客户端安装服主配置；服主编辑目录不会被覆盖')
+        if host['role']!='client'or mode(host)=='owner':raise ValueError('只能在玩家客户端安装服主配置；「服主 DIY」目录不会被覆盖')
         if offline:urls=['local+'+Path(offline).expanduser().resolve().as_uri()]
         if not isinstance(urls,list)or not 1<=len(urls)<=3:raise ValueError('填写服主配置地址或选择离线配置文件')
         errors=[]
@@ -228,7 +228,7 @@ class ClientRuntime:
                 if profile.get('schema_version')==2:source={**source,'manager_policy':'owner','channel':profile['channel']}
                 server_profiles.validate(profile,source);server_profiles.base_check(root,profile)
                 old=installed_source(root)
-                if old and old['source_id']!=source['source_id']:raise ValueError('先明确解除原服主绑定，再导入另一服主配置')
+                if old and old['source_id']!=source['source_id']:raise ValueError('当前客户端已绑定另一位服主的配置，请先点击「解除服主绑定（切回单机／官方默认）」，再导入新配置')
                 if self.operation_stop.is_set():raise InterruptedError('配置导入已取消')
                 with lease('host:'+str(root).casefold()):
                     marker=root/SOURCE
@@ -248,7 +248,7 @@ class ClientRuntime:
         from . import server_profiles,profile_publish,framework_source
         from .owner_channel import mode
         host=self.workspace.host(identity)
-        if host['role']!='client'or mode(host)!='owner':raise ValueError('服主在自己的编辑客户端发布配置档')
+        if host['role']!='client'or mode(host)!='owner':raise ValueError('请在设为「服主 DIY」的客户端目录发布配置档')
         output=Path(directory).expanduser().resolve()
         base=Path(host['path']).resolve()
         if not directory or not Path(directory).is_absolute()or output==output.parent or output.is_relative_to(base)or base.is_relative_to(output):raise ValueError('配置档发布目录须为客户端之外的绝对路径')

@@ -6,7 +6,7 @@ Add AI pilots to your team in co-op missions. They join at mission start, fight 
 
 ![Mission AI wingmen](coop-wingmen-demo.webp)
 
-- **Server owner configures:** room-command requirement, default wingman count, squad size, default pool level, and `lv1`–`lv5` pools under **`任务 AI 队友 · 服务端`** (Co-op mission wingmen · Server).
+- **Server owner configures:** room-command requirement, default wingman count, squad size, default pool level, and `lv1`–`lv5` pools under **`任务 AI 队友 · 对战服务端`** (Co-op mission wingmen · Battle Server).
 - **Players & hosts configure:** room-title commands (host) and optional enemy targeting behavior under **`任务 AI 队友 · 客户端`** (Co-op mission wingmen · Client). Players receive `mission_ai` from the server owner's client package or update.
 
 | Component | Installed on | Role |
@@ -33,8 +33,8 @@ Put a command in the co-op mission room title; changes apply starting from the n
 ### Key rules in mission play
 
 - **Lives & failure:** By default (`player`), wingmen share the mission's player life allowance. Add `inf` after `!ai` for unlimited AI respawns (native respawn delay still applies, and AI can respawn while humans are waiting). However, **as soon as all humans run out of native lives, the mission fails immediately** even if AI wingmen are still alive; objective, protected-target, and timer rules remain unchanged.
-- **Squad size:** Total players never exceed **`任务总席位`** (Squad size, default `4`): wingmen = `SquadSize` minus humans, or fewer if `!aiN` asks for fewer.
-- **Pools (`lv1`–`lv5`):** Without `lvN`, rooms use **`默认 AI 等级`** (Default AI level, default `2`). Default pools draw from the game's AI battle bots:
+- **Squad size:** Total players never exceed **`任务总席位上限（1–4 名，含真人与 AI）`** (Squad size limit, `1`–`4`, default `4`): wingmen = `SquadSize` minus humans, or fewer if `!aiN` asks for fewer.
+- **Pools (`lv1`–`lv5`):** Without `lvN`, rooms use **`默认 AI 等级（1–5，对应下方 1–5 级机体池）`** (Default AI level, `1`–`5`, default `2`). Default pools draw from the game's AI battle bots:
   - `lv1`: Dynames, Nadleeh, Exia, Sword Calamity, Launcher/Sword Strike, Deathscythe Hell, Blitz, Berga-Giros, Palace Athene.
   - `lv2`: Brave, Blu Duel, Aile Strike, Vigna Ghina, Gundam (MC), Hyaku Shiki.
   - `lv3`: Mobile armors (Val-Walo, Big-Zam, Psycho Gundam, Apsalus II).
@@ -43,33 +43,33 @@ Put a command in the co-op mission room title; changes apply starting from the n
 
 ### Long titles and combined commands
 
-With [extended room titles](room-titles.md) enabled across client, Agent, and Battle servers, `coop_ai` reads commands from the full title (up to 128 Unicode scalars / 512 UTF-8 bytes), e.g., `Weekend mission with friends !ai3 lv4 !rand`. With [per-round random loadouts](room-random.md) enabled, humans randomize each round while wingmen keep their pools. Keep `lv4`, `inf`, or `player` after `!ai` and before `!rand`. Without the title extension, the native 20-byte limit applies. See [combined commands](room-commands.md).
+With [extended room titles](room-titles.md) enabled across client, Agent, and Battle servers, `coop_ai` reads commands from the full title (up to 128 characters, at most 512 UTF-8 bytes), e.g., `Weekend mission with friends !ai3 lv4 !rand`. With [per-round random loadouts](room-random.md) enabled, humans randomize each round while wingmen keep their pools. Keep `lv4`, `inf`, or `player` after `!ai` and before `!rand`. Without the title extension, the native 20-byte limit applies. See [combined commands](room-commands.md).
 
 ## Settings in Mod Manager
 
-### BattleServer (`任务 AI 队友 · 服务端`)
+### BattleServer (`任务 AI 队友 · 对战服务端`)
 
 1. Open SDGO Mod Manager, select your BattleServer directory, and go to **`游戏功能`** (Game features).
-2. Open **`任务 AI 队友 · 服务端`** (Co-op mission wingmen · Server) → **`设置`** (Settings):
+2. Open **`任务 AI 队友 · 对战服务端`** (Co-op mission wingmen · Battle Server) → **`设置`** (Settings):
    - **`仅带 !ai 的房间启用`** (Require `!ai` in room title): enabled by default. Turn off to add wingmen to every co-op mission automatically.
-   - **`默认队友数量`** (Default wingman count): `0`–`3` (default `0`, which fills all free slots).
-   - **`任务总席位`** (Squad size): `1`–`4` (default `4`).
-   - **`默认 AI 等级`** (Default AI level): `1`–`5` (default `2`) when no `lvN` is in the title.
-   - **`等级 1 机体池`** – **`等级 5 机体池`** (Level 1–5 unit pools): comma-separated NPC IDs.
+   - **`默认队友数量（0–3 名，0 = 仅按房名 !aiN 添加）`** (Default wingman count): `0`–`3` (default `0`, which fills all free slots unless `!aiN` specifies a count).
+   - **`任务总席位上限（1–4 名，含真人与 AI）`** (Squad size limit): `1`–`4` (default `4`).
+   - **`默认 AI 等级（1–5，对应下方 1–5 级机体池）`** (Default AI level): `1`–`5` (default `2`) when no `lvN` is in the title.
+   - **`等级 1 机体池（逗号分隔 NPC 编号）`** – **`等级 5 机体池（逗号分隔 NPC 编号）`** (Level 1–5 unit pools): comma-separated NPC IDs.
 3. Click **`保存设置`** (Save settings) and **restart the BattleServer**.
 
 > **Owner recipe — Auto-fill wingmen in every mission without `!ai`:**
-> Under **`任务 AI 队友 · 服务端`**, turn **off** **`仅带 !ai 的房间启用`**, keep **`默认队友数量`** at `0` and **`任务总席位`** at `4`, click **`保存设置`**, and restart the BattleServer. Every co-op mission will now automatically fill empty slots with AI wingmen (e.g., 1 human gets 3 wingmen; 2 humans get 2 wingmen), while hosts can still write `!ai2`, `!ai3 lv4 inf`, etc. in the title when they want a specific count or rule.
+> Under **`任务 AI 队友 · 对战服务端`**, turn **off** **`仅带 !ai 的房间启用`**, keep **`默认队友数量（0–3 名，0 = 仅按房名 !aiN 添加）`** at `0` and **`任务总席位上限（1–4 名，含真人与 AI）`** at `4`, click **`保存设置`**, and restart the BattleServer. Every co-op mission will now automatically fill empty slots with AI wingmen (e.g., 1 human gets 3 wingmen; 2 humans get 2 wingmen), while hosts can still write `!ai2`, `!ai3 lv4 inf`, etc. in the title when they want a specific count or rule.
 
 ### Client (`任务 AI 队友 · 客户端`)
 
 1. Open SDGO Mod Manager, select the game client, and go to **`游戏功能`** (Game features).
 2. Open **`任务 AI 队友 · 客户端`** (Co-op mission wingmen · Client) → **`设置`** (Settings):
    - **`敌人可以攻击 AI 队友`** (Enemies can target AI wingmen): enabled by default; lets enemies switch to a wingman closer than their current target.
-   - **`敌人索敌距离`** (Enemy aggro range): default `2500`; farthest distance at which an enemy switches to a wingman.
+   - **`敌人索敌距离（游戏距离单位，0–100000，默认 2500）`** (Enemy aggro range): `0`–`100000` (default `2500`); farthest distance at which an enemy switches to a wingman.
 3. Click **`保存设置`** (Save settings). Both settings are marked **`即时生效`** (Hot reload) and take effect within **2 seconds**, even mid-mission.
 
-Developer log switches (**`记录房间日志`** on server, **`记录 AI 战斗日志`** on client) appear after clicking **`显示开发信息`** (Show developer info).
+Developer log switches (**`记录房间日志`** on server, **`记录 AI 战斗日志`** on client) appear after clicking **`开发者选项`** (Developer Options).
 
 <a id="adding-more-bot-units"></a>
 ## Adding more bot units

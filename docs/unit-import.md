@@ -31,26 +31,26 @@ Both recipes live in [`mods/unit_catalog/default-presets.json`](../mods/unit_cat
 
 ## Workspace setup
 
-Open `SDGO Mod Manager.exe`, select **`机体导入`** (Unit import) in the sidebar, expand the top **`先选择游戏目录与现有配置`** / **`目录与配置位置`** card, and configure:
+Open `SDGO Mod Manager.exe`, select **`机体导入`** (Unit import) in the sidebar, expand the top **`第一步：设置配置文件与游戏／服务器路径`** (Step 1: Set config file & game/server paths) / **`工作目录与配置文件路径（点此修改）`** (Working dir & config file paths — click to edit) card, and configure:
 
 - **`机体制作工作区（可沿用已有目录）`** (Unit authoring workspace): Select an existing folder with `unit-families.json` to keep its drafts, IDs, and history, or leave empty to use `data/units`.
 - **`配套客户端目录`** (Matching client folder): The compatible client matching your server.
 - **`WorldServer INI（留空只生成离线发布物）`** (WorldServer INI): Leave empty for offline authoring only (reads local database settings; credentials never enter player packages).
-- *(Developer fields)*: Click **`显示开发信息`** (Show developer info) in the bottom-left sidebar to reveal **`原生定义快照目录`** (`snapshot`), **`机体客户端 DLL（用于导出）`** (`module_binary`), and **`7-Zip 程序（可选）`** (`archive_executable`, used for `.rar` extraction).
+- *(Developer fields)*: Open **`开发者选项`** (Developer Options) in the bottom-left sidebar to reveal **`原生定义快照目录`** (`snapshot`), **`机体客户端 DLL（用于导出）`** (`module_binary`), and **`7-Zip 程序（可选）`** (`archive_executable`, used for `.rar` extraction).
 
 Click **`保存位置设置`** (Save locations).
 
 ## Single-unit RAR/ZIP import workflow
 
 1. **Parse an archive**: Drag and drop a `.rar`, `.zip`, or `.sdunit.zip` into the upload zone or click **`选择文件并解析`** (Select file & parse). IDs and fields are read from the internal BIN records, not filenames.
-2. **Choose root form & profile**: Single-form units (`0` target) are detected automatically; multi-form units let you pick **`机库根形态 *`** (Hangar root form) and **`原生行为配置 *`** (Native behavior profile).
-3. **Fill definitions & item text**: Decoded stats stay read-only; fill empty server fields manually, upload a typed JSON (**`补充服务端定义`**), or pick a stock template (templates fill empty fields only). Pick **`原生机体类目模板 *`** and fill **`性能说明`** (Description) and **`使用说明`** (Usage, up to 99 chars each; template text from another unit is never reused).
+2. **Choose root form & profile**: Single-form units (`0` target) are detected automatically; multi-form units let you pick **`机库根形态 *`** (Hangar root form) and **`形态与变形方式`** (Forms & transform mode).
+3. **Fill definitions & item text**: Decoded stats stay read-only; fill empty server fields manually, upload a typed JSON (**`补充服务端定义`**), or pick a stock template (templates fill empty fields only). Pick **`物品类目参考模板`** (Item category reference template) and fill **`性能说明`** (Description) and **`使用说明`** (Usage, up to 99 chars each; template text from another unit is never reused).
 4. **Resolve dependencies**: Review **`缺失项与校验问题`** and upload missing models, animations, textures, effects, SPRs, or weapon/skill files under **`补充依赖文件`**. (If a skill in slot 1 or 2 is missing and you intentionally choose to drop it, use **`移除缺失技能 … 后导入`**; for adding new skills without removing them, use the batch route in [custom skill import](unit-skill-import.md).)
-5. **Preview in game (optional)**: Click **`保存草稿`** (Save draft), then **`准备独立预览副本`** (Prepare standalone preview copy) -> **`打开原生预览客户端`** (Open native preview client) to inspect the unit in the game's shop unit view and capsule preview without touching the server (`**检查原生 UI 回执**` / **`清理过期预览副本**`).
-6. **Confirm icons & import**: Select or upload shop and capsule PNGs (`<= 8 MiB`, `1–2048` px), switch to **`由所选源图生成`** if replacing borrowed stock artwork, tick **`我已核对本版本生成的商城图标。`** and **`我已核对本版本生成的扭蛋图标。`**, click **`保存草稿`**, and click **`确认图标并导入`** (Confirm icons and import).
+5. **Preview in game (optional)**: Click **`保存草稿`** (Save draft), then **`准备测试预览环境`** (Prepare test preview environment) -> **`启动测试客户端试看`** (Launch test client preview) to inspect the unit in the game's shop unit view and capsule preview without touching the server (**`读取测试客户端试看结果`** (Read test-client preview result) / **`清理过期预览文件`** (Clean up expired preview files)).
+6. **Confirm icons & import**: Select or upload shop and capsule PNGs (`<= 8 MiB`, `1–2048` px), switch to **`由所选源图生成对应尺寸`** (Generate target dimensions from selected source image) if replacing borrowed stock artwork, tick **`我已核对本版本生成的商城图标。`** and **`我已核对本版本生成的扭蛋图标。`**, click **`保存草稿`**, and click **`确认并导入`** (Confirm and import).
 
 - **With `WorldServer INI`**: Writes unit, weapon, name, and item-category definitions in one SQL transaction (refresh native service caches as prompted; multi-form graphs apply through the batch controller).
-- **Offline**: Updates the workspace catalog and enables **`服务端计划`** (owner-only server ZIP) and **`玩家客户端包`** (player client ZIP) downloads.
+- **Offline**: Updates the workspace catalog and enables **`下载服务端计划`** (Download server plan, owner-only server ZIP) and **`下载玩家客户端包`** (Download player client package, player client ZIP).
 
 ## Multi-form profiles & applying a batch roster to the server
 
@@ -71,10 +71,10 @@ Single, two-form, three-stage, and general directed families share one protocol:
 Complete protocol publications (including single-family packages with new skills, or multi-family rosters) contain `server-plan.json`, `form-graph-requests.json`, and `package/`:
 
 1. Set **`WorldServer INI`** in **`机体导入`**. The roster applies to that `WorldServer` and its sibling `BattleServer`, `AgentServer`, and `StoreServer` folders.
-2. Under **`批量阵容服务端应用（Beta）`**, pick the publication folder (**`选择目录…`**) and click **`只读预检`** (Read-only preflight). It inspects without writing: family counts, shared skill/funnel/affiliation diffs, BattleServer `unit_catalog_server` readiness, running services, and any refused families.
+2. Under **`批量阵容服务端应用（Beta）：整批机体发布包与含新技能机体部署`** (Batch roster server apply (Beta): full unit release packages & new-skill deployments), pick the publication folder (**`选择目录…`**) and click **`1. 写入前检查`** (Pre-write check). It inspects without writing: family counts, shared skill/funnel/affiliation diffs, BattleServer `unit_catalog_server` readiness, running services, and any refused families.
 3. **Stop every native service in the group yourself** (Manager never stops or starts game processes).
-4. Click **`停服后应用…`** (Apply after stopping) and confirm the change review dialog. Manager writes shared skills/funnels/affiliations, applies each family in dependency order, compiles `form-graphs.bin` and `unit-form-authority.bin` onto each BattleServer, and enables `unit_catalog_server`.
-5. Click **`读回核对`** (Readback check) to confirm alignment, then restart the server group and distribute **`玩家客户端包`** (`SDGO-UnitCatalog` / `Install-UnitCatalog.ps1 -ClientRoot D:/Games/SDGO`).
+4. Click **`2. 写入服务端（需先停服）`** (Write to server, stop server first) and confirm the change review dialog. Manager writes shared skills/funnels/affiliations, applies each family in dependency order, compiles `form-graphs.bin` and `unit-form-authority.bin` onto each BattleServer, and enables `unit_catalog_server`.
+5. Click **`3. 核对服务端数据`** (Verify server data) to confirm alignment, then restart the server group and distribute the player client package from **`下载玩家客户端包`** (`SDGO-UnitImport-Client.zip` / `Install-UnitCatalog.ps1 -ClientRoot D:/Games/SDGO`).
 
 Batch apply automatically registers the publication for shop/capsule use; if applied externally, click **`登记给扭蛋机和商城`** (Register for capsules and shop).
 
@@ -86,7 +86,7 @@ Confirming an import **never grants units, lists shop offers, or adds gacha slot
 - **Fixed / custom capsules**: In **`机体导入`**, click **`同步已确认机体与扭蛋头像`** (Sync confirmed units & portraits), then configure slots, prices, and weights in **`扭蛋机`**, compile, and apply. (Imported C/B/A roots can enter custom ordinary slots; S-rank candidates follow SR/SS rules.)
 - **Dedicated activity machines**: Open **`扭蛋机`** -> **`独立活动扭蛋机`** -> **`批量阵容的 S 级机体`** to draft activity pools and swap `361×322` posters (**`更换活动海报`** / **`上传正式海报`**).
 - **Blueprints & Ace pilots**: Blueprint recipes (3–5 materials) and optional `metadata.ace_pilot` overrides can be authored in unit projects; see [collection capsule](collection-capsule.md) and [unit acquisition sources](acquisition-sources.md) for encyclopedia integration, and [custom skill import](unit-skill-import.md) for adding new kind-13 skills and weapon callbacks.
-- **Player distribution**: Close the game and import **`玩家客户端包`** in Manager's **`游戏功能` → `导入配置包`**, or run `powershell -NoProfile -ExecutionPolicy Bypass -File Install-UnitCatalog.ps1 -ClientRoot D:/Games/SDGO` (`-Uninstall` to remove). Keep workspace backups of drafts, IDs, and receipts.
+- **Player distribution**: Close the game and import the ZIP from **`下载玩家客户端包`** in Manager's **`游戏功能` → `导入功能扩展包`** (Import Feature Pack), or run `powershell -NoProfile -ExecutionPolicy Bypass -File Install-UnitCatalog.ps1 -ClientRoot D:/Games/SDGO` (`-Uninstall` to remove). Keep workspace backups of drafts, IDs, and receipts.
 
 ## Technical details
 

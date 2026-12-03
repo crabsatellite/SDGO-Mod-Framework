@@ -16,7 +16,7 @@ Prices, currencies, purchase requirements, product records, and server checks ar
 
 ## Installation and controls
 
-Install through the server owner's client package or update (or Mod Manager). Unlike automatic fixes in **`修复归档`** (Fix archive), this Mod appears directly under **`游戏功能`** (Game features) as **`商城图片文字汉化`** with a simple ON/OFF toggle (enabled by default) and no extra parameters.
+Install through the server owner's client package or update (or Mod Manager). Unlike automatic fixes in **`内置修复`** (Built-in Fixes), this Mod appears directly under **`游戏功能`** (Game features) as **`商城图片文字汉化`** with a simple ON/OFF toggle (enabled by default) and no extra parameters.
 
 Toggle it on or off in **`游戏功能`** and restart the client for the change to take effect.
 

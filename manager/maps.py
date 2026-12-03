@@ -17,7 +17,7 @@ from .providers import Provider, ZipDownload
 EXAMPLES = {
     'twin-valley-fortress': {
         'name': {'zh': '双谷要塞 · 奥德萨作战', 'en': 'Twin Valley Fortress · Operation Odessa'},
-        'description': 'OPEN 默认任务包：4 档难度、8 人进场、分难度 HP、友军撤退与发射井倒计时终局。',
+        'description': '内置示例任务包：4 档难度、8 人进场、分难度 HP、友军撤退与发射井倒计时终局。',
         'path': 'examples/maps/twin-valley-fortress',
         'bundled': 'examples/maps/twin-valley-fortress',
         'map_json': 'd884a6a969f90c84bf2cdd81b817ec267c6e50ab00ce7f313bc8034e67a4a024',
@@ -405,7 +405,7 @@ class Maps(Provider):
                 runtime = server.apply_runtime_policy(plan, self._server_ini())
                 result['runtime_policy'] = runtime
                 if runtime['status'] == 'topology_error':
-                    message = ('服务端地图与任务行已写入；无法检查 BattleServer 拓扑，未改动节奏策略配置：' +
+                    message = ('服务端地图与任务行已写入；无法检查 BattleServer 配置结构，未改动节奏策略配置：' +
                                runtime['topology_error'])
                 elif runtime['status'] == 'pending_programme_deployment':
                     message = ('服务端地图与任务行已写入；导入任务节奏仍为原生等待。请先在 ' +

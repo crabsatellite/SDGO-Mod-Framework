@@ -155,7 +155,7 @@ def _integer(value: Any, label: str, minimum: int, maximum: int) -> int:
 def normalize_config(value: Any) -> dict[str, Any]:
     """Validate the complete reviewed activity declaration."""
     if not isinstance(value, Mapping) or set(value) != _CONFIG_FIELDS:
-        raise ValueError("活动机台配置字段与 schema v1 不一致")
+        raise ValueError("活动机台配置字段与当前版本要求不一致")
     if value["schema_version"] != SCHEMA_VERSION:
         raise ValueError("不支持的活动机台配置版本")
     machine_id = value["id"]
@@ -167,10 +167,10 @@ def normalize_config(value: Any) -> dict[str, Any]:
     unit_id = _integer(value["unit_id"], "活动机体编号", 1, 9_999_999)
     project_key = value["project_key"]
     if not isinstance(project_key, str) or _PROJECT.fullmatch(project_key) is None:
-        raise ValueError("活动机台 project_key 无效")
+        raise ValueError("活动机台项目标识无效")
     revision = value["revision"]
     if not isinstance(revision, str) or _HASH.fullmatch(revision) is None:
-        raise ValueError("活动机台 revision 必须是小写 SHA-256")
+        raise ValueError("活动机台配置版本号必须是小写 SHA-256")
     currency_type = value["currency_type"]
     if type(currency_type) is not int or currency_type not in (0, 2):
         raise ValueError("活动机台货币类型只支持 0 或 2")
@@ -195,7 +195,7 @@ def normalize_config(value: Any) -> dict[str, Any]:
         if not isinstance(supplied, Mapping) or set(supplied) != _POOL_FIELDS:
             raise ValueError(f"活动机台奖池第 {index + 1} 项字段无效")
         category_id = _integer(
-            supplied["category_id"], "奖池 CategoryID", 1, 2_147_483_647
+            supplied["category_id"], "奖池物品类别编号", 1, 2_147_483_647
         )
         amount = _integer(supplied["amount"], "奖池数量", 1, 2_147_483_647)
         entries = _integer(supplied["entries"], "奖池概率份数", 1, POOL_SIZE)
@@ -309,10 +309,10 @@ def _validate_template(
         for row in ordered[table]
     }
     if len(machine_ids) != 1:
-        raise ValueError("原生活动机台五表 MachineID 不一致")
+        raise ValueError("原生活动机台五表机台编号不一致")
     machine_id = next(iter(machine_ids))
     if expected_machine_id is not None and machine_id != expected_machine_id:
-        raise ValueError("原生活动机台读回了错误的 MachineID")
+        raise ValueError("原生活动机台读回了错误的机台编号")
     price = ordered["tbl_ItemMachinePrice"][0]
     if (
         _as_native_int(price["Type"], "tbl_ItemMachinePrice.Type") not in (0, 2)
@@ -345,25 +345,25 @@ def _validate_template(
         for row in prime_rows
     ]
     if prime_indices != list(range(1, PRIME_COUNT + 1)):
-        raise ValueError("原生活动机台模板的 Prime 索引不连续")
+        raise ValueError("原生活动机台模板的序列索引不连续")
     if any(
         _as_native_int(row["PNum"], "tbl_ItemMachinePrime.PNum") <= 0
         for row in prime_rows
     ):
-        raise ValueError("原生活动机台模板含无效 Prime")
+        raise ValueError("原生活动机台模板含无效序列号")
     condition = ordered["tbl_ItemMachineConditionList"][0]
     if _as_native_int(condition["TableSize1"], "TableSize1") != POOL_SIZE:
-        raise ValueError("原生活动机台模板 TableSize1 不是 10000")
+        raise ValueError("原生活动机台模板奖池容量不是 10000")
     for column in CONDITION_COLUMNS[1:]:
         _as_native_int(condition[column], f"tbl_ItemMachineConditionList.{column}")
     share = ordered["tbl_ItemMachineShareIdxPrime"][0]
     if _as_native_int(share["PNum"], "tbl_ItemMachineShareIdxPrime.PNum") <= 0:
-        raise ValueError("原生活动机台模板 Share PNum 无效")
+        raise ValueError("原生活动机台模板共享序号无效")
     cur_pnum = _as_native_int(
         share["CurPNum"], "tbl_ItemMachineShareIdxPrime.CurPNum"
     )
     if not 0 <= cur_pnum < POOL_SIZE:
-        raise ValueError("原生活动机台 CurPNum 超出 TableSize1")
+        raise ValueError("原生活动机台当前序列位置超出奖池容量")
 
 
 def _state_presence(state: Mapping[str, Sequence[Mapping[str, Any]]]) -> dict[str, int]:
@@ -386,7 +386,7 @@ def _runtime_observation(
     table_size = _as_native_int(condition["TableSize1"], "TableSize1")
     cur_pnum = _as_native_int(share["CurPNum"], "CurPNum")
     if not 0 <= cur_pnum < table_size:
-        raise ValueError("活动机台 CurPNum 超出原生序列表范围")
+        raise ValueError("活动机台当前序列位置超出原生序列表范围")
     return {
         "share_cur_pnum": cur_pnum,
         "table_size": table_size,
@@ -477,7 +477,7 @@ ORDER BY c.column_id
     if actual != LEDGER_SCHEMA:
         raise ValueError("活动机台所有权账本结构与支持版本不一致")
     if _ledger_owner(cursor) != OWNER_PROPERTY:
-        raise ValueError("活动机台所有权账本属于其他组件或缺少 owner 标记")
+        raise ValueError("活动机台所有权账本属于其他组件或缺少所有权标记")
 
 
 def _ensure_ledger(cursor) -> None:
@@ -582,7 +582,7 @@ def _fetch_lookups(cursor, config: Mapping[str, Any], *, locked: bool) -> dict[i
         config["unit_id"],
     ).fetchone()
     if unit is None:
-        raise ValueError("活动机台根机体尚未登记到 tbl_Units")
+        raise ValueError("活动机台根机体尚未登记到服务端机体表")
     category_ids = [row["category_id"] for row in config["pool"]]
     placeholders = ",".join("?" for _ in category_ids)
     rows = cursor.execute(
@@ -619,7 +619,7 @@ def _fetch_lookups(cursor, config: Mapping[str, Any], *, locked: bool) -> dict[i
             or len(name) > 50
             or "\0" in name
         ):
-            raise ValueError(f"活动机台奖品名称无法写入原生 ItemName：{category_id}")
+            raise ValueError(f"活动机台奖品名称长度或格式不符合服务端要求：{category_id}")
         if category_class == 11 and row["RefIndex"] == config["unit_id"]:
             root_category = True
     if not root_category:
@@ -640,7 +640,7 @@ def expand_pool(
             raise ValueError(f"活动机台奖池缺少物品类别：{entry['category_id']}")
         name = category.get("Name")
         if not isinstance(name, str) or not name or len(name) > 50 or "\0" in name:
-            raise ValueError("活动机台 ItemName 无效")
+            raise ValueError("活动机台奖品名称无效")
         rewards.append(
             {
                 "category_id": entry["category_id"],
@@ -769,24 +769,24 @@ def _validate_ownership(
     has_rows = any(presence.values())
     if ledger is None:
         if has_rows:
-            raise ValueError("目标 MachineID 已被原生或其他内容占用")
+            raise ValueError("目标机台编号已被原版或其他机台占用")
         return None
     if ledger["OwnerKey"] != OWNER_KEY:
-        raise ValueError("目标 MachineID 属于其他活动机台提供者")
+        raise ValueError("目标机台编号属于其他活动机台提供者")
     if (
         ledger["ProjectKey"] != config["project_key"]
         or ledger["UnitID"] != config["unit_id"]
         or ledger["TemplateMachineID"] != config["template_machine_id"]
     ):
-        raise ValueError("活动机台不能更换 project、根机体或原生模板身份")
+        raise ValueError("已登记的活动机台不允许变更所属项目、主机体或基础模板")
     if ledger["PoolSize"] != POOL_SIZE:
         raise ValueError("既有活动机台奖池大小不是 10000，拒绝重置玩家状态")
     if not has_rows:
-        raise ValueError("活动机台账本存在但原生五表记录缺失")
+        raise ValueError("活动机台所有权账本存在，但服务端数据库五表记录缺失")
     _validate_owned_state(current, machine_id=config["id"])
     digest = canonical_state_hash(current)
     if digest != ledger["InstalledHash"].lower():
-        raise ValueError("活动机台原生五表已在所有权账本外修改")
+        raise ValueError("服务端数据库中的活动机台数据已被外部工具修改，为防覆盖已拒绝写入")
     _stored_source(ledger)
     return digest
 
@@ -810,7 +810,7 @@ def _validate_identity_ledger(
         config["id"],
     ).fetchall()
     if rows:
-        raise ValueError("活动机台 project_key 或根机体已绑定其他 MachineID")
+        raise ValueError("活动机台项目或根机体已绑定其他机台编号")
 
 
 def _inspect(cursor, config: Mapping[str, Any], *, locked: bool) -> dict[str, Any]:
@@ -973,7 +973,7 @@ def _append_ledger_text(cursor, config, installed_hash, field, text):
             "SELECT @@ROWCOUNT AS AffectedRows;",
             *batch, config["id"], installed_hash, config["revision"],
         )
-        _cas_one(cursor,"活动机台来源收据分段写入 CAS 失败")
+        _cas_one(cursor,"保存活动机台来源记录时发生并发冲突，请重试")
 
 
 def _upsert_ledger(cursor, inspection: Mapping[str, Any], installed_hash: str) -> None:
@@ -1015,7 +1015,7 @@ SELECT @@ROWCOUNT AS AffectedRows;
             config["id"],
             inspection["ledger"]["InstalledHash"],
         )
-        _cas_one(cursor,"活动机台账本 CAS 更新失败")
+        _cas_one(cursor,"更新活动机台管理账本时发生并发冲突，请重试")
     for field, key in (("ConfigJson", "config_json"), ("SourceJson", "source_json")):
         _append_ledger_text(cursor, config, installed_hash, field, inspection[key])
 
@@ -1034,10 +1034,10 @@ def _ledger_config(
     try:
         raw = json.loads(ledger["ConfigJson"])
     except (TypeError, json.JSONDecodeError):
-        raise ValueError(f"{subject}账本 ConfigJson 损坏") from None
+        raise ValueError(f"{subject}账本配置内容损坏") from None
     config = normalize_config(raw)
     if config["id"] != machine_id:
-        raise ValueError(f"{subject}账本 ConfigJson 的 MachineID 不一致")
+        raise ValueError(f"{subject}账本配置的机台编号不一致")
     if (
         ledger["Revision"] != config["revision"]
         or ledger["ProjectKey"] != config["project_key"]
@@ -1045,7 +1045,7 @@ def _ledger_config(
         or ledger["TemplateMachineID"] != config["template_machine_id"]
         or ledger["ConfigJson"] != _canonical_json(config)
     ):
-        raise ValueError(f"{subject}账本 ConfigJson 与所有权字段不一致")
+        raise ValueError(f"{subject}账本配置与所有权字段不一致")
     return config
 
 
@@ -1096,7 +1096,7 @@ def _inspect_renumber(
     if _player_machine_exists(cursor, from_id, locked=locked):
         raise ValueError(
             "原活动机台已有玩家抽取状态，拒绝改号；"
-            "tbl_UserItemMachineList 将保持原样"
+            "玩家机台抽取记录将保持原样"
         )
 
     if source_ledger is None:
@@ -1104,7 +1104,7 @@ def _inspect_renumber(
             raise ValueError("原活动机台五表存在但缺少本组件所有权账本")
         if target_ledger is None:
             if target_has_rows:
-                raise ValueError("目标 MachineID 已被原生或其他内容占用")
+                raise ValueError("目标机台编号已被原版或其他内容占用")
             raise ValueError("原活动机台及其所有权账本不存在，无法改号")
         if not target_has_rows:
             raise ValueError("目标活动机台账本存在但原生五表记录缺失")
@@ -1113,11 +1113,11 @@ def _inspect_renumber(
         )
         target_inspection = _inspect(cursor, installed_config, locked=locked)
         if target_inspection["action"] != "unchanged":
-            raise ValueError("目标活动机台不是同 owner 的已完成改号状态")
+            raise ValueError("目标活动机台不是同一组件的已完成改号状态")
         for key in ("project_key", "unit_id", "template_machine_id"):
             if installed_config[key] != config[key]:
                 raise ValueError(
-                    "已完成改号的活动机台不能更换 project、根机体或原生模板身份"
+                    "已完成改号的活动机台不允许变更所属项目、主机体或基础模板"
                 )
         return {
             "action": "unchanged",
@@ -1135,11 +1135,11 @@ def _inspect_renumber(
     if not source_has_rows:
         raise ValueError("原活动机台账本存在但原生五表记录缺失")
     if target_ledger is not None or target_has_rows:
-        raise ValueError("目标 MachineID 的五表或所有权账本已被占用")
+        raise ValueError("目标机台编号的五表或所有权账本已被占用")
 
     source_config = _source_config(source_ledger, from_id)
     if _renumber_config_identity(source_config) != _renumber_config_identity(config):
-        raise ValueError("改号配置除 id/revision 外必须与原活动机台完全一致")
+        raise ValueError("改号配置除编号与版本外必须与原活动机台完全一致")
     source_inspection = _inspect(cursor, source_config, locked=locked)
     if source_inspection["action"] != "unchanged":
         raise ValueError("原活动机台五表、账本或配置哈希不完整")
@@ -1208,7 +1208,7 @@ SELECT @@ROWCOUNT AS AffectedRows;
         ledger["Revision"],
         ledger["InstalledHash"],
     )
-    _cas_exact(cursor, 1, "活动机台所有权账本改号 CAS 失败")
+    _cas_exact(cursor, 1, "活动机台改号时管理账本发生并发冲突，请重试")
 
 
 class ActivityRepository:

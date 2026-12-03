@@ -1,4 +1,4 @@
-# AI 机体目录（独立附加包）
+# AI 机体清单（独立附加包）
 
 English: [ai-catalog.md](ai-catalog.md) · [返回功能目录](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/README.zh-CN.md)
 
@@ -10,11 +10,11 @@ English: [ai-catalog.md](ai-catalog.md) · [返回功能目录](https://github.c
 
 打开 SDGO Mod Manager 左侧的「AI 机体清单」：
 
-1. **配置目录与位置**：展开顶部「先选择游戏目录与现有配置」（或「目录与配置位置」），填写：
-   - **「原生服务器 INI（二选一）」**：Manager 直接从数据库读取目录表。
+1. **配置目录与位置**：展开顶部「第一步：设置配置文件与游戏／服务器路径」（已配置时显示为「工作目录与配置文件路径（点此修改）」），填写：
+   - **「游戏服务器配置文件（WorldServer.ini，用于读取机体表）」**：Manager 直接从数据库读取目录表。
    - **「配套客户端目录」**：Manager 从中读取客户端机体和 NPC 表。
    - **「生成目录」**、**「配套 Mod 包或框架 stage 目录」**（导出玩家包时使用）、**「客户端安装目录」**与 **「BattleServer 安装目录」**。
-   - *（隐藏开发字段）*：点击左下角「显示开发信息」后才会显示**「目录表 JSON 来源目录（二选一）」**、**「已解包的配套 gdrs 目录」**、**「服主机体分级规则 JSON（可选）」**与**「上一版 catalog.json（更新时使用）」**。
+   - *（隐藏开发字段）*：打开左下角**「开发者选项」**后才会显示**「目录表 JSON 来源目录（二选一）」**、**「已解包的配套 gdrs 目录」**、**「服主机体分级规则 JSON（可选）」**与**「上一版 catalog.json（更新时使用）」**。
    点击「保存位置设置」。
 2. **检查并生成目录**：
    - 点击「检查目录」，只输出核对报告，不生成安装包。
@@ -32,7 +32,7 @@ English: [ai-catalog.md](ai-catalog.md) · [返回功能目录](https://github.c
 
 默认只收录 `tbl_Units` 中 `SallyReady=1` 且 `HP > 0` 的可出击机体，按等级分组：`C→LV1`、`B→LV2`、`A→LV3`、其他 `S→LV4`、`SS/SR→LV5`。
 
-若要排除特定机体、手动调整池等级或指定原生 NPC 模板，点击左下角「显示开发信息」后，在**「服主机体分级规则 JSON（可选）」**中指定规则文件。格式可参考仓库中的 `backend/ai_catalog.rules.example.json`：
+若要排除特定机体、手动调整池等级或指定原生 NPC 模板，打开左下角**「开发者选项」**后，在**「服主机体分级规则 JSON（可选）」**中指定规则文件。格式可参考仓库中的 `backend/ai_catalog.rules.example.json`：
 
 ```json
 {

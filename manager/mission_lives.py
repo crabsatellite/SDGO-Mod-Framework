@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 from .providers import Provider
 
 
-DIFFICULTIES = {1: "Very Easy", 2: "Easy", 3: "Normal", 4: "Hard", 5: "Expert"}
+DIFFICULTIES = {1: "入门 (Very Easy)", 2: "简单 (Easy)", 3: "普通 (Normal)", 4: "困难 (Hard)", 5: "专家 (Expert)"}
 MAX_LIVES = 99
 MAX_RULE_TEXT = 2046
 
@@ -38,8 +38,8 @@ def rule_text(values, catalog):
 
 
 class MissionLives(Provider):
-    id, title = "mission_lives", "原任务生命次数"
-    fields = {"server_ini": "本服 WorldServer.ini（只读取原任务目录）"}
+    id, title = "mission_lives", "原版任务生命次数"
+    fields = {"server_ini": "本服 WorldServer.ini（只读取原版任务目录）"}
 
     def hosts(self):
         return [
@@ -54,7 +54,7 @@ class MissionLives(Provider):
         from .database import connect
         server_ini = self.config.get("server_ini")
         if not server_ini:
-            raise ValueError("请选择本服 WorldServer.ini，读取可编辑的原任务")
+            raise ValueError("请选择本服 WorldServer.ini，读取可编辑的原版任务")
         db = connect(server_ini)
         try:
             cursor = db.cursor()

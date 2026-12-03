@@ -16,9 +16,9 @@ With this fix active, icon queries arriving before the view is ready are handed 
 
 ## Installation and status
 
-This fix installs automatically with the client framework (or via the server owner's client package or update) and takes effect after restarting the client; no server configuration is needed. In SDGO Mod Manager it appears under **`修复归档`** (Fix archive) as **`房间窗口初始化保护`** with **`自动生效`** (Automatic) and no user settings.
+This fix installs automatically with the client framework (or via the server owner's client package or update) and takes effect after restarting the client; no server configuration is needed. In SDGO Mod Manager it appears under **`内置修复`** (Built-in Fixes) as **`房间窗口初始化保护`** with **`自动生效`** (Automatic) and no user settings.
 
-The Mod activates only on the supported original client; a different build is left unhooked and logged. For troubleshooting, click **`显示开发信息`** (Show developer info) to temporarily toggle it off and restart the client.
+The Mod activates only on the supported original client; a different build is left unhooked and logged. For troubleshooting, click **`开发者选项`** (Developer Options) to temporarily toggle it off and restart the client.
 
 ## Logs and troubleshooting
 

@@ -8,22 +8,22 @@ SDGO Mod Manager is the single local interface for installing framework Mods, to
 
 ## Quick start
 
-1. **Open Manager:** Launch **0_更新与管理** at the top of the client folder, or run **SDGO Mod Manager.exe** from the framework package. (The first normal launch creates **0_更新与管理**; **`创建目录入口`** (Create folder entry) restores it if missing, without creating a desktop shortcut.)
+1. **Open Manager:** Launch **0_更新与管理** at the top of the client folder, or run **SDGO Mod Manager.exe** from the framework package. (The first normal launch creates **0_更新与管理**; **`生成客户端内快捷方式`** (Create Client Shortcut) restores it if missing, without creating a desktop shortcut.)
 2. **Add folders:** Click **`添加目录`** (Add folder) to select your client folder (containing `GOnline.exe`) and any server folders you host (`BattleServer`, `AgentServer`, `WorldServer`). Manager automatically installs the framework and lists available features.
 3. **Follow an owner or configure features:**
-   - **Players following a server owner:** Open **`更新`** (Updates) -> **`服主配置与内容更新`** (Owner configuration and content updates), enter the owner's configuration URL or offline manifest path, and click **`一键安装／跟随服主配置`** (One-click install / follow owner config). Then launch `GOnline.exe` normally.
+   - **Players following a server owner:** Open **`更新`** (Updates) -> **`玩家联机同步：安装并跟随服主配置`** (Player sync: install and follow owner config), enter the owner's configuration URL or offline manifest path, and click **`一键安装／跟随服主配置`** (One-click install / follow owner config). Then launch `GOnline.exe` normally.
    - **Standalone players / owners:** Open **`游戏功能`** (Game features), toggle Mods on or off, or click **`设置`** (Settings) -> **`保存设置`** (Save settings).
 4. **Restart to apply:** Restart the corresponding game client or server for saved changes to take effect.
 
 ## Everyday management
 
-Use **`管理对象`** (Target) at the top to switch between added client and server folders. **`添加目录`** (Add folder) and **`浏览…`** (Browse) in settings open the Windows folder or file picker (falling back to a text box if the picker cannot open).
+Use **`当前目录`** (Current Directory) at the top to switch between added client and server folders. **`添加目录`** (Add folder) and **`浏览…`** (Browse) in settings open the Windows folder or file picker (falling back to a text box if the picker cannot open).
 
-Under **`游戏功能`** (Game features), each card shows its name, a short description, and a switch. Configurable Mods show **`设置`** (Settings); others show **`说明`** (Details). Use **`批量开关`** (Batch switches) at the bottom to toggle an entire category (`gameplay` or `network`) at once.
+Under **`游戏功能`** (Game features), each card shows its name, a short description, and a switch. Configurable Mods show **`设置`** (Settings); others show **`说明`** (Details). Use **`分类总开关（排查问题用）`** (Category master switches, for troubleshooting) at the bottom to toggle an entire category (`gameplay` or `network`) at once.
 
-For client folders, **`导入配置包`** (Import config package) installs generated runtime ZIP packages (such as unit or operator client packages). Note that the player FRP zip (`SDGO-player-connection.zip`) contains only `config.ini` (no `mod.ini`), so extract it directly into the client folder and enable **`客户端网络映射`** (Client network routing) under **`游戏功能`** (or follow **`服主配置与内容更新`**), rather than using **`导入配置包`**.
+For client folders, **`导入功能扩展包`** (Import Feature Pack) installs generated runtime ZIP packages (such as unit or operator client packages). Note that the player FRP zip (`SDGO-player-connection.zip`) contains only `config.ini` (no `mod.ini`), so extract it directly into the client game root folder and enable **`客户端网络映射（FRP 联机）`** (Client network routing) under **`游戏功能`** (or follow **`玩家联机同步：安装并跟随服主配置`**), rather than using **`导入功能扩展包`**.
 
-When only client folders are added, the sidebar shows **`游戏功能`** (Game features) and **`修复归档`** (Fix archive). Adding a server folder—or clicking **`我是服主：显示服主工具`** (I am a server owner: show owner tools), which can be collapsed with **`收起`** (Collapse)—reveals the 17 **`服主工具`** (Owner tools) panels and **`后台任务`** (Background tasks):
+When only client folders are added, the sidebar shows **`游戏功能`** (Game features) and **`内置修复`** (Built-in Fixes). Adding a server folder—or clicking **`我是服主：显示服主工具`** (I am a server owner: show owner tools), which can be collapsed with **`收起`** (Collapse)—reveals the 18 **`服主工具`** (Owner tools) panels and **`后台任务`** (Background tasks):
 
 - **`战斗奖励`** (Battle rewards)
 - **`副官与能力`** (Operators and abilities)
@@ -41,6 +41,7 @@ When only client folders are added, the sidebar shows **`游戏功能`** (Game f
 - **`AI 机师互动台词`** (AI pilot dialogue)
 - **`地图与任务导入`** (Map and mission import)
 - **`新手保护`** (Newcomer protection)
+- **`原版任务生命次数`** (Original mission life limits; see [mission lives](mission-lives.md))
 - **`自定义贴纸`** (Custom stickers)
 - **`后台任务`** (Background tasks)
 
@@ -55,41 +56,41 @@ How saving works is shown on every page:
 
 ## What the game loads
 
-- Every entry under **`游戏功能`** (Game features) and **`修复归档`** (Fix archive) is a runtime Mod. A client or server loads only enabled Mods; disabled Mods log `disabled by configuration`.
+- Every entry under **`游戏功能`** (Game features) and **`内置修复`** (Built-in Fixes) is a runtime Mod. A client or server loads only enabled Mods; disabled Mods log `disabled by configuration`.
 - **`服主工具`** (Owner tools) panels run only inside Manager; the game never loads them, and runtime Mods read the data they export.
 - Some runtime Mods stay off until enabled by an owner's publication (for example, `unit_catalog` and `unit_catalog_server`).
-- Developer diagnostics start off and appear only after clicking **`显示开发信息`** (Show developer info); normal updates and owner profiles never install them.
+- Developer diagnostics start off and appear only after enabling **`开发者选项`** (Developer Options); normal updates and owner profiles never install them.
 
 ## Dependencies, data and activation
 
 Manager checks required and optional dependencies, interface versions, conflicts, and loading cycles before toggles, category switches, setting saves, and package installs. Installed unit, operator, and capsule content protects its required runtime from accidental removal.
 
-Upgrading Manager or the framework does not migrate SQL databases, reset switches, or delete existing content. Explicit actions that modify fixed catalogs display their data impact before confirmation and require the selected native service group to stop (Manager never terminates game servers for you). Saved settings, committed data, and verified runtime activation are shown separately.
+Upgrading Manager or the framework does not migrate SQL databases, reset switches, or delete existing content. Explicit actions that modify core server data (units, capsules, operators, stickers, etc.) display their data impact before confirmation and require the selected native service group to stop (Manager never terminates game servers for you). **`服务端数据变更生效状态`** (Server data activation status) displays saved settings, committed data, and verified runtime activation separately.
 
 ## Updates
 
 ### Owner profiles and content
 
-Players prepare a compatible original client, enter an owner configuration URL or local manifest path under **`更新`** (Updates) -> **`服主配置与内容更新`** (Owner configuration and content updates), and click **`一键安装／跟随服主配置`** (One-click install / follow owner config). When launching `GOnline.exe`, Manager synchronizes the locked official baseline, optional owner patches, and content in one verified transaction; see [owner configuration and content updates](owner-updates.md) and [owner programme packages](owner-programmes.md).
+Players prepare a compatible original client, enter an owner configuration URL or local manifest path under **`更新`** (Updates) -> **`玩家联机同步：安装并跟随服主配置`** (Player sync: install and follow owner config), and click **`一键安装／跟随服主配置`** (One-click install / follow owner config). When launching `GOnline.exe`, Manager synchronizes the locked official baseline, optional owner patches, and content in one verified transaction; see [owner configuration and content updates](owner-updates.md) and [owner programme packages](owner-programmes.md).
 
 Owners check upstream updates, export their profile and `content/` from their authoring client, and distribute via HTTPS, Git, or offline directories. See [content ownership](content-boundaries.md).
 
-### Framework and Mod releases
+### Manager and official framework updates (`管理器与官方模组框架更新`)
 
 Open **`更新`** (Updates) in the sidebar to choose an update channel:
 
-- **`只更新 Stable（默认）`** (Update Stable only (default)): installs only published Stable features.
-- **`更新 Beta 功能`** (Update Beta features): installs both Stable and Beta features.
+- **`正式版 Stable（推荐）`** (Official Stable, recommended): installs only published Stable features.
+- **`测试版 Beta（含开发中的新功能）`** (Beta, includes features in development): installs both Stable and Beta features.
 
-Neither channel installs developer diagnostics. Automatic update checks run at startup and hourly while Manager is open, or manually via **`检查更新`** (Check for updates) and **`立即更新`** (Update now). When Manager itself updates, click **`重启 Manager 完成更新`** (Restart Manager to finish update). Running games and servers are never force-closed; updates wait until they exit.
+Neither channel installs developer diagnostics. Automatic update checks run at startup and hourly while Manager is open, or manually via **`检查更新`** (Check for updates) and **`立即更新`** (Update now). When Manager itself updates, click **`重启管理器完成更新`** (Restart Manager to finish update). Running games and servers are never force-closed; updates wait until they exit.
 
-Each added directory has a maintenance mode: **`基础整合包（默认）：接受上游运行更新`** (Starter pack), **`服主 DIY：自行接管维护与发布`** (Owner DIY), or **`玩家：仅跟随指定负责人`** (Player). Upstream updates preserve switches, settings, declared config files, custom Mods, and local data. Display timezones default to server-local time or can be overridden via a UTC offset in minutes on the **`更新`** page without changing Windows system time.
+Each added directory has a maintenance mode: **`单机／官方默认`** (Solo / Official default), **`服主 DIY`** (Owner DIY), or **`联机玩家`** (Online player). Upstream updates preserve switches, settings, declared config files, custom Mods, and local data. Under **`界面时区设置（默认跟随系统时间，一般无需修改）`** (Interface timezone settings; follows system time by default), display timezones default to server-local time or can be overridden via a UTC offset in minutes on the **`更新`** page without changing Windows system time.
 
-## Archive and developer info
+## Built-in Fixes and Developer Options
 
-Automatic fixes (IME fixes, startup crash fixes, relay log fix, rank progression fix, and similar repairs) appear under **`修复归档`** (Fix archive) and work automatically without configuration. New-account defaults stay in **`游戏功能`** (Game features) for convenient owner access.
+Automatic fixes (IME fixes, startup crash fixes, relay log fix, rank progression fix, and similar repairs) appear under **`内置修复`** (Built-in Fixes) and work automatically without configuration. New-account defaults stay in **`游戏功能`** (Game features) for convenient owner access.
 
-Click **`显示开发信息`** (Show developer info) at the bottom left (collapsed with **`收起开发信息`**) to view internal Mod IDs, versions, raw INI keys, diagnostics, and temporary toggles for automatic fixes. Everyday server management and content authoring do not require developer mode.
+Open **`开发者选项`** (Developer Options) at the bottom left to view internal Mod IDs, versions, raw INI keys, diagnostics, and temporary toggles for automatic fixes. Everyday server management and content authoring do not require developer mode.
 
 ## AI handoff
 
@@ -105,7 +106,7 @@ Every feature details page and owner tool panel includes **`遇到问题？`** (
 
 - Each Mod's `manager.json` declares standard/developer fields, storage targets (`config.ini` / `mod.ini`), value bounds, and activation modes (`hot_reload` vs `restart_required`).
 - Dynamic owner tools register as standard Providers behind Manager's session token, `ConfigurationRevision` / `ConfigurationApplied` receipts, cross-process locks, and atomic writes.
-- Long-running background workers register via `workspace.services.register`, and internal IPC channels share the same registry. Fixed catalog updates verify native process startup, listeners, and table loading completion.
+- Long-running background workers register via `workspace.services.register`, and internal IPC channels share the same registry. Core server catalog updates verify native process startup, listeners, and table loading completion.
 - The UI uses SDGO Mecha UI (`manager/static/ui.css`, `ui.js`; gallery at `/ui-kit.html` in developer mode). Unit and hangar art is read at runtime from the selected client's `GPackData`; no game artwork is bundled.
 
 ### Building Manager and releases

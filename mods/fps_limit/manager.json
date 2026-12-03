@@ -7,13 +7,14 @@
   "hosts": [
     "client"
   ],
-  "description": "按 config.xml 的 updatefps 设置渲染帧率上限，逻辑更新保持原生 60 Hz。修改后重新启动游戏。",
+  "description": "设置游戏画面渲染帧率上限（逻辑更新仍保持原生 60 Hz）。修改后重启游戏生效。",
   "presentation": "configurable",
   "mechanism": "单独保存渲染上限，在原生 Present 入口限制画面提交；逻辑更新及页面切换后的计时器保持 60 Hz，避免高帧率加速移动和 AI。战斗中逻辑追赶时仍刷新画面，保留原生时钟与累计时间，不改变分辨率。",
   "settings": [
     {
       "id": "frame_limit",
-      "label": "FPS 上限",
+      "label": "最高画面帧率（FPS，填 30–1000，推荐等于显示器刷新率）",
+      "description": "支持 1–1000 之间的整数，推荐填写 30–1000 或与显示器刷新率一致。",
       "type": "integer",
       "default": 60,
       "minimum": 1,
@@ -22,7 +23,7 @@
       "file": "config.xml",
       "section": "Framework/Timer",
       "key": "updatefps",
-      "activation": "restart"
+      "activation": "restart_required"
     },
     {
       "id": "log_fps",
@@ -33,7 +34,7 @@
       "file": "mod.ini",
       "section": "settings",
       "key": "LogFps",
-      "activation": "restart"
+      "activation": "restart_required"
     }
   ]
 }

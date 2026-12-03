@@ -2,7 +2,7 @@
   "schema_version": 1,
   "distribution": "public",
   "id": "unit_appearance_client",
-  "title": "机体外观",
+  "title": "机体外观 · 客户端",
   "category": "gameplay",
   "hosts": [
     "client"

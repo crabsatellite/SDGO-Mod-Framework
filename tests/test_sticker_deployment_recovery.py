@@ -181,10 +181,10 @@ class StickerDeploymentRecoveryTests(unittest.TestCase):
             root = Path(temporary)
             folder = self._client(root, include_marker=False)
 
-            with self.assertRaisesRegex(ValueError, "kind-38/409B"):
+            with self.assertRaisesRegex(ValueError, "贴纸导入组件"):
                 deployment.programme(folder)
             with patch("manager.updates.running", return_value=False):
-                with self.assertRaisesRegex(ValueError, "kind-38/409B"):
+                with self.assertRaisesRegex(ValueError, "所需协议支持"):
                     deployment.install(root, self.first_files, None)
             self.assertFalse((folder / "catalog.bin").exists())
             self.assertFalse((folder / deployment.JOURNAL).exists())

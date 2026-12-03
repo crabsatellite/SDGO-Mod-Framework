@@ -130,7 +130,7 @@ const wchar_t* GiftStateText(GiftState state) {
     case GiftState::accepted:
         return L"已接收";
     case GiftState::returning_waiting_capacity:
-        return L"退回托管中";
+        return L"已退回（待领回）";
     case GiftState::returned:
         return L"已退回";
     }

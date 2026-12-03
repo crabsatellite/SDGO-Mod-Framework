@@ -25,7 +25,7 @@ final GB / MB = floor(
 ## Setup and management in Manager
 
 1. Open **SDGO Mod Manager.exe** and select **`服主工具`** (Owner tools) → **`战斗奖励`** (Battle rewards).
-2. Under **Directory & config paths**, select your rewards workspace, `WorldServer.ini`, the stopped BattleServer target, and the extracted framework/rewards kit, then click **`保存位置设置`** (Save location settings).
+2. Expand **`第一步：设置配置文件与游戏／服务器路径`** (Step 1: Set config file & game/server paths; labeled **`工作目录与配置文件路径（点此修改）`** once configured), fill in **`奖励配置工作区目录（首次使用请填一个空文件夹）`** (Rewards workspace directory — empty folder on first use), **`对战服配置文件（BattleServer.ini）`** (BattleServer config file `BattleServer.ini`), **`要安装或更新的对战服务器目录`** (Target BattleServer folder to install/update, stopped), and **`已解压的官方框架包目录（安装／更新时使用）`** (Extracted official framework package folder), then click **`保存位置设置`** (Save location settings).
 3. Click **`检查安装 / 更新`** (Check install / update). Resolve any blockers, make sure the target BattleServer is stopped, and click **`按检查结果安装`** (Install per reviewed plan).
 4. Click **`启动钱包服务`** (Start wallet service) in the same panel, then start BattleServer normally.
 5. Wait until the top banner turns green (confirming BattleServer loaded the matching policy revision and the wallet worker heartbeat is healthy). Use **`保存并发布配置`** (Save & publish config) for the base multiplier or **`保存并发布完整规则`** (Save & publish full policy) to hot-reload live rules without restarting BattleServer.
@@ -38,7 +38,7 @@ Use **`人数倍率与周期聚会奖励`** (Human multipliers & periodic gather
 
 1. Open **`战斗奖励`** in Manager and scroll to **`人数倍率与周期聚会奖励`**.
 2. Check **`启用周期聚会奖励`** (Enable periodic gathering rewards).
-3. Set **`本人及计数真人的最低有效秒数`** (Minimum active seconds for recipient & counted humans, e.g. `180`), **`周期时区（UTC分钟偏移）`** (e.g. `480` for UTC+8), and keep **`本人及计数真人必须有实际战斗贡献`** checked.
+3. Set **`本人及计数真人的最低有效秒数`** (Minimum active seconds for recipient & counted humans, e.g. `180`), **`周期时区（UTC 分钟偏移，北京时间填 480）`** (Cycle timezone UTC offset in minutes; enter `480` for Beijing time), and keep **`本人及计数真人必须有实际战斗贡献`** checked.
 4. Click **`添加聚会规则（初始不发币）`** (Add gathering rule), then configure the new rule:
    - **`规则名称`** (Rule title): `周末四人小队补给` (or `Weekend 4-player squad bonus`)
    - **`启用本条规则`**: Checked
@@ -63,7 +63,7 @@ Each account tracks its own claim across all BattleServers sharing the wallet, s
 
 ```powershell
 python tools/recover_battle_reward_gb.py --plan "D:\SDGO-Owner\Recovery\gb-plan.json" --server-ini "D:\SDGO\Server\WorldServer\WorldServer.ini"
-python tools/install_battle_rewards.py --battle-dir "D:\SDGO\Server\BattleServer1" --workspace "D:\SDGO-Owner\Rewards" --uninstall
+python tools/install_battle_rewards.py --battle-dir "D:\SDGO\Server\BattleServer1" --workspace "D:\SDGO-Owner\Rewards" --uninstall --apply  # omit --apply for a dry-run preview
 cmake -S . -B build -A Win32
 cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure

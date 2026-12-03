@@ -18,7 +18,7 @@ Play battles in a borderless window at your chosen render resolution and HUD sca
 ### Step-by-step setup
 
 1. Close the game and open **SDGO Mod Manager**.
-2. Select your client under **`管理对象`** (Target host) and go to **`游戏功能`** (Game features).
+2. Select your client under **`当前目录`** (Current Directory) and go to **`游戏功能`** (Game features).
 3. Switch on **`原生无边框显示`** (Native borderless display), then click **`设置`** (Settings).
 4. Choose **`无边框分辨率`** (Borderless resolution) and **`战斗 HUD 大小`** (Battle HUD size).
 5. Click **`保存设置`** (Save settings), then start the game normally.
@@ -44,12 +44,12 @@ Play battles in a borderless window at your chosen render resolution and HUD sca
 Under **`游戏功能`** -> **`原生无边框显示`** -> **`设置`**, expand **`本地图片高清预览`** (Local HD image preview) to upscale static UI sprite sheets (icons, buttons, illustrations) locally.
 
 1. Click **`原图 PNG`** (Original PNG) and select the full original PNG exported for your client version (keep its original transparent margins and tile layout; edge length `1–4096` px).
-2. Choose **`预览倍率`** (Preview scale): **`2 倍 · 1440p`** (2×) or **`3 倍 · 2160p`** (3×). The enlarged width and height must also stay within `4096` px.
+2. Choose **`预览倍率`** (Preview scale): **`放大 2 倍（适合 2K / 1440p 屏幕）`** (2× for 2K / 1440p) or **`放大 3 倍（适合 4K / 2160p 屏幕）`** (3× for 4K / 2160p). The enlarged width and height must also stay within `4096` px.
 3. *(Optional)* To use an AI-upscaled image, generate a `2×` or `3×` image locally with a tool such as [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN), then select it in **`自备 AI 输出 PNG（可选）`** (Optional AI output PNG).
    If you prompt a local AI model, replace `N` with `2` or `3`:
    > Resize to N times the original width and height and export an sRGB PNG. Preserve the unit's colours, composition, silhouette, icons, text and borders. Enhance existing detail gently. Keep the full colour image and export to a separate file.
-4. Click **`生成本地预览`** (Generate local preview) to preview the result (and compare conventional resize vs. AI output when provided; Manager restores original transparency automatically). You can optionally click **`保存 PNG`** (Save PNG) to save the generated file.
-5. Click **`在游戏中使用`** (Use in game) (each PNG must be `<= 16 MiB`), then restart the client with **`原生无边框显示`** enabled.
+4. Click **`1. 生成对比预览`** (1. Generate comparison preview) to preview the result (and compare conventional resize vs. AI output when provided; Manager restores original transparency automatically). You can optionally click **`保存 PNG`** (Save PNG) to save the generated file.
+5. Click **`2. 应用到游戏`** (2. Apply to game; each PNG must be `<= 16 MiB`), then restart the client with **`原生无边框显示`** enabled.
    - Generating and applying a different scale for the same source image replaces its existing local entry.
    - To undo a replacement, expand **`本地游戏图片`** (Local game images), click **`恢复原图`** (Restore original) next to the entry, and restart the client.
 
@@ -62,4 +62,4 @@ Under **`游戏功能`** -> **`原生无边框显示`** -> **`设置`**, expand 
   - `ID3DXSprite` draws (`native_display.sprite_draw`) multiply the source `RECT`, `center`, and `position` by the integer scale `factor` (`2` or `3`) and divide the top two rows of the sprite `D3DMATRIX` (`m[0][0..3]`, `m[1][0..3]`) by `factor` so on-screen layout, hitboxes and sub-sprite crops stay identical.
   - Native `CSprite` draws (`native_display.atlas_render` / `native_display.atlas_bind`), which use normalized `[0..1]` UV coordinates in their vertex buffers, swap the stage-0 texture for that draw and restore the original texture immediately afterward.
   - Fixed battle HUD scaling (`hud_team`, `hud_deathmatch`, `hud_mission`, `hud_grid`, `hud_leader`, `hud_base`, `hud_observer`, `hud_deathmatch_observer`) applies `hudScale` around screen-band anchors (`top-left`, `top-center/right`, `bottom-center`, `center`).
-- **Limits:** Preview encoder accepts PNGs up to `32 MiB` and `4096×4096` px; **`在游戏中使用`** enforces `<= 16 MiB` per PNG (`kMaxPngBytes`), `<= 2048` px source edge before `2×`/`3×` scaling (`<= 4096` px uploaded), `kMaxAtlases = 24`, and `kMaxTextureBytes = 96 MiB`.
+- **Limits:** Preview encoder accepts PNGs up to `32 MiB` and `4096×4096` px; **`2. 应用到游戏`** enforces `<= 16 MiB` per PNG (`kMaxPngBytes`), `<= 2048` px source edge before `2×`/`3×` scaling (`<= 4096` px uploaded), `kMaxAtlases = 24`, and `kMaxTextureBytes = 96 MiB`.

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "distribution": "public",
   "id": "ace_ai",
-  "title": "王牌驾驶员",
+  "title": "王牌驾驶员 · 客户端",
   "category": "gameplay",
   "hosts": [
     "client"

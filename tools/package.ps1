@@ -95,9 +95,9 @@ if ($catalog.features.PSObject.Properties.Name -contains 'collection-capsule') {
 if ($catalog.features.PSObject.Properties.Name -contains 'shop-catalog') {
     $shopDestination=Join-Path $out 'shop'
     New-Item -ItemType Directory -Path $shopDestination -Force | Out-Null
-    Copy-Item -LiteralPath (Join-Path $repo 'docs\shop-catalog.zh-CN.md') -Destination (Join-Path $shopDestination 'README.zh-CN.md')
-    foreach ($guide in @('shop-catalog.md','shop-labels.zh-CN.md','shop-labels.md')) {
-        Copy-Item -LiteralPath (Join-Path $repo "docs\$guide") -Destination $shopDestination
+    Copy-Item -LiteralPath (Join-Path $repo 'docs\shop-catalog.zh-CN.md') -Destination (Join-Path $shopDestination 'README.zh-CN.md') -Force
+    foreach ($guide in @('shop-catalog.zh-CN.md','shop-catalog.md','shop-labels.zh-CN.md','shop-labels.md','shop-catalog-demo.webp','shop-default-presets.webp','shop-catalog-capacity.webp')) {
+        Copy-Item -LiteralPath (Join-Path $repo "docs\$guide") -Destination $shopDestination -Force
     }
 }
 Add-Type -AssemblyName System.IO.Compression

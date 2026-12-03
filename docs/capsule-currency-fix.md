@@ -16,9 +16,9 @@ With this fix active, machine 93 (ID 9301) shows **99 coins** everywhere while o
 
 ## Installation and status
 
-This fix installs automatically with the client framework (or via the server owner's client package or update) and takes effect after restarting the client. A client that only needs this fix can import `SDGO-CapsuleCurrencyFix-<version>.zip` using SDGO Mod Manager's **`导入配置包`** while the game is closed, then start the client.
+This fix installs automatically with the client framework (or via the server owner's client package or update) and takes effect after restarting the client. A client that only needs this fix can import `SDGO-CapsuleCurrencyFix-<version>.zip` using SDGO Mod Manager's **`导入功能扩展包`** (Import Feature Pack) while the game is closed, then start the client.
 
-In SDGO Mod Manager it appears under **`修复归档`** (Fix archive) as **`活动扭蛋币种显示修复`** with **`自动生效`** (Automatic) and no user settings. For troubleshooting, click **`显示开发信息`** (Show developer info) to temporarily toggle it off and restart the client.
+In SDGO Mod Manager it appears under **`内置修复`** (Built-in Fixes) as **`活动扭蛋币种显示修复`** with **`自动生效`** (Automatic) and no user settings. For troubleshooting, click **`开发者选项`** (Developer Options) to temporarily toggle it off and restart the client.
 
 ## Logs and troubleshooting
 

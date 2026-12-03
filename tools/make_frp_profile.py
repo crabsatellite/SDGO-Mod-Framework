@@ -14,28 +14,28 @@ import zipfile
 
 def port(value: object) -> int:
     if type(value) is not int or not 1 <= value <= 65535:
-        raise ValueError("Ports must be integers in 1..65535")
+        raise ValueError("端口号必须是 1 到 65535 之间的整数")
     return value
 
 
 def host(value: object) -> str:
     if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9.-]+", value):
-        raise ValueError("External hosts must be DNS names or IPv4, without scheme/path/credentials")
+        raise ValueError("公网地址只能填写域名或 IPv4（不能带 http://、路径或账号密码）")
     return value
 
 
 def address(value: object) -> str:
     if not isinstance(value, str):
-        raise ValueError("Logical IPv4 addresses must be strings")
+        raise ValueError("服务端内网或通告 IPv4 地址必须是文本")
     result = ipaddress.IPv4Address(value)
     if result.is_unspecified or int(result) == 0xFFFFFFFF or result.is_multicast:
-        raise ValueError("Use the exact unicast IPv4 advertised by the service")
+        raise ValueError("请填写服务端或 Agent 实际使用的有效单播 IPv4（不能是 0.0.0.0、255.255.255.255 或组播地址）")
     return str(result)
 
 
 def render(profile: dict) -> tuple[str, str, list[dict]]:
     if type(profile.get("schema_version")) is not int or profile.get("schema_version") not in (1, 2):
-        raise ValueError("Need schema_version=1 or 2")
+        raise ValueError("FRP 配置版本必须是 1 或 2")
     bind_ip = address(profile["udp_bind_ip"])
     login = profile["login"]
     login_ip = address(login["logical_ip"])
@@ -43,33 +43,33 @@ def render(profile: dict) -> tuple[str, str, list[dict]]:
     login_host = host(login["external_host"])
     pool = profile["udp"]
     if not isinstance(pool, list) or not 1 <= len(pool) <= 31:
-        raise ValueError("Need 1..31 UDP pool endpoints")
+        raise ValueError("UDP 端口池至少需要 1 条，最多 31 条")
     local_ports = [port(entry["local_port"]) for entry in pool]
     first = min(local_ports)
     if first < 1024 or sorted(local_ports) != list(range(first, first + len(pool))):
-        raise ValueError("UDP local ports must form a unique contiguous pool starting at 1024 or above")
+        raise ValueError("UDP 本地端口必须从 1024 或以上开始，且连续不重复")
     rules = [f"tcp,{login_ip},{login_local},{login_host},{login_external}"]
     inventory = [{"protocol": "tcp", "local_ip": login_ip, "local_port": login_local,
                   "external_host": login_host, "external_port": login_external}]
     logical_tcp = {(login_ip, login_local)}
     aliases = login.get("aliases", [])
     if not isinstance(aliases, list):
-        raise ValueError("login.aliases must be an array of logical_ip/logical_port entries")
+        raise ValueError("login.aliases 必须是包含 logical_ip 与 logical_port 的列表")
     for alias in aliases:
         alias_ip, alias_port = address(alias["logical_ip"]), port(alias["logical_port"])
         if (alias_ip, alias_port) in logical_tcp:
-            raise ValueError("Duplicate logical TCP endpoint")
+            raise ValueError("本地 TCP 登录地址和端口不能重复")
         logical_tcp.add((alias_ip, alias_port))
         rules.append(f"tcp,{alias_ip},{alias_port},{login_host},{login_external}")
         inventory.append({"protocol": "tcp", "local_ip": alias_ip, "local_port": alias_port,
                           "external_host": login_host, "external_port": login_external})
     extra_tcp = profile.get("tcp", [])
     if not isinstance(extra_tcp, list):
-        raise ValueError("tcp must be an array of logical and external endpoint entries")
+        raise ValueError("tcp 必须是包含本地与公网端点信息的列表")
     for entry in extra_tcp:
         logical_ip, logical_port = address(entry["logical_ip"]), port(entry["logical_port"])
         if (logical_ip, logical_port) in logical_tcp:
-            raise ValueError("Duplicate logical TCP endpoint")
+            raise ValueError("本地 TCP 登录地址和端口不能重复")
         logical_tcp.add((logical_ip, logical_port))
         external_host = host(entry["external_host"])
         external_port = port(entry["external_port"])
@@ -77,13 +77,13 @@ def render(profile: dict) -> tuple[str, str, list[dict]]:
         inventory.append({"protocol": "tcp", "local_ip": logical_ip, "local_port": logical_port,
                           "external_host": external_host, "external_port": external_port})
     if len(rules) + len(pool) > 32:
-        raise ValueError("TCP routes plus UDP pool must fit the client's 32-route limit")
+        raise ValueError("TCP 规则与 UDP 端口池总条数不能超过客户端上限 32 条")
     seen = set()
     for entry in sorted(pool, key=lambda item: item["local_port"]):
         public_host, public_port = host(entry["external_host"]), port(entry["external_port"])
         endpoint = (public_host.lower(), public_port)
         if endpoint in seen:
-            raise ValueError("UDP external endpoints must be unique (DNS aliases are also checked by the mod at startup)")
+            raise ValueError("UDP 公网地址与端口组合不能重复（客户端启动时也会校验域名解析）")
         seen.add(endpoint)
         local = port(entry["local_port"])
         rules.append(f"udp,{bind_ip},{local},{public_host},{public_port}")

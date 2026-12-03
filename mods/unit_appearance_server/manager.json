@@ -76,7 +76,7 @@
     {
       "id": "max_layers",
       "key": "MaxLayers",
-      "label": "每台机体的自由贴花上限",
+      "label": "每台机体的自由贴花上限（层，1–20）",
       "type": "integer",
       "default": 20,
       "minimum": 1,

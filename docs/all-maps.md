@@ -13,7 +13,7 @@ Only the server owner configures this feature. Players need no client Mod; rooms
 ## Setup in SDGO Mod Manager
 
 1. Stop every BattleServer instance you plan to update.
-2. Open **SDGO Mod Manager**, select each serving BattleServer, and enable **`完整对战随机地图池（服务端）`** (Complete PvP random map pool (server), `all_maps`).
+2. Open **SDGO Mod Manager**, select each serving BattleServer, and enable **`完整对战随机地图池 · 对战服务端`** (Complete PvP random map pool · Battle Server, `all_maps`).
 3. Save the settings and restart all enabled BattleServer instances.
 4. In game, create a PvP room and choose **All Map / Random Map** in the map selector.
 
@@ -43,7 +43,7 @@ Mission-only, training-only, and archive-only terrain resources are never added 
 
 | Symptom | What to check |
 | --- | --- |
-| **All Map** still uses the small default pool | Confirm **`完整对战随机地图池（服务端）`** (`all_maps`) is enabled on the serving BattleServer and that the server was restarted |
+| **All Map** still uses the small default pool | Confirm **`完整对战随机地图池 · 对战服务端`** (`all_maps`) is enabled on the serving BattleServer and that the server was restarted |
 | Different rooms behave differently | Confirm `all_maps` is enabled on **every** BattleServer instance serving PvP channels |
 | Room start is rejected | Check the BattleServer log for a catalog or random-source error; the Mod rejects the draw rather than falling back to an invalid map |
 | Fixed, Hot, Fast, or custom random maps did not change | By design, those map modes continue to use native selection rules |

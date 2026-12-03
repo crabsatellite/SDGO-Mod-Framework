@@ -12,13 +12,13 @@ Thanks to [Bilibili user (UID 6664566)](https://space.bilibili.com/6664566) for 
 
 Both the client and WorldServer modules **default to off** and require the friend-gift carrier (`friend_unit_gift_client` on the client and `friend_unit_gift_server` on Agent/World; gifting itself can stay disabled).
 
-1. **Client (`机体外观`, `unit_appearance_client`):**
+1. **Client (`机体外观 · 客户端`, `unit_appearance_client`):**
    - Enable **`启用机体外观`** (Enable unit appearance, default **off**).
    - Toggle **`启用 RGB 涂装`** (Enable RGB paint) and **`启用自由贴花`** (Enable free surface decals) as desired, then save.
 2. **WorldServer (`机体外观 · World 服务端`, `unit_appearance_server`):**
    - Enable **`启用机体外观`** (Enable unit appearance, default **off**).
    - Toggle **`启用 RGB 涂装`** and **`启用自由贴花`** to match.
-   - Optionally configure **`新增或换用贴花时消耗纹章库存`** (Consume sticker stock when adding or swapping decals, default on) and **`每台机体的自由贴花上限`** (Free decal layer cap per unit, `1`–`20`, default `20`).
+   - Optionally configure **`新增或换用贴花时消耗纹章库存`** (Consume sticker stock when adding or swapping decals, default on) and **`每台机体的自由贴花上限（层，1–20）`** (Free decal layer cap per unit, `1`–`20`, default `20`).
    - Save settings and **restart both WorldServer and the client**.
 
 Both client and WorldServer must have a feature enabled to edit and save it. Viewers with RGB or free decals disabled see native palette colors or the three native decal slots. Never install legacy `rgb_paint_*` or `surface_decal_*` DLLs alongside `unit_appearance_*`; Manager automatically migrates legacy settings and declares conflicts to prevent duplicate loading.
@@ -45,7 +45,7 @@ Both client and WorldServer must have a feature enabled to edit and save it. Vie
 4. In **`属性`**, adjust rotation, size, wear, and **`更换划痕`** (Change wear pattern); toggle **`贴合拐角`** (Wrap corners) vs. **`平面投影`** (Flat projection) to wrap across touching fixed armor seams. Right-drag orbits/tilts the camera, or switch to **`调整视角`** (Orbit view) to use left-drag rotation.
 5. Click **`核对并保存`** (Review & save) to inspect required emblem stock and counts, then click **`确认保存`** (Confirm save) (or **`返回编辑`** to continue editing at no cost).
 
-- **Stock & wear rules:** By default, adding, duplicating, or swapping a decal consumes one item per new layer; moving, resizing, rotating, reordering, hiding, and editing wear are free (returning wear to `0%` restores clean ink). When consumption is disabled, players must still own, have equipped, or have unlocked that emblem. Lowering **`每台机体的自由贴花上限`** preserves existing layers above the cap while blocking further additions.
+- **Stock & wear rules:** By default, adding, duplicating, or swapping a decal consumes one item per new layer; moving, resizing, rotating, reordering, hiding, and editing wear are free (returning wear to `0%` restores clean ink). When consumption is disabled, players must still own, have equipped, or have unlocked that emblem. Lowering **`每台机体的自由贴花上限（层，1–20）`** preserves existing layers above the cap while blocking further additions.
 - **Custom emblems:** Server owners can add custom decal images via [Custom sticker import](sticker-import.md); matching client content delivers the artwork to all viewers.
 
 ## Troubleshooting and AI handoff

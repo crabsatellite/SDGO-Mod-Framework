@@ -13,8 +13,8 @@ The default program source is official GitHub Releases (or a compatible Git SSH/
 ## Player installation
 
 1. Place **SDGO Mod Manager.exe** from the official release into your compatible client folder and launch it (or click **`添加目录`** (Add folder) in Manager to register that client folder).
-2. Open **`更新`** (Updates) in the left sidebar and locate **`服主配置与内容更新`** (Owner configuration and content updates).
-3. Paste the owner's configuration URL into **`服主配置地址（HTTPS 或 Git 地址）`** (for example `https://example.org/training/server-profile.json`) or enter the local path to `server-profile.json` / `profile-source.json` in **`或离线 server-profile.json 的本地路径`**.
+2. Open **`更新`** (Updates) in the left sidebar and locate **`玩家联机同步：安装并跟随服主配置`** (Player sync: install and follow owner config).
+3. Paste the owner's configuration URL into **`服主配置地址（HTTPS 或 Git 地址，每行一个）`** (for example `https://example.org/training/server-profile.json`) or enter the local path to `server-profile.json` / `profile-source.json` in **`或选择离线 server-profile.json 文件`**.
 4. Click **`一键安装／跟随服主配置`** (One-click install / follow owner config). Manager fetches the locked programs and owner content, verifies every digest and dependency, and installs them together.
 5. Launch `GOnline.exe` as usual: Manager displays progress, verifies the installation, and opens the game.
 
@@ -27,34 +27,34 @@ Bound player clients hook into Manager's launch-time check automatically through
 Each time a player opens `GOnline.exe`:
 
 1. Manager checks the owner's remote configuration, downloads any updated programs or content, verifies hashes, and applies the update before opening the game.
-2. Stopping periodic background sync (**`Manager 运行期间自动同步模组及服主内容；游戏运行时等待关闭`**) does not skip this startup verification.
+2. Stopping periodic background sync (**`管理器运行期间自动同步服主更新（游戏运行中会先等待游戏关闭）`**) does not skip this startup verification.
 3. Repeated clicks during an active update share the same pending launch. If an update needs a running game or Manager process to close first, the progress window waits for normal exit rather than terminating the game.
 4. If startup warns that an older background Manager is still running for that client folder, exit that old Manager session normally and launch `GOnline.exe` again.
 
 ## Owner publication
 
-Server owners prepare and publish updates under **`更新`** (Updates) -> **`整合包维护与服主发布`** (Pack maintenance and owner publication):
+Server owners prepare and publish updates under **`更新`** (Updates) -> **`服主自制（DIY）与玩家更新包发布`** (Owner DIY & player update publishing):
 
-1. Select your authoring client and switch its mode to **`服主 DIY：自行接管维护与发布`** (Owner DIY) via **`接管为服主 DIY`** / **`保存维护方式`**.
-2. Review and adopt desired upstream components under **`审阅上游组件`** (**`预览上游差异`** -> select components -> **`采用所选组件`**), configure shared settings, and generate custom content.
-3. Scroll to **`发布服主配置与内容`** (Publish owner config and content) and fill in:
-   - **`配置档导出／发布目录（与客户端分开）`**: an output directory outside the client folder (for example `D:\ExampleFeed\training`).
-   - **`玩家读取配置档的地址（HTTPS、Git 或离线 local+file 地址）`**: the feed address players will import (such as `https://example.org/training/server-profile.json` or a Git/offline path).
-   - **`Git 发布地址（可选；留空则仅导出）`** and **`Git 内容分支`**: optional Git remote and branch (defaults to `content`); leave blank for HTTPS hosting or offline export.
-   - **`额外共享内容的客户端相对路径（每行一项）`**: any extra client-relative asset paths beyond registered generator outputs and declared Mod configs.
-4. Click **`保存并导出服主配置档`** (Save and export owner profile).
+1. Select your authoring client and switch its mode to **`服主 DIY`** (Owner DIY) via **`切换为服主 DIY`** / **`保存模式`** (Save mode).
+2. Review and adopt desired upstream components under **`检查并采用官方框架组件（可选）`** (**`预览官方框架差异`** -> select components -> **`安装所选组件`**), configure shared settings, and generate custom content.
+3. Scroll to **`发布服主配置与内容（推荐：日常更新机体、扭蛋、素材与参数）`** (Publish owner config and content) and fill in:
+   - **`配置档导出／发布目录（请填客户端之外的文件夹）`**: an output directory outside the client folder (for example `D:\ExampleFeed\training`).
+   - **`玩家读取配置档的地址（HTTPS、Git 或本地路径，每行一个）`**: the feed address players will import (such as `https://example.org/training/server-profile.json` or a Git/offline path).
+   - **`Git 推送地址（可选；只导出到本地文件夹可留空）`** and **`Git 分支名称`**: optional Git remote and branch (defaults to `content`); leave blank for HTTPS hosting or offline export.
+   - **`额外随包分发的客户端相对路径（可选，每行一个，如 sprs/custom）`**: any extra client-relative asset paths beyond registered generator outputs and declared Mod configs.
+4. Click **`保存并生成玩家配置档`** (Save and generate player profile).
 
 When no Git remote is set, the output directory (`server-profile.json`, `profile-source.json`, and `content/`) is ready for your HTTPS server or offline transfer. When a Git remote is provided, Manager commits, pushes, and verifies the remote commit using your existing Git credentials or SSH keys. Content edits increment the content revision independently of the locked framework version—you do not need to upgrade programs just to push new artwork or settings.
 
 ## Example: deliver fictional training content offline
 
-Assume the author has applied paired definitions/resources for a fictional Training Unit, Training Operator, and Training Pool. No existing server's profile, artwork, or address is needed for this example.
+Assume the author has applied paired definitions/resources for a fictional Training Unit, Training Operator, and Training Pool.
 
-1. In Manager, set the authoring client to **`服主 DIY`** under **`整合包维护与服主发布`**, review installed program versions, and confirm the paired client/server content.
-2. Under **`发布服主配置与内容`**, set **`配置档导出／发布目录（与客户端分开）`** to `D:\ExampleFeed\training`. Leave **`Git 发布地址（可选；留空则仅导出）`** blank and click **`保存并导出服主配置档`**. Do not add the whole author workspace, databases, logs, credentials, or private rosters as extra assets.
+1. In Manager, set the authoring client to **`服主 DIY`** under **`服主自制（DIY）与玩家更新包发布`**, review installed program versions, and confirm the paired client/server content.
+2. Under **`发布服主配置与内容（推荐：日常更新机体、扭蛋、素材与参数）`**, set **`配置档导出／发布目录（请填客户端之外的文件夹）`** to `D:\ExampleFeed\training`. Leave **`Git 推送地址（可选；只导出到本地文件夹可留空）`** blank and click **`保存并生成玩家配置档`**. Do not add the whole author workspace, databases, logs, credentials, or private rosters as extra assets.
 3. Check the output folder: it contains `server-profile.json`, `profile-source.json`, and `content/`. Confirm generated catalogs, self-authored images, and shared settings are listed; programs remain supplied by the locked Mod source (never put DLLs into `content/` as assets).
-4. **Offline delivery:** Copy the entire `D:\ExampleFeed\training` folder (not just a single JSON file) to another PC. On a compatible original client, open **`更新`** -> **`服主配置与内容更新`**, point **`或离线 server-profile.json 的本地路径`** to the copied `server-profile.json`, and click **`一键安装／跟随服主配置`**.
-5. **Online HTTPS delivery (alternative):** Host the exported folder at `https://example.org/training/` so `https://example.org/training/server-profile.json` serves the manifest and `content/` files, then enter `https://example.org/training/server-profile.json` in **`服主配置地址（HTTPS 或 Git 地址）`** and click **`一键安装／跟随服主配置`**.
+4. **Offline delivery:** Copy the entire `D:\ExampleFeed\training` folder (not just a single JSON file) to another PC. On a compatible original client, open **`更新`** -> **`玩家联机同步：安装并跟随服主配置`**, point **`或选择离线 server-profile.json 文件`** to the copied `server-profile.json`, and click **`一键安装／跟随服主配置`**.
+5. **Online HTTPS delivery (alternative):** Host the exported folder at `https://example.org/training/` so `https://example.org/training/server-profile.json` serves the manifest and `content/` files, then enter `https://example.org/training/server-profile.json` in **`服主配置地址（HTTPS 或 Git 地址，每行一个）`** and click **`一键安装／跟随服主配置`**.
 
 Editing a self-authored poster and exporting again increments the content revision and file hashes so followers receive the update on their next check or launch.
 
@@ -66,9 +66,10 @@ All transports share the same staging, SHA-256 verification, journal, and rollba
 
 ## Troubleshooting
 
-- **Missing or rejected update:** Click **`检查配置与内容更新`** (Check config and content updates) or check base client compatibility, locked program version, and content revision. For Git feeds, verify your existing SSH key or credential helper; for HTTPS feeds, verify the full manifest and `content/` files are hosted with matching hashes.
+- **Missing or rejected update:** Click **`检查服主更新`** (Check owner updates) or check base client compatibility, locked program version, and content revision. For Git feeds, verify your existing SSH key or credential helper; for HTTPS feeds, verify the full manifest and `content/` files are hosted with matching hashes.
 - **Game is running / interrupted install:** Close the running game client and retry, or click **`恢复未完成更新`** (Recover incomplete update) if an interrupted transaction left recovery state.
-- **Manager needs a restart:** Click **`重启 Manager 完成更新`** (Restart Manager to finish client update) when prompted after a Manager binary update.
+- **Manager needs a restart:** Click **`重启管理器完成自身更新`** (Restart Manager to finish self-update) when prompted after a Manager binary update.
+- **Switching servers or returning to solo play:** To switch servers or return to solo play, first click **`解除服主绑定（切回单机／官方默认）`** directly beside your bound directory under **`更新`** -> **`玩家联机同步：安装并跟随服主配置`** (the same button also appears inside **`服主自制（DIY）与玩家更新包发布`**; your personal settings and local files remain intact). After unbinding, you can enter a new owner's configuration URL (or offline manifest path) and click **`一键安装／跟随服主配置`** to join another server.
 
 ## Technical details
 

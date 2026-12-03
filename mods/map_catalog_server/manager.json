@@ -4,7 +4,7 @@
   "id": "map_catalog_server",
   "title": "导入任务运行策略（服务端）",
   "description": "按内容声明调整导入任务的阶段衔接、非致命边界反馈与守卫保护目标。守卫真正被击破后才开放目标伤害；公开包默认没有任务编号或伤害规则。",
-  "mechanism": "保留原生结算和伤害回包；保护目标在守卫原生本体死亡前拦截生命、护盾和强制致死伤害，阻挡提示沿固定长度扩展同步。边界反馈由服务端确认并保留至少1点HP，不生成击破奖励。",
+  "mechanism": "保留原生结算和伤害回包；保护目标在守卫原生本体死亡前拦截生命、护盾和强制致死伤害，阻挡提示沿固定长度扩展同步。边界反馈由服务端确认并保留至少 1 点耐久，不生成击破奖励。",
   "hosts": [
     "battle"
   ],
@@ -15,7 +15,7 @@
     {
       "id": "immediate_transition_mission_ids",
       "key": "ImmediateTransitionMissionIds",
-      "label": "导入任务 MissionID（由内容包维护）",
+      "label": "导入任务编号（由内容包维护）",
       "type": "integer_list",
       "default": "",
       "max_length": 2046,

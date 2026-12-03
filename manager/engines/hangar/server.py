@@ -237,8 +237,8 @@ class Server:
             if installed:
                 cur.execute('SELECT COUNT(*),MAX(CompletedUtc) FROM dbo.sdgo_mod_HangarSortReceipt')
                 count=cur.fetchone();completed=int(count[0]);last=str(count[1]) if count[1] else None
-            return {'installed':installed,'version':VERSION,'activation':'relogin_required',
-                    'mechanism':'native authenticated request -> transactional server sort',
+            return {'installed':installed,'version':VERSION,'activation':'hot_reload',
+                    'mechanism':'使用已认证的游戏会话在服务端事务内执行排序与批量回收',
                     'completed_requests':completed,'last_completed_utc':last,
                     'gb_batch_installed':gb_installed,'gb_batches':gb_counts,
                     'delete_guard_installed':guard_installed,
@@ -364,5 +364,6 @@ class Server:
             cn.commit()
         except Exception:cn.rollback();raise
         finally:cn.close()
-        return {'installed':False,'inventory_changed':False,'receipts_preserved':True,
+        return {'installed':False,'activation':'server_install_required',
+                'inventory_changed':False,'receipts_preserved':True,
                 'delete_audit_preserved':True}

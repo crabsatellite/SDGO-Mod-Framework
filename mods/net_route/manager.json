@@ -2,17 +2,17 @@
   "schema_version": 1,
   "distribution": "public",
   "id": "net_route",
-  "title": "客户端网络映射",
+  "title": "客户端网络映射（FRP 联机）",
   "category": "network",
   "hosts": [
     "client"
   ],
-  "description": "通过服主的 FRP 转发连接服务器，需要服主给你的连接配置包。",
+  "description": "用于通过服主提供的 FRP 转发端口连接游戏服务器；请直接导入服主发放的联机配置包，无需手动修改参数。",
   "settings": [
     {
       "id": "login_i_pv4",
       "key": "LoginIPv4",
-      "label": "登录逻辑 IPv4",
+      "label": "转发服务器地址（IPv4）",
       "type": "string",
       "default": "192.0.2.10",
       "file": "config.ini",
@@ -23,7 +23,7 @@
     {
       "id": "login_port",
       "key": "LoginPort",
-      "label": "登录逻辑端口",
+      "label": "登录转发端口",
       "type": "integer",
       "default": 15001,
       "file": "config.ini",
@@ -36,7 +36,7 @@
     {
       "id": "route_count",
       "key": "RouteCount",
-      "label": "端点映射数量",
+      "label": "启用端口映射数量",
       "type": "integer",
       "default": 5,
       "file": "config.ini",
@@ -49,7 +49,7 @@
     {
       "id": "trace",
       "key": "Trace",
-      "label": "诊断日志",
+      "label": "输出网络诊断日志",
       "type": "boolean",
       "default": false,
       "file": "config.ini",
@@ -60,7 +60,7 @@
     {
       "id": "route1",
       "key": "Route1",
-      "label": "路由 1",
+      "label": "端口映射规则 1",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -71,7 +71,7 @@
     {
       "id": "route2",
       "key": "Route2",
-      "label": "路由 2",
+      "label": "端口映射规则 2",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -82,7 +82,7 @@
     {
       "id": "route3",
       "key": "Route3",
-      "label": "路由 3",
+      "label": "端口映射规则 3",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -93,7 +93,7 @@
     {
       "id": "route4",
       "key": "Route4",
-      "label": "路由 4",
+      "label": "端口映射规则 4",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -104,7 +104,7 @@
     {
       "id": "route5",
       "key": "Route5",
-      "label": "路由 5",
+      "label": "端口映射规则 5",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -115,7 +115,7 @@
     {
       "id": "route6",
       "key": "Route6",
-      "label": "路由 6",
+      "label": "端口映射规则 6",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -126,7 +126,7 @@
     {
       "id": "route7",
       "key": "Route7",
-      "label": "路由 7",
+      "label": "端口映射规则 7",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -137,7 +137,7 @@
     {
       "id": "route8",
       "key": "Route8",
-      "label": "路由 8",
+      "label": "端口映射规则 8",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -148,7 +148,7 @@
     {
       "id": "route9",
       "key": "Route9",
-      "label": "路由 9",
+      "label": "端口映射规则 9",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -159,7 +159,7 @@
     {
       "id": "route10",
       "key": "Route10",
-      "label": "路由 10",
+      "label": "端口映射规则 10",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -170,7 +170,7 @@
     {
       "id": "route11",
       "key": "Route11",
-      "label": "路由 11",
+      "label": "端口映射规则 11",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -181,7 +181,7 @@
     {
       "id": "route12",
       "key": "Route12",
-      "label": "路由 12",
+      "label": "端口映射规则 12",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -192,7 +192,7 @@
     {
       "id": "route13",
       "key": "Route13",
-      "label": "路由 13",
+      "label": "端口映射规则 13",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -203,7 +203,7 @@
     {
       "id": "route14",
       "key": "Route14",
-      "label": "路由 14",
+      "label": "端口映射规则 14",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -214,7 +214,7 @@
     {
       "id": "route15",
       "key": "Route15",
-      "label": "路由 15",
+      "label": "端口映射规则 15",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -225,7 +225,7 @@
     {
       "id": "route16",
       "key": "Route16",
-      "label": "路由 16",
+      "label": "端口映射规则 16",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -236,7 +236,7 @@
     {
       "id": "route17",
       "key": "Route17",
-      "label": "路由 17",
+      "label": "端口映射规则 17",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -247,7 +247,7 @@
     {
       "id": "route18",
       "key": "Route18",
-      "label": "路由 18",
+      "label": "端口映射规则 18",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -258,7 +258,7 @@
     {
       "id": "route19",
       "key": "Route19",
-      "label": "路由 19",
+      "label": "端口映射规则 19",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -269,7 +269,7 @@
     {
       "id": "route20",
       "key": "Route20",
-      "label": "路由 20",
+      "label": "端口映射规则 20",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -280,7 +280,7 @@
     {
       "id": "route21",
       "key": "Route21",
-      "label": "路由 21",
+      "label": "端口映射规则 21",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -291,7 +291,7 @@
     {
       "id": "route22",
       "key": "Route22",
-      "label": "路由 22",
+      "label": "端口映射规则 22",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -302,7 +302,7 @@
     {
       "id": "route23",
       "key": "Route23",
-      "label": "路由 23",
+      "label": "端口映射规则 23",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -313,7 +313,7 @@
     {
       "id": "route24",
       "key": "Route24",
-      "label": "路由 24",
+      "label": "端口映射规则 24",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -324,7 +324,7 @@
     {
       "id": "route25",
       "key": "Route25",
-      "label": "路由 25",
+      "label": "端口映射规则 25",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -335,7 +335,7 @@
     {
       "id": "route26",
       "key": "Route26",
-      "label": "路由 26",
+      "label": "端口映射规则 26",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -346,7 +346,7 @@
     {
       "id": "route27",
       "key": "Route27",
-      "label": "路由 27",
+      "label": "端口映射规则 27",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -357,7 +357,7 @@
     {
       "id": "route28",
       "key": "Route28",
-      "label": "路由 28",
+      "label": "端口映射规则 28",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -368,7 +368,7 @@
     {
       "id": "route29",
       "key": "Route29",
-      "label": "路由 29",
+      "label": "端口映射规则 29",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -379,7 +379,7 @@
     {
       "id": "route30",
       "key": "Route30",
-      "label": "路由 30",
+      "label": "端口映射规则 30",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -390,7 +390,7 @@
     {
       "id": "route31",
       "key": "Route31",
-      "label": "路由 31",
+      "label": "端口映射规则 31",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -401,7 +401,7 @@
     {
       "id": "route32",
       "key": "Route32",
-      "label": "路由 32",
+      "label": "端口映射规则 32",
       "type": "string",
       "default": "",
       "file": "config.ini",
@@ -412,5 +412,5 @@
   ],
   "presentation": "configurable",
   "provider": "frp",
-  "mechanism": "客户端映射已登记的 Winsock TCP/UDP 目标地址，并恢复逻辑源地址。仅命中精确规则的端点会改写，DNS 在启动时解析；使用服主实际提供的端点。"
+  "mechanism": "客户端按已登记的映射规则将游戏 TCP/UDP 连接转发至服主指定端点，并保持逻辑源地址一致；仅对命中规则的端口生效，具体端口由服主配置包决定。"
 }

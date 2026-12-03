@@ -10,7 +10,7 @@ Logs the client's outgoing TCP and UDP packets for protocol analysis while devel
 
 ## Installation and settings
 
-In SDGO Mod Manager, click **`显示开发信息`** (Show developer info), open **`游戏功能`** (Game features), enable **`网络诊断`**, and restart the client. Keep it switched off while using [FRP connectivity](frp-distribution.md): both mods hook `sendto`.
+In SDGO Mod Manager, click **`开发者选项`** (Developer Options), open **`游戏功能`** (Game features), enable **`网络诊断`**, and restart the client. Keep it switched off while using [FRP connectivity](frp-distribution.md): both mods hook `sendto`.
 
 To adjust how much is logged, open **`网络诊断`** -> **`设置`** (Settings), edit the fields below, click **`保存设置`** (Save settings), and restart the client:
 

@@ -1,7 +1,75 @@
 """Manager-owned background capabilities; never start or stop game processes."""
+import logging
 import threading
 import re
 from pathlib import Path
+
+_LOG = logging.getLogger(__name__)
+
+_WALLET_EXC_LABELS = {
+    'OperationalError': '数据库连接异常',
+    'ConnectionError': '数据库连接异常',
+    'InterfaceError': '数据库驱动或连接异常',
+    'BrokenPipeError': '数据库连接已断开',
+    'ConnectionResetError': '数据库连接被重置',
+    'TimeoutError': '数据库或运行时响应超时',
+    'PermissionError': '工作目录或状态文件权限不足',
+    'OSError': '运行目录读写异常',
+    'FileNotFoundError': '缺少必要的运行文件',
+    'ValueError': '任务数据或钱包配置校验未通过',
+    'KeyError': '任务或钱包配置字段缺失',
+    'DatabaseError': '数据库处理异常',
+    'ProgrammingError': '数据库对象或权限异常',
+    'IntegrityError': '数据库记录约束异常',
+    'DataError': '数据库数值格式异常',
+    'Error': '数据库处理异常',
+}
+
+
+def _describe_sqlstate(sqlstate):
+    if not sqlstate:
+        return ''
+    if sqlstate.startswith('08'):
+        return '数据库连接中断或不可达'
+    if sqlstate in ('HYT00', 'HYT01'):
+        return '数据库响应超时'
+    if sqlstate == '28000':
+        return '数据库账号或认证失败'
+    if sqlstate.startswith('42'):
+        return '数据库对象或权限异常'
+    if sqlstate == '40001':
+        return '数据库事务冲突'
+    return '数据库异常（代码 ' + sqlstate + '）'
+
+
+def _describe_wallet_worker_error(raw):
+    raw = str(raw or '').strip()
+    if not raw:
+        return '钱包暂未就绪，请稍候'
+    if raw == 'wallet_worker_stopped':
+        return '钱包暂未就绪：钱包服务已停止'
+    if raw.startswith('wallet_job_failed:'):
+        parts = raw.split(':')
+        exc_name = parts[1] if len(parts) > 1 else ''
+        sqlstate = parts[2] if len(parts) > 2 else ''
+        _LOG.warning('wallet worker reported %s (exc=%s, sqlstate=%s)', raw, exc_name, sqlstate)
+        detail = _describe_sqlstate(sqlstate) or _WALLET_EXC_LABELS.get(exc_name, '任务处理异常')
+        if sqlstate and sqlstate not in detail:
+            detail += '（代码 ' + sqlstate + '）'
+        return '钱包暂未就绪：' + detail
+    if re.fullmatch(r'[\x20-\x7E]+', raw):
+        _LOG.warning('wallet worker reported raw error: %s', raw)
+        return '钱包暂未就绪：请检查数据库连接与钱包配置'
+    return '钱包暂未就绪：' + raw
+
+
+def _describe_wallet_reconnect_error(error, sqlstate):
+    exc_name = type(error).__name__
+    _LOG.warning('wallet worker reconnecting after %s%s', exc_name, ' (' + sqlstate + ')' if sqlstate else '')
+    detail = _describe_sqlstate(sqlstate) or _WALLET_EXC_LABELS.get(exc_name, '运行时连接异常')
+    if sqlstate and sqlstate not in detail:
+        detail += '，代码 ' + sqlstate
+    return '钱包连接或运行时暂不可用，正在自动重连（' + detail + '）'
 
 
 class WalletService:
@@ -57,12 +125,12 @@ class WalletService:
                         connection=connect(ini,'DB StoreBilling')
                         worker=WalletWorker(runtime,RewardWalletRepository(connection))
                         if scope is not None and worker.scope!=scope:
-                            raise ValueError('Wallet scope changed during reconnection')
+                            raise ValueError('重连期间钱包范围发生变化，已中断')
                         publish(runtime,worker.scope);scope=worker.scope
                         self.recovering=False
                         while not self.stop_event.is_set():
                             self.healthy=worker.poll()
-                            self.error='' if self.healthy else '钱包暂未就绪：'+worker.last_error
+                            self.error='' if self.healthy else _describe_wallet_worker_error(worker.last_error)
                             ready.set()
                             if not self.healthy and re.search(r':(?:08[A-Z0-9]{3}|HYT0[01])(?:$|:)',worker.last_error):
                                 raise ConnectionError(worker.last_error)
@@ -70,8 +138,8 @@ class WalletService:
                             if self.stop_event.wait(1):break
                     except Exception as error:
                         self.healthy=False;self.recovering=True
-                        code=re.search(r'\b(?:08[A-Z0-9]{3}|HYT0[01])\b',str(error))
-                        self.error='钱包连接或运行时暂不可用，正在自动重连（'+type(error).__name__+((' / '+code.group(0)) if code else '')+'）'
+                        code=re.search(r'\b(?:08[A-Z0-9]{3}|HYT0[01]|28000|42[0-9A-Z]{3})\b',str(error))
+                        self.error=_describe_wallet_reconnect_error(error, code.group(0) if code else '')
                         ready.set();self.reconnects+=1
                     finally:
                         if connection:

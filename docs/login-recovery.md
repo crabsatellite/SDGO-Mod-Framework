@@ -20,12 +20,12 @@ Normal logins, wrong passwords, bans, inventory, currencies, and unrelated netwo
 
 ## Installation and status
 
-Both parts are automatic fixes with no user settings, listed in SDGO Mod Manager under **`修复归档`** (Fix archive):
+Both parts are automatic fixes with no user settings, listed in SDGO Mod Manager under **`内置修复`** (Built-in Fixes):
 
 - **`login_recovery`** (**`异常断线登录恢复`**): install the matching framework server files on WorldServer and restart WorldServer.
 - **`login_recovery_client`** (**`登录等待自动恢复`**): players receive it via the server owner's client package or update; restart the client to apply.
 
-Both show **`自动生效`** (Automatic). For troubleshooting, click **`显示开发信息`** (Show developer info) to temporarily toggle either off and restart the corresponding host.
+Both show **`自动生效`** (Automatic). For troubleshooting, click **`开发者选项`** (Developer Options) to temporarily toggle either off and restart the corresponding host.
 
 ## Logs and troubleshooting
 

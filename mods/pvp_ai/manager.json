@@ -2,7 +2,7 @@
   "schema_version": 1,
   "distribution": "public",
   "id": "pvp_ai",
-  "title": "对战 AI · 服务端",
+  "title": "对战 AI · 对战服务端",
   "category": "gameplay",
   "hosts": [
     "battle"
@@ -12,7 +12,7 @@
     {
       "id": "default_level",
       "key": "DefaultLevel",
-      "label": "默认 AI 等级",
+      "label": "默认 AI 等级（1–5，对应下方 1–5 级机体池）",
       "type": "integer",
       "default": 2,
       "file": "mod.ini",
@@ -25,7 +25,7 @@
     {
       "id": "life_cost_grade1",
       "key": "LifeCostGrade1",
-      "label": "C 级机体的对战生命消耗",
+      "label": "C 级机体生命消耗（千分比，250 = 约 4 条命，0 = 不扣生命）",
       "type": "integer",
       "default": 250,
       "file": "mod.ini",
@@ -38,7 +38,7 @@
     {
       "id": "life_cost_grade2",
       "key": "LifeCostGrade2",
-      "label": "B 级机体的对战生命消耗",
+      "label": "B 级机体生命消耗（千分比，334 = 约 3 条命，0 = 不扣生命）",
       "type": "integer",
       "default": 334,
       "file": "mod.ini",
@@ -51,7 +51,7 @@
     {
       "id": "life_cost_grade3",
       "key": "LifeCostGrade3",
-      "label": "A 级机体的对战生命消耗",
+      "label": "A 级机体生命消耗（千分比，455 = 约 2.2 条命，0 = 不扣生命）",
       "type": "integer",
       "default": 455,
       "file": "mod.ini",
@@ -64,7 +64,7 @@
     {
       "id": "life_cost_grade4",
       "key": "LifeCostGrade4",
-      "label": "S 级机体的对战生命消耗",
+      "label": "S 级机体生命消耗（千分比，556 = 约 1.8 条命，0 = 不扣生命）",
       "type": "integer",
       "default": 556,
       "file": "mod.ini",
@@ -99,7 +99,7 @@
     {
       "id": "level1",
       "key": "Level1",
-      "label": "等级 1 机体池",
+      "label": "等级 1 机体池（逗号分隔 NPC 编号）",
       "type": "integer_list",
       "default": "3604020,3604007,3604010,3604012,3604023,3604026,3604011,3604028,3604029,3604030",
       "file": "mod.ini",
@@ -110,7 +110,7 @@
     {
       "id": "level2",
       "key": "Level2",
-      "label": "等级 2 机体池",
+      "label": "等级 2 机体池（逗号分隔 NPC 编号）",
       "type": "integer_list",
       "default": "3604022,3604024,3604004,3604005,3604006,3604002",
       "file": "mod.ini",
@@ -121,7 +121,7 @@
     {
       "id": "level3",
       "key": "Level3",
-      "label": "等级 3 机体池",
+      "label": "等级 3 机体池（逗号分隔 NPC 编号）",
       "type": "integer_list",
       "default": "3604015,3604016,3604017,3604018",
       "file": "mod.ini",
@@ -132,7 +132,7 @@
     {
       "id": "level4",
       "key": "Level4",
-      "label": "等级 4 机体池",
+      "label": "等级 4 机体池（逗号分隔 NPC 编号）",
       "type": "integer_list",
       "default": "3604001,3604003,3604008,3604009,3604019,3604021,3604027,3604025,3604014,3604013",
       "file": "mod.ini",
@@ -143,7 +143,7 @@
     {
       "id": "level5",
       "key": "Level5",
-      "label": "等级 5 机体池",
+      "label": "等级 5 机体池（逗号分隔 NPC 编号）",
       "type": "integer_list",
       "default": "3604001,3604003,3604008,3604009,3604019,3604021,3604027,3604025,3604014,3604013",
       "file": "mod.ini",

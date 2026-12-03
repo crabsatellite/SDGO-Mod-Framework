@@ -12,7 +12,7 @@ Read-only **Experimental** developer diagnostic that logs how the fixed capsule 
 
 Do not enable this probe for normal play. When troubleshooting capsule price display:
 
-1. In SDGO Mod Manager, click **`显示开发信息`** (Show developer info).
+1. In SDGO Mod Manager, click **`开发者选项`** (Developer Options).
 2. Open **`游戏功能`** (Game features) and toggle **`扭蛋价格探针`** on (this probe has no extra parameters).
 3. Restart the client, open the fixed capsule machine page, and flip through pages.
 4. Toggle **`扭蛋价格探针`** back off and restart once finished.

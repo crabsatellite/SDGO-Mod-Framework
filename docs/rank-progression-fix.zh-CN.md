@@ -22,11 +22,11 @@
 powershell -ExecutionPolicy Bypass -File .\install_server.ps1 -ServerRoot "D:\Server\WorldServer" -Role World
 ```
 
-所有参与战斗结算的 WorldServer 都必须加载它（仅共用同一个数据库不够）。在 SDGO Mod Manager 的**「修复归档」**中显示为**「军衔回退修复」**，状态为**「自动生效」**，没有需要配置的参数。
+所有参与战斗结算的 WorldServer 都必须加载它（仅共用同一个数据库不够）。在 SDGO Mod Manager 的**「内置修复」**中显示为**「军衔回退修复」**，状态为**「自动生效」**，没有需要配置的参数。
 
 Mod 只读取 WorldServer 配置中 `[DB Game]` 下的数据库名并复用服务端既有数据库会话，不读取密码；该数据库账号需要具备读取两个原生过程以及创建 Mod 自有 schema、状态表和存储过程的权限。
 
-排查问题需要临时关闭时，点击**「显示开发信息」**，在**「修复归档」**中关闭其开关并重启 WorldServer 即可；Mod 留在数据库里的闲置 SQL 对象可安全保留。
+排查问题需要临时关闭时，点击**「开发者选项」**，在**「内置修复」**中关闭其开关并重启 WorldServer 即可；Mod 留在数据库里的闲置 SQL 对象可安全保留。
 
 ## 日志与排错
 

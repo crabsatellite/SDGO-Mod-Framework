@@ -236,12 +236,12 @@ def database_sections(path: Path) -> tuple[str, str]:
     try:
         parser.read_string(path.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeError, configparser.Error) as error:
-        raise DeploymentError(f"unable to read owner server INI: {error}") from error
+        raise DeploymentError(f"无法读取服务器 INI 文件：{error}") from error
     game = _find_section(parser, "dbgame")
     billing = _find_section(parser, "dbstorebilling")
     if not game or not billing:
         raise DeploymentError(
-            "owner server INI must contain DB Game and DB StoreBilling sections"
+            "服务器 INI 必须包含 [DB Game] 与 [DB StoreBilling] 区段"
         )
     return game, billing
 
@@ -550,7 +550,7 @@ def build_plan(
     executable = battle_dir / "BattleServer.exe"
     if not executable.is_file():
         raise DeploymentError(
-            f"battle directory has no BattleServer.exe: {battle_dir}"
+            f"所选战斗目录缺少 BattleServer.exe：{battle_dir}"
         )
     host_key = pe_host_key(executable)
     host_sha = sha256_file(executable)
@@ -576,7 +576,7 @@ def build_plan(
         path = process.get("path")
         if path and os.path.normcase(str(Path(path).resolve())) == target_norm:
             plan.blockers.append(
-                f"BattleServer.exe is running from the target directory (PID {process.get('pid')})"
+                f"BattleServer.exe 正在目标目录运行（PID {process.get('pid')}），请先停止该进程"
             )
         elif not path:
             plan.warnings.append(
@@ -600,7 +600,7 @@ def build_plan(
 
     if package_root is None or server_ini is None:
         raise DeploymentError(
-            "install planning requires package_root and server_ini"
+            "安装规划需要提供框架包目录与服务器 INI 路径"
         )
     package_root = _kit_root(Path(package_root).resolve(strict=True))
     server_ini = Path(server_ini).resolve(strict=True)
@@ -626,7 +626,7 @@ def build_plan(
         *(package_mod / name for name in payload_files),
     ):
         if not path.is_file():
-            raise DeploymentError(f"package is missing required file: {path}")
+            raise DeploymentError(f"安装包缺少必要文件：{path}")
 
     plan.package_root = package_root
     plan.server_ini = server_ini
@@ -850,11 +850,11 @@ def _connect_section(server_ini: Path, normalized: str, app: str):
     parser.read(server_ini, encoding="utf-8-sig")
     section = _find_section(parser, normalized)
     if section is None:
-        raise DeploymentError(f"owner INI lacks {normalized}")
+        raise DeploymentError(f"服务器 INI 缺少 {normalized} 区段")
     db = parser[section]
     drivers = [name for name in pyodbc.drivers() if "SQL Server" in name]
     if not drivers:
-        raise DeploymentError("no SQL Server ODBC driver is installed")
+        raise DeploymentError("未安装 SQL Server ODBC 驱动程序")
 
     def escape(value):
         return "{" + str(value).replace("}", "}}") + "}"
@@ -872,7 +872,7 @@ def _connect_section(server_ini: Path, normalized: str, app: str):
     except pyodbc.Error as error:
         state = str(error.args[0]) if error.args else "unknown"
         raise DeploymentError(
-            f"owner database connection failed; SQLSTATE={state}"
+            f"数据库连接失败（SQLSTATE={state}）"
         ) from None
 
 
@@ -1119,7 +1119,7 @@ def apply_plan(
         _write_json(receipt / "receipt.json", started)
     except Exception:
         raise DeploymentApplyError(
-            "unable to create the deployment receipt",
+            "无法创建部署回执目录或文件",
             receipt=receipt,
             writes_performed=True,
         ) from None
@@ -1189,8 +1189,7 @@ def apply_plan(
             if isinstance(error, DeploymentError):
                 raise
             raise DeploymentError(
-                "native Boss registry export failed; verify DB Game schema "
-                "and Boss identities"
+                "导出原生 Boss 列表失败，请确认 [DB Game] 库结构与 Boss 编号配置正常"
             ) from None
         finally:
             if game is not None:
@@ -1212,8 +1211,7 @@ def apply_plan(
             if isinstance(error, DeploymentError):
                 raise
             raise DeploymentError(
-                "Battle Rewards MB ledger installation failed; native wallet "
-                "procedures and balances were not intentionally modified"
+                "安装战斗奖励 MB 账本失败；原生钱包过程与玩家余额未被修改"
             ) from None
         finally:
             if billing is not None:

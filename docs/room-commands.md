@@ -42,7 +42,7 @@ Without extended room titles enabled, room names hold at most **20 bytes**. Keep
 
 ## Extended titles (up to 128 characters)
 
-With [extended room titles](room-titles.md) enabled in SDGO Mod Manager across **`长房名 · 客户端`** (`room_titles` on every client), **`长房名 · Agent`** (`room_titles_agent` on Agents), and **`长房名 · 对战服`** (`room_titles_server` on Battle servers)—plus updated `coop_ai`, `pvp_ai`, `room_random`, and Battle AI components—commands anywhere in the title are read up to **128 Unicode scalars / 512 UTF-8 bytes**:
+With [extended room titles](room-titles.md) enabled in SDGO Mod Manager across **`长房名 · 客户端`** (`room_titles` on every client), **`长房名 · Agent`** (`room_titles_agent` on Agents), and **`长房名 · 对战服务端`** (`room_titles_server` on Battle servers)—plus updated `coop_ai`, `pvp_ai`, `room_random`, and Battle AI components—commands anywhere in the title are read up to **128 characters (at most 512 UTF-8 bytes)**:
 
 | Mode | Full title example | Result |
 |---|---|---|

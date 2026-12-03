@@ -2,8 +2,18 @@
   "schema_version": 1,
   "id": "mission_behavior_server",
   "distribution": "public",
-  "title": "任务行为（服务端）",
-  "description": "与客户端统一选择 OC 或 G改任务行为，OC 为默认。",
+  "title": "任务行为 · 对战服务端",
+  "category": "gameplay",
+  "hosts": [
+    "battle"
+  ],
+  "presentation": "configurable",
+  "description": "按「任务行为」面板选定的方案（OC 原版或 G改现行版）加载任务刷怪表与关卡行为。",
+  "mechanism": "与客户端读取同一份服主生成的任务行为数据。按选定方案切换服务端 NPC 刷怪表与任务关卡行为；切换后需重启全部战斗频道。",
   "provider": "mission_behavior",
+  "configuration_files": [
+    "config.ini",
+    "profile.bin"
+  ],
   "settings": []
 }

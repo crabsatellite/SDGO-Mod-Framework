@@ -10,20 +10,20 @@ Server owners manage fixed, custom, and activity capsule machines in the **`扭�
 
 The Mod bundles **35 editable supplementary pools** (machines `79`–`113`, IDs `7901`–`11301`) to cover ordinary A/B/C units and their rare variants.
 
-For a **first-time server installation**, stop the target client and server, open **`扭蛋机`**, expand **`先选择游戏目录与现有配置`** (Select game folder and existing configuration), fill in **`配套客户端目录（编译用）`** (Matching client folder) and **`原生服务器 INI（首次安装必填）`** (Native server INI), leave **`现有扭蛋目录 JSON（首次安装留空）`** (Existing capsule catalog JSON) blank, and click **`保存位置设置`** (Save locations). Manager validates the 78-pool native baseline, keeps the original 78 pools, adds pools 79–113, and automatically compiles and installs both sides.
+For a **first-time server installation**, stop the target client and server, open **`扭蛋机`**, expand **`第一步：设置配置文件与游戏／服务器路径`** (Step 1: Set config file & game/server paths), fill in **`配套客户端目录（含 GOnline.exe）`** (Matching client folder, containing `GOnline.exe`) and **`服务器 INI（如 WorldServer.ini；首次安装必填）`** (Server INI, e.g. `WorldServer.ini`; required on first install), leave **`现有扭蛋配置 JSON（首次安装请留空）`** (Existing capsule config JSON; leave blank on first install) blank, and click **`保存位置设置`** (Save locations). Manager validates the 78-pool native baseline, keeps the original 78 pools, adds pools 79–113, and automatically compiles and installs both sides.
 
 - **Default prices**: `1200 × 8`, `1400 × 2`, `1600 × 18`, `7500 × 2`, and `14800 × 5`, each with six positive weights totaling `1000`.
-- **Non-destructive updates**: Servers that already have a Mod catalog must point **`现有扭蛋目录 JSON`** to their existing file rather than leaving it blank. Programme upgrades never overwrite owner edits or re-enable retired machines.
+- **Non-destructive updates**: Servers that already have a Mod catalog must point **`现有扭蛋配置 JSON（首次安装请留空）`** to their existing file rather than leaving it blank. Programme upgrades never overwrite owner edits or re-enable retired machines.
 - **Restore defaults**: **`恢复默认补齐模板（35 台）`** (Restore default 35 supplementary pools) resets only those 35 pools while preserving native pools, custom capsules, and other author content; compile and apply both sides afterwards.
 
 Publishing a catalog also updates the encyclopedia's activity and custom-capsule acquisition sources (displaying player-facing numbers such as activity machine `154` for internal ID `15401` and custom machine `2` for ID `2`). Unapplied activity drafts are excluded.
 
 ## Step-by-step Manager workflow
 
-1. **Setup locations**: Expand the top **`先选择游戏目录与现有配置`** / **`目录与配置位置`** card and fill in your **`现有扭蛋目录 JSON（首次安装留空）`**, **`配套客户端目录（编译用）`**, **`客户端安装目标（可选）`**, and **`原生服务器 INI（首次安装必填）`**. Optional fields **`概率模板 JSON（可选）`**, **`预览图片目录（可选）`**, **`生成目录（可选）`**, and **`其他机体图片映射 JSON（可选）`** are also available here.
-   *(Developer fields)*: Click **`显示开发信息`** (Show developer info) in the bottom-left sidebar to reveal **`初始化来源快照目录（可选）`**, **`已构建框架目录（安装用）`**, and **`符号片段（可选）`**. Click **`保存位置设置`**.
-2. **Browse top drawers (when needed)**:
-   - **`机体资料与素材库`** (Unit info & asset library): Pull descriptions, posters, and assets from unit projects before building activity machines.
+1. **Setup locations**: Expand the top **`第一步：设置配置文件与游戏／服务器路径`** / **`工作目录与配置文件路径（点此修改）`** card and fill in your **`现有扭蛋配置 JSON（首次安装请留空）`**, **`配套客户端目录（含 GOnline.exe）`**, **`同步写入的客户端目录（可选；填写后发布时自动同步）`** (Target client folder—**must also be filled in to unlock `导入到游戏`** in Step 4), **`服务器 INI（如 WorldServer.ini；首次安装必填）`**, and optional **`导出／生成目录（可选）`** (Export/output folder).
+   *(Developer fields)*: Open **`开发者选项`** (Developer Options) in the bottom-left sidebar to reveal **`概率模板 JSON（可选）`**, **`预览图片目录（可选）`**, **`初始化来源快照目录（可选）`**, **`其他机体图片映射 JSON（可选）`**, **`已构建框架目录（安装用）`**, and **`符号片段（可选）`**. Click **`保存位置设置`**.
+2. **Expand the bottom `扩展工作区：独立活动扭蛋机与机体导入素材库` (Extended workspace, when needed)**:
+   - **`机体导入素材库`** (Unit Import Assets): Pull descriptions, posters, and assets from unit projects before building activity machines.
    - **`独立活动扭蛋机`** (Dedicated activity capsules): Create, renumber (`1`–`9899`, keeping `9900+` reserved), price, and swap posters (`361×322`) for activity machines.
 3. **Edit fixed or custom machines**:
    - Switch between **`固定扭蛋`** (Fixed capsules) and **`自定义扭蛋`** (Custom capsules) tabs, or click **`＋ 新建机台`** (New machine) to copy from a native pattern or existing machine.
@@ -32,7 +32,7 @@ Publishing a catalog also updates the encyclopedia's activity and custom-capsule
    - Click **`保存配置`** (Save config) in the editor header (this saves only to the catalog JSON, not to the game).
 4. **Compile, export, and apply**:
    - **`初始化缺失取得路线`** (Initialize missing acquisition routes): Available when snapshot and client are configured.
-   - **`编译客户端 Overlay`** (Compile client overlay): Generates the versioned client files without installing them.
+   - **`编译客户端更新包`** (Compile client update package): Generates the versioned client files without installing them.
    - **`导出客户端 / 服务端配置`** (Export client/server config): Writes a complete distributable package (`player/` and `server/`).
    - **`导入到游戏`** (Import into game): Close the target client first, then click to write the paired client overlay and server SQL under the same `catalog_revision`. **Restart WorldServer / StoreServer and the client** afterwards so prices and pools refresh.
 
@@ -44,7 +44,7 @@ Prepare six eligible sortie roots with complete resources in your target catalog
 2. Select the six target units and enter weights `50, 150, 200, 200, 200, 200` (total `1000`). Keep the template's grade layout and set your price.
 3. To override an A/B/C portrait, click **`头像 PNG / 取景`**, upload your PNG, adjust the `163:64` crop in the native card preview, and click **`保存头像与取景`**. (PNG bytes and crop data travel inside the catalog JSON—no local file paths are referenced.)
 4. Click **`保存配置`**, then **`下载目录 JSON`** (Download catalog JSON). Reimport via **`导入配置`** in the same source workspace while preserving `source_identity`, unit metadata, and `custom_candidate_policy`. (For a different database/source, initialize its own catalog and select units there rather than editing `source_identity`.)
-5. Click **`编译客户端 Overlay`** to check output, then **`导入到游戏`** (with client closed) to apply both sides with matching `catalog_revision`. Distribute the generated `player/` directory to players, and restart servers/clients.
+5. Click **`编译客户端更新包`** to check output, then **`导入到游戏`** (with client closed) to apply both sides with matching `catalog_revision`. Distribute the generated `player/` directory to players, and restart servers/clients.
 
 ## Player installation
 

@@ -167,7 +167,7 @@ python tools/game_test_multiplayer.py --host-run build/cohort/host --peer-run bu
 - `--pages-only`：核查登录后的机体管理、库存回读、两种兑换预览与取消（有候选时不提交；不计为对战通过）。
 - `--pages-only --page-group hangar`：只读机库校验；加 `--hangar-sort` 测试「一键整理」当场刷新（不重登）；加 `--hangar-confirm-gb`（仅任务自有或恢复数据，会真实拆机）确认一批多于 `KeepCopies`（默认 2）的未锁定 1 级重复机体 GB 兑换。
 - `--pages-only --page-group storage_gift`：先确认领取保管库当前页签全部分页，再核对 `[gift_origin]` 中 `gifted_uid`（显示赠送者与日期栏）与 `plain_uid`（无赠送栏）。`--capture-native-frames` 在每个通过的页面用例后保存两帧原生画面到 `visual/`。
-- 扭蛋目录检查读取五张原生目录表，核对 9301 列表与确认框数据源货币及收藏机价格（不购买），并验证操作员、AI、扭蛋、机库、保管库与服务端 1200 格 Mod。
+- 扭蛋目录检查读取五张原生目录表，核对 9301 列表与确认框数据源货币及收藏机价格（不购买），并验证副官、AI、扭蛋、机库、保管库与服务端 1200 格 Mod。
 
 ### 商城与收藏限额检查
 

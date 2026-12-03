@@ -2,7 +2,7 @@
   "schema_version": 1,
   "distribution": "public",
   "id": "all_maps",
-  "title": "完整对战随机地图池（服务端）",
+  "title": "完整对战随机地图池 · 对战服务端",
   "category": "gameplay",
   "hosts": ["battle"],
   "presentation": "configurable",

@@ -34,13 +34,13 @@ Unofficial fan project; no game files are included. [简体中文](README.zh-CN.
 **Players:**
 
 1. Prepare a compatible original client and open **SDGO Mod Manager.exe** from the framework package (or **0_更新与管理** at the top of the client folder).
-2. Click **`添加目录`** (Add folder) to add your client directory, open **`更新`** (Updates), enter the server owner's configuration URL (or an offline profile file), and click **`一键安装／跟随服主配置`** (One-click install / follow owner config).
+2. Click **`添加目录`** (Add folder) to add your client directory, open **`更新`** (Updates) -> **`玩家联机同步：安装并跟随服主配置`** (Player sync: install and follow owner config), enter the server owner's configuration URL (or an offline profile file), and click **`一键安装／跟随服主配置`** (One-click install / follow owner config).
 3. Launch `GOnline.exe` as usual: Manager displays update progress, verifies the installation, and starts the game while preserving your personal settings. See [installation and updates before launch](docs/owner-updates.md).
 
 **Server owners:**
 
 1. Open **0_更新与管理** at the top of the client folder or **SDGO Mod Manager.exe** from the framework package, and add your client and server directories with **`添加目录`** (Add folder).
-2. The official starter pack is used by default. In **`更新`** (Updates), select **`服主 DIY`** when you want to maintain configuration, custom content, and compatibility yourself.
+2. The **`单机／官方默认`** (Solo / Official default) mode is used by default. In **`更新`** (Updates), select **`服主 DIY`** (Owner DIY) when you want to maintain configuration, custom content, and compatibility yourself.
 3. [Owner programme packages](docs/owner-programmes.md) and [owner profiles](docs/owner-updates.md) publish custom patches and content separately while players follow one configuration address. Local-only addons stay on the owner's machine and are never packaged for players.
 
 Compatibility is based on the **SD Gundam Online Ultimate Repack** published by Bilibili uploader 屮仔丿
@@ -62,7 +62,7 @@ Battle rules, AI, progression, rewards and interactions between players.
 | [Battle AI difficulty](docs/battle-ai.md) <!-- catalog: `battle_ai`, `battle_ai_server` --> | Choose Easy, Medium or Hard PvP AI in the room title. Bots can attempt to escape a fall after a platform breaks |
 | [Ace AI pilots](docs/ace-ai.md) <!-- catalog: `ace_ai`, `ace_ai_server` --> | Give PvP AI and friendly mission wingmen a configurable chance to become named Ace pilots with server-authoritative difficulty, HP and ordinary-attack settings |
 | [Mission behavior profiles](docs/mission-behavior.md) <!-- catalog: `mission_behavior`, `mission_behavior_server` --> | Choose original OC or current mission AI and spawn behavior, applied together to the client and every Battle channel |
-| [Original mission life limits](docs/mission-lives.md) <!-- catalog: `mission_lives` --> | Set a separate life limit for each difficulty of an original mission in Manager |
+| [Original mission life limits](docs/mission-lives.md) <!-- catalog: `mission_lives` --> | Set a separate life limit for each original co-op mission and difficulty in Manager |
 | [AI pilot dialogue (optional)](docs/ai-dialogue.md) <!-- catalog: `ai_dialogue` --> | AI pilots speak lines and suggest tactics based on the battle and their character; your own DeepSeek key, off by default |
 | [Per-round random loadouts](docs/room-random.md) <!-- catalog: `room_random`, `room_random_client` --> | Use `!rand` in the room title to draw each player’s sortie unit or battleship deck from their own hangar every round |
 | [Complete PvP All Map](docs/all-maps.md) <!-- catalog: `all_maps` --> | Make the room's All Map choice draw from the complete native PvP map catalog while keeping mission-only maps in missions |
@@ -85,12 +85,12 @@ Everyday frame-rate, display, hangar and claim controls.
 | Feature | Overview |
 |---|---|
 | [FPS cap](docs/fps-limit.md) <!-- catalog: `fps_limit` --> | Raise the rendering ceiling while keeping native gameplay speed |
-| [Native borderless display](docs/native-display.md) <!-- catalog: `native_display` --> | **Beta** · Native widescreen battles, independent HUD sizing, and locally installed UI artwork |
+| [Native borderless display](docs/native-display.md) <!-- catalog: `native_display` --> | **Beta** · Native widescreen battles, independent HUD sizing, and custom local UI artwork |
 | [Hangar manager](docs/hangar-manager.md) <!-- catalog: `hangar_manager` --> | Sort the hangar, preview and exchange duplicate units on the unit-management page; results appear at once without a re-login; imported units included |
 | [Storage claim all](docs/storage-claim.md) <!-- catalog: `storage_claim` --> | Claim every item or gift across all pages in the current Storage tab with one confirmation |
 | [Automatic hangar capacity](docs/hangar-capacity.md) <!-- catalog: `hangar_capacity` --> | Raise every account to at least 1200 hangar slots at login (WorldServer) |
 | [Chinese shop localization and search](docs/shop-localization.md) <!-- catalog: `shop_localization` --> | Translate names, descriptions and previews with Chinese search; diagnose dictionary and content-text problems in Manager |
-| [Chinese sticker names](docs/sticker-localization.md) <!-- catalog: `sticker_localization` --> | Independent localization of reviewed stock sticker names and all exact stock shop labels; authored and unknown names stay unchanged |
+| [Chinese sticker names](docs/sticker-localization.md) <!-- catalog: `sticker_localization` --> | Independent localization of stock sticker names and all exact stock shop labels; authored and unknown names stay unchanged |
 | [Chinese native interface text](docs/ui-localization.md) <!-- catalog: `ui_localization` --> | Translate stock Thai/Korean controls, acquisition descriptions and longer system messages; retain simple English and original artwork; custom text stays in content packages |
 | [Unit acquisition sources](docs/acquisition-sources.md) <!-- catalog: `acquisition_sources` --> | Combine applied capsule, shop and adjutant sources with blueprint synthesis and acquisition; integrations are optional |
 | [Extended room titles](docs/room-titles.md) <!-- catalog: `room_titles`, `room_titles_agent`, `room_titles_server` --> | Enter up to 128 characters in normal, AI, team and mission room creation, settings and rename controls |
@@ -99,8 +99,8 @@ Everyday frame-rate, display, hangar and claim controls.
 ## Owner management and content editing
 
 Start with [import routes and content boundaries](docs/content-boundaries.md#choose-the-correct-custom-import-route).
-Operator, map, unit/skill, blueprint, shop and capsule guides use fictional examples and distinguish author inputs,
-configuration drafts and generated player packages.
+Operator, map, unit/skill, blueprint, shop and capsule guides include step-by-step examples that
+clearly separate source inputs, editable drafts, and player-ready packages.
 
 Edit and publish server content in SDGO Mod Manager for players to install.
 
@@ -114,7 +114,7 @@ Edit and publish server content in SDGO Mod Manager for players to install.
 | [Operator and ability management](docs/operator-assistant.md) <!-- catalog: `operator_catalog`, `operator_catalog_server` --> | Edit operator appearance, abilities, supply drops and shop drafts in Manager; import shareable packs and publish matching content |
 | [AI mech catalog (optional)](docs/ai-catalog.md) <!-- catalog: `ai_catalog` --> | Add the server's sortie-ready units to the AI unit pools |
 | [Announcements](docs/announcements.md) <!-- catalog: `announcements` --> | Show a news digest once at login; optional in-game owner notices by time and event |
-| [Client resource capacity](docs/client-resource-capacity.md) <!-- catalog: `resource_worker` --> | Configure LAA and use the 64-bit live resource worker for large map packages |
+| [Client resource capacity](docs/client-resource-capacity.md) <!-- catalog: `resource_worker` --> | Configure 4GB Large Address Aware (LAA) and use the 64-bit live resource worker for large map packages |
 | [New-account starter settings](docs/new-account-profile.md) <!-- catalog: `new_account_profile` --> | Set starting currency, rank and unit gifts for new accounts |
 | [Holiday and birthday gifts](docs/calendar-gifts.md) | Configure unit and item gifts for holidays, birthdays or chosen dates in Manager, delivered to eligible players through Storage |
 

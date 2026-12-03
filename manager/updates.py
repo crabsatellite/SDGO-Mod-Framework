@@ -382,7 +382,7 @@ def repair_unit_receipt(host,bundle,manifest,cache,is_running=None):
     No runtime program, game data, release marker or global setting is replaced.
     """
     from . import unit_receipts
-    if host['role']!='client':raise ValueError('机体程序收据只适用于客户端')
+    if host['role']!='client':raise ValueError('机体程序检查只适用于客户端目录')
     root=Path(host['path']).resolve();exe=root/EXES['client'];is_running=is_running or running
     if is_running(exe):return {'status':'waiting','message':'关闭这个客户端后再核对机体程序'}
     with storage.LOCK:
@@ -444,15 +444,15 @@ class Updates:
                 else:self.workspace.settings['updates'].pop('git_source',None)
                 self.workspace.save_workspace()
             self.latest=None;self.bundle=None;self.manifest=None
-            self.change(phase='idle',message='已更换程序上游；服主 DIY 与玩家绑定不变',hosts=[],error='',manager_restart=False)
+            self.change(phase='idle',message='已更换官方框架来源；服主 DIY 与玩家配置绑定保持不变',hosts=[],error='',manager_restart=False)
         finally:self.busy.release()
         return self.state()
 
     def runtime_plan(self,host_id):
         from .owner_channel import mode
         host=self.workspace.host(host_id)
-        if mode(host)!='owner':raise ValueError('仅服主 DIY 目录可以手动采用上游组件；玩家跟随负责人')
-        if not self.manifest or not self.bundle:raise ValueError('先检查并下载上游发行版本')
+        if mode(host)!='owner':raise ValueError('仅「服主 DIY」目录可以手动挑选官方框架组件；联机玩家请跟随服主配置')
+        if not self.manifest or not self.bundle:raise ValueError('请先点击上方「检查更新」获取官方版本')
         tree='client' if host['role']=='client' else 'server';root=Path(host['path']);key=host_key(root/EXES[host['role']])
         components={};snapshot={}
         catalog=json.loads((self.bundle/tree/'sdgo/catalog.json').read_text(encoding='utf-8'))
@@ -550,7 +550,7 @@ class Updates:
         if not self.busy.acquire(blocking=False):return
         try:
             if self.managed_by_client():
-                self.change(phase='managed',message='Manager 程序与运行文件由完整客户端来源统一维护',error='',manager_restart=False)
+                self.change(phase='managed',message='管理器与游戏 Mod 文件均跟随服主联机配置统一更新',error='',manager_restart=False)
                 return
             self.change(phase='checking',message='正在检查更新',error='')
             channel=self.workspace.settings.get('updates',{}).get('channel','stable')
@@ -627,10 +627,10 @@ class Updates:
                 selected_mode=mode(host)
                 if host['role']=='client'and installed_source(host['path'])is not None:
                     rows.append({'id':host['id'],'name':host['name'],'status':'client_runtime',
-                                 'message':'此目录通过 Manager 的完整客户端更新同步，避免独立替换配套 Mod'})
+                                 'message':'跟随服主联机配置同步，不会单独覆盖'})
                 elif selected_mode!='starter':
                     rows.append({'id':host['id'],'name':host['name'],'status':selected_mode,
-                                 'message':'DIY 内容由服主审阅发布' if selected_mode=='owner' else '运行文件仅跟随已绑定服主'})
+                                 'message':'服主 DIY 模式（不自动覆盖）' if selected_mode=='owner' else '已绑定服主，仅跟随服主配置更新'})
                 else:rows.append(install_host(host,self.bundle,self.manifest,self.cache))
             except Exception as error:rows.append({'id':host['id'],'name':host['name'],'status':'error','message':str(error)})
         if self.manager_exe and program_eligible:
@@ -647,7 +647,7 @@ class Updates:
         phase='error' if errors else 'waiting' if waiting else 'ready' if restart else 'available'if newer else 'current'
         self.change(phase=phase,hosts=rows,manager_restart=restart,
                     message='部分目录暂未安装，查看下方原因' if errors else '等待游戏或服务器关闭后自动安装' if waiting else
-                            '运行文件已核对，重启 Manager 加载新版本' if restart else '发现较新 Manager，请使用打包版完成程序更新'if newer else '所选来源的运行文件已核对，当前 Manager 版本无需升级')
+                            '更新文件已核对，重启管理器加载新版本' if restart else '发现较新版本，请使用打包版完成管理器更新'if newer else '所选来源的更新文件已核对，当前管理器版本无需升级')
 
 
 def attach(workspace,distribution,manager_exe=None):

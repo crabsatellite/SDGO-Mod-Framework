@@ -218,7 +218,7 @@ class CapsuleUiHttpTests(unittest.TestCase):
         )
         self.assertEqual(disabled_apply["status"], 400)
         self.assertIn(
-            "configured at server startup", disabled_apply["json"]["error"]
+            "管理面板配置中设置", disabled_apply["json"]["error"]
         )
 
         asset = self.request("GET", "/assets/unit/1.png")
@@ -367,7 +367,7 @@ class CapsuleUiHttpTests(unittest.TestCase):
             },
         )
         self.assertEqual(unsupported["status"], 400)
-        self.assertIn("GP only", unsupported["json"]["error"])
+        self.assertIn("仅支持 GP", unsupported["json"]["error"])
         self.assertEqual(self.catalog_path.read_bytes(), original)
 
     def test_import_reports_new_and_moved_positions(self):
@@ -542,7 +542,7 @@ class CapsuleUiHttpTests(unittest.TestCase):
         self.assertFalse(list((Path(first["output"]).parent).glob("*.pending")))
 
         (Path(first["output"]) / "payload.bin").write_bytes(b"tampered")
-        with self.assertRaisesRegex(ValueError, "hash mismatch"), patch("manager.engines.capsules.capsule_client_compile.extension_fingerprint", return_value="a"*64):
+        with self.assertRaisesRegex(ValueError, "哈希校验不一致"), patch("manager.engines.capsules.capsule_client_compile.extension_fingerprint", return_value="a"*64):
             store.compile(revision)
 
     def test_apply_callback_capability_security_failure_and_success(self):
@@ -642,7 +642,7 @@ class CapsuleUiHttpTests(unittest.TestCase):
         self.assertEqual(bundle_root, bundle.resolve())
 
         with self.assertRaisesRegex(
-            capsule_ui.RequestError, "configured at server startup"
+            capsule_ui.RequestError, "管理面板配置中设置"
         ):
             app.dispatch_post(
                 "/api/apply",

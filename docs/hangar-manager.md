@@ -21,17 +21,17 @@ Sorting and GB batch exchange run inside a server-side SQL transaction, so the s
 3. Choose the server INI that contains **`DB Game`**, **`DB Member`**, and **`DB StoreBilling`** on the same SQL instance, then click **`保存位置设置`** (Save path settings).
 4. Click **`检查服务端`** (Check server) to verify the database layout, then click **`安装或更新服务端`** (Install or update server).
    - It takes effect immediately without restarting WorldServer, and normal native mail keeps working.
-   - To uninstall later, click **`移除排序通道`** (Remove sort channel) — the original mail procedure is restored while the audit history table is preserved.
-5. Distribute the client package containing `hangar_manager` (included in the Full framework package, or importable via **`导入配置包`** in Manager).
+   - To uninstall later, click **`卸载服务端整理与回收通道`** (Uninstall server sort & recycle channel) — the original mail procedure is restored while the audit history table is preserved.
+5. Distribute the client package containing `hangar_manager` (included in the Full framework package, or importable via **`导入功能扩展包`** (Import Feature Pack) in Manager).
 
 ## Player setup & settings
 
-Players receive the Mod with the server owner's client package or update, or by importing the overlay via **`导入配置包`** (Import config package) in Manager.
+Players receive the Mod with the server owner's client package or update, or by importing the overlay via **`导入功能扩展包`** (Import Feature Pack) in Manager:
 
-1. Open **SDGO Mod Manager**, select your client under **`管理对象`** (Target host), and open **`游戏功能`** (Game features).
-2. Make sure **`机库整理与回收`** (Hangar sort & recycle) is enabled, then click **`设置`** (Settings).
+1. Open **SDGO Mod Manager**, select your client under **`当前目录`** (Current Directory), and open **`游戏功能`** (Game features).
+2. Make sure **`机库整理与回收 · 客户端`** (Hangar sort & recycle · Client) is enabled, then click **`设置`** (Settings).
 3. Adjust your preferences:
-   - **`至少保留机体份数`** (`KeepCopies`, `1–20`, default `2`): minimum copies to keep per unit number.
+   - **`每种机体至少保留份数（台，1–20）`** (`KeepCopies`, `1–20`, default `2`): minimum copies to keep per unit number.
    - **`回收后整理机库`** (`SortAfterExchange`, default on): automatically sort movable units after an exchange finishes.
 4. Click **`保存设置`** (Save settings) and restart the game.
 
@@ -40,7 +40,7 @@ Players receive the Mod with the server owner's client package or update, or by 
 ### Sort your hangar
 
 1. Open the native **`机体管理`** (Unit management) page and click **`一键整理`** (Sort).
-2. The page displays `"正在服务器整理"` (sorting on the server) — click **`停止整理`** (Stop sorting) if you need to cancel before completion.
+2. The page displays `"正在服务器整理"` (sorting on the server) — click **`停止整理`** (Stop sorting) to stop scanning or multi-step exchange batches (an already-submitted single-step server sort still finishes refreshing in ~1 second).
 3. The server sorts all units by grade (`S/A/B/C`), sub-rank, unit ID, acquisition time and instance ID (changing slot numbers only; locks, sortie units, decks and training remain intact) and refreshes the hangar in place without requiring re-login.
 
 ### Exchange duplicate units
@@ -50,8 +50,8 @@ Players receive the Mod with the server owner's client package or update, or by 
    - Copies are grouped by unit number (different paint variants share the same unit number; lock any copy you want to keep).
    - Locked, sortie, deck, rental and trained units are never exchanged.
 3. Click **`确认兑换`** (Confirm exchange), verify the list and counts, then click **`再次确认兑换`** (Confirm exchange again). Two confirmations are required before anything is exchanged.
-   - **GB batch exchange** runs in a single server transaction: if any item is stale or invalid, nothing is deducted; when complete, exchanged units disappear and your GB balance updates in place.
-   - **EXP capsule exchange** uses the native per-unit dismantle flow. Click **`停止后续请求`** (Stop remaining requests) at any time to halt subsequent requests (already confirmed steps remain final).
+   - **GB batch exchange** runs in a single server transaction: if any item is stale or invalid, nothing is deducted; when complete, exchanged units disappear and your GB balance updates in place without requiring re-login.
+   - **EXP capsule exchange** uses the native per-unit dismantle flow and also refreshes in place without requiring re-login. Click **`停止后续请求`** (Stop remaining requests) at any time to halt subsequent requests (already confirmed steps remain final).
    - Click **`返回机库`** (Return to hangar) or leave the page at any time before the second confirmation to cancel the preview and restore the native buttons.
 
 ## Reward preview rules (`units.tsv`)
@@ -72,7 +72,7 @@ Example `units.tsv` rows (tab-separated):
 - **Protocol & live refresh:** Sort and GB batch exchange travel over native mail send `0x0891` (345 bytes); the server derives the account from its own session and writes a receipt read by Manager. World's `CRequest::ReqSendMsg` executes the command synchronously and replies `0x06AD` (committed) or `0x079F` (refused). The client copies replies from `hangar.packet_prehandler`, requests slot pages via `REQ_UNIT_SLOT_PAGE` `0x04FF` (`sp_GetUserUnitPage_V2`), applies each `0x08F2` record through `CUnitInfo::SyncFullData`, clears stale slots (`hangar.slot_clear`), and re-requests user info (`0x06B3` -> `0x05C1`) to update the active sortie unit and GB balance before redrawing. Unconfirmed sync failures leave the cache intact and prompt re-login.
 - **Capacity safety & SQL guard:** Sorting updates only `tbl_UserUnits.UserUnitSlotNumber` and expands registered capacity in 6-slot blocks up to `1200` (preventing native login slot-writer overflow when imported units exceed `24 + ExpandSlotCount`). The server installer also adds a deletion guard trigger rejecting any SQL `DELETE` statement spanning more than one `AccountNumber` and logging full deleted unit rows plus bounded SQL session/app/host metadata to a dedicated audit table within the caller's transaction.
 - **Item exchange protocol:** Uses native dismantle `0x06D2` (19 bytes; reward `1` = GB, `2` = item) and detail `0x078B` (14 bytes) addressed by `UserUnitNumber`.
-- **Developer settings (`mod.ini`, shown under `显示开发信息`):** `RequestIntervalMs` (`150`, `50–10000`), `ReplyTimeoutMs` (`10000`, `1000–60000`), `MaxSlots` (`1200`, `1–65535`), `RulesFile` (`units.tsv`).
+- **Developer settings (`mod.ini`, shown under `开发者选项`):** `RequestIntervalMs` (`150`, `50–10000`), `ReplyTimeoutMs` (`10000`, `1000–60000`), `MaxSlots` (`1200`, `1–65535`), `RulesFile` (`units.tsv`).
 - **Build & test:**
   ```powershell
   cmake -S . -B build/hangar -G "Visual Studio 17 2022" -A Win32

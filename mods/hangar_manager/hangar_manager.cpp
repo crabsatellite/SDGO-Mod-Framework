@@ -273,7 +273,7 @@ void Preview(Plan p) {
     std::wstring s=L"将兑换 "+std::to_wstring(g_preview.removed)+L" 台；每种机体至少保留 "+std::to_wstring(g_keep)+L" 台。\r\n";
     if(g_scanReward==Kind::GB)s+=L"预计 "+std::to_wstring(g_preview.expectedGB)+L" GB";
     else for(const auto& item:g_preview.expectedItems){
-        std::wstring name=L"原生道具";
+        std::wstring name=L"兑换道具";
         for(const auto& rule:g_rules)if(rule.second.item==item.first && !rule.second.rewardName.empty()){name=rule.second.rewardName;break;}
         std::wstring translated;
         if(sdgo::localization::TryLookup(sdgo::localization::Kind::ItemName,
@@ -393,6 +393,11 @@ void HandleButton(void* self,void* control) {
         }
         else if(g_scanning){g_scanning=false;g_detailPending=0;Status(L"预览已取消，没有发送兑换请求。");}
         else if(g_mutating){g_runner.Cancel();Status(L"停止追加请求；等待最后一笔已发送请求的结果。");}
+        else if(g_live.state()!=live::State::Idle){
+            Status(g_liveKind==LiveKind::Sort
+                ?L"服务器正在执行本次整理并刷新机库，请稍候完成。"
+                :L"服务器正在执行本次 GB 批量回收并刷新机库，请稍候完成。");
+        }
         else {g_hasPreview=false;g_ui.Close();RedrawNow();}
     }else if(action==ui::Action::Previous)g_ui.Page(-1);
     else if(action==ui::Action::Next)g_ui.Page(1);

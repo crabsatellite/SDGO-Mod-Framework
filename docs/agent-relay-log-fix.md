@@ -16,9 +16,9 @@ With this fix active, the log format string is corrected before relay traffic be
 
 ## Installation and status
 
-Install the server package on Agent hosts with `install_server.ps1 -Role Agent` (see [Setup](setup.md)) and restart AgentServer. In SDGO Mod Manager it appears under **`修复归档`** (Fix archive) as **`中继日志修复`** with **`自动生效`** (Automatic) and no user settings.
+Install the server package on Agent hosts with `install_server.ps1 -Role Agent` (see [Setup](setup.md)) and restart AgentServer. In SDGO Mod Manager it appears under **`内置修复`** (Built-in Fixes) as **`中继日志修复`** with **`自动生效`** (Automatic) and no user settings.
 
-For troubleshooting, click **`显示开发信息`** (Show developer info), toggle it off, and restart AgentServer. Owner and player networking setup is covered in the [FRP guide](frp-distribution.md).
+For troubleshooting, click **`开发者选项`** (Developer Options), toggle it off, and restart AgentServer. Owner and player networking setup is covered in the [FRP guide](frp-distribution.md).
 
 ## Logs and troubleshooting
 

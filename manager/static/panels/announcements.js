@@ -7,6 +7,7 @@ export async function mount(root,ctx){
  const api=(body)=>ctx.request('/api/announcements',body,body?'POST':'GET');
  let data=await api();
  await mountNews(root,ctx);
+ root.append(e('h2','自定义公告规则'),e('p','此区域与上方「每天变化的资讯」分开保存：修改此处后，请点击页面底部的「保存全部公告规则」。','muted'));
  root.append(e('p','规则内的日期、星期、每日时段和次数限制同时满足时，任一选中的事件可以触发。开始与结束时间相同表示全天；跨午夜时按开始日的星期计算。','intro'));
  root.append(e('p','登录位置使用原生网页公告，游戏内位置使用左侧 GM 文字公告。无需 Manager 常驻。保存后约一秒内载入；次数按本客户端累计，两处共享上限，0 表示不限。','muted'));
  const zone=field('时区（留空跟随服务器本地；中国时间填 480）',data.policy.utc_offset_minutes,'number');root.append(zone.box);
@@ -30,7 +31,7 @@ export async function mount(root,ctx){
  const saveRules=async()=>{data.policy.utc_offset_minutes=zone.input.value.trim()===''?null:Number(zone.input.value);data=await api({policy:data.policy,revision:data.revision});ctx.message('公告规则已保存，游戏自动载入。');};
  root.append(e('p','登录前无法识别账号，次数按客户端设备保存。修改标题和内容不会清零次数；需要独立次数时复制为一条新公告。登录公告使用 Windows 网页控件；首次安装或更新 Mod 后重新打开客户端。','muted'));
  root.append(button('导出已保存的公告配置包',async()=>{const response=await ctx.fetch('/api/announcements/export');if(!response.ok)throw Error('公告导出未完成');await download(response,'SDGO-announcements.zip');},ctx));
- root.append(e('p','配置包包含公告 Mod、规则和登录页，保留本地展示计数。其他客户端关闭游戏后，可从 Manager 的“导入配置包”安装。','muted'));
+ root.append(e('p','配置包包含公告 Mod、规则和登录页，保留本地展示计数。其他客户端关闭游戏后，可从 Manager 的“导入功能扩展包”安装。','muted'));
  // The rules above (time zone, every notice) wait for one save; the bar keeps it in view and says if any are pending.
  root.append(saveBar(root,ctx,'公告与展示规则',[{title:'公告规则（时区与全部公告）',snapshot:()=>JSON.stringify([data.policy,zone.input.value])}],
   [{label:'保存全部公告规则',run:saveRules,covers:[0],primary:true}]));

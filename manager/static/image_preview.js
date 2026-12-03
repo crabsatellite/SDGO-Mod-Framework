@@ -48,16 +48,16 @@ export function imagePreview(host, request) {
   input.type = 'file';
   input.accept = 'image/png,.png';
  }
- scale.append(new Option('2 倍 · 1440p', '2'), new Option('3 倍 · 2160p', '3'));
+ scale.append(new Option('放大 2 倍（适合 2K / 1440p 屏幕）', '2'), new Option('放大 3 倍（适合 4K / 2160p 屏幕）', '3'));
  const fields = node('div', '', 'settings-grid');
  for (const [label, control] of [['原图 PNG', source], ['预览倍率', scale], ['自备 AI 输出 PNG（可选）', external]]) {
   const field = node('label', label, 'settings-field');
   field.append(control);
   fields.append(field);
  }
- const generate = node('button', '生成本地预览', 'ui-btn is-primary');
+ const generate = node('button', '1. 生成对比预览', 'ui-btn is-primary');
  const save = node('button', '保存 PNG', 'ui-btn is-ghost');
- const apply = node('button', '在游戏中使用', 'ui-btn is-blue');
+ const apply = node('button', '2. 应用到游戏', 'ui-btn is-blue');
  const library = node('div');
  const feedback = node('p', '', 'muted');
  feedback.setAttribute('aria-live','polite');
@@ -70,7 +70,7 @@ export function imagePreview(host, request) {
  const actions = node('div', '', 'actions');
  actions.append(generate, save, apply);
  panel.append(node('summary', '本地图片高清预览'), node('p',
-  '用原图 PNG 匹配游戏图片，生成预览后选择「在游戏中使用」。启用原生无边框显示并重启游戏后生效。', 'muted'),
+  '选择游戏原图 PNG 与放大倍率（或自备 AI 高清成图），点「1. 生成对比预览」确认效果后，再点「2. 应用到游戏」。保持「原生无边框显示」开启并重启游戏后生效。', 'muted'),
   fields, actions, status, comparison, library);
  let revision = 0, output = null, busy = false;
  let saving = false;
@@ -80,7 +80,7 @@ export function imagePreview(host, request) {
    const row = node('li');
    const remove = node('button','恢复原图','ui-btn is-ghost is-small');
    remove.onclick = () => change({action:'remove',key:item.key});
-   row.append(node('span',`${item.width} × ${item.height} · ${item.source} `), remove);
+   row.append(node('span',`原图尺寸 ${item.width} × ${item.height}（指纹 ${item.source}） `), remove);
    mounted.append(row);
   }
  }
@@ -91,7 +91,7 @@ export function imagePreview(host, request) {
   try {
    renderMounted(await request(endpoint,body));
    feedback.textContent = body.action === 'remove' ? '已移除。重启游戏后恢复原图。'
-    : '已保存。重启游戏后，匹配到的精灵会使用这张图。';
+    : '已应用！保持「原生无边框显示」开启并重启游戏后，对应的游戏界面贴图就会换成这张高清图。';
   } catch (error) {
    feedback.textContent = error.message;
   } finally {

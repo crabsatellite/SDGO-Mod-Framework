@@ -19,14 +19,17 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class CollectionCapsule(Provider):
     id, title = 'collection_capsule', '收藏扭蛋'
+    developer_fields = Provider.developer_fields | {'price_gp', 'limit_period', 'draw_limit', 'utc_offset_minutes'}
     fields = {
         'server_ini': '目标 WorldServer 配置文件',
         'client': '配套客户端目录（本机安装目标）',
         'source': '配套完整框架包或服主工具包目录',
         'cover': '活动海报底图 PNG（至少361×322，自动添加价格与次数）',
         'snapshot': '公开目录快照（开发时替代数据库导出）',
-        'price_gp':'每次价格（GB）','limit_period':'限额周期（week/day/none）',
-        'draw_limit':'每周期最多成功次数（0为不限次）','utc_offset_minutes':'重置时区（UTC分钟偏移）',
+        'price_gp': '每次价格（GB）',
+        'limit_period': '次数重置周期（week=每周一重置 / day=每日零点重置 / none=不限次）',
+        'draw_limit': '每周期成功次数（0 为不限次）',
+        'utc_offset_minutes': '周期时区（UTC 分钟偏移，北京时间填 480）',
     }
 
     @property
@@ -40,7 +43,7 @@ class CollectionCapsule(Provider):
     def configure(self,values):
         from owner.collection_capsule.rules import from_config
         from_config({**self.config,**values})
-        return super().configure(values)
+        return super().configure(values, extra_allowed=('price_gp', 'limit_period', 'draw_limit', 'utc_offset_minutes'))
 
     def revision(self):
         return storage.revision(storage.json_bytes(self.config) +

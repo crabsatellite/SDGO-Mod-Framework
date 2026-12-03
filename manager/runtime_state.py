@@ -10,7 +10,7 @@ def process_state(executable):
     from .windows import native_processes
     expected=Path(executable).resolve()
     rows=native_processes(expected.name)
-    if any(not p.get('path')for p in rows):raise ValueError('存在无法核实路径的原生进程')
+    if any(not p.get('path')for p in rows):raise ValueError('检测到运行中的游戏／服务进程但无法读取路径')
     return [p for p in rows if Path(p['path']).resolve()==expected]
 
 
@@ -34,9 +34,9 @@ def host_mod_states(host,mods):
     def all_states(status,message):return {m['id']:{'status':status,'message':message}for m in mods}
     try:
         processes=process_state(Path(host['path'])/{'client':'GOnline.exe','battle':'BattleServer.exe','agent':'AgentServer.exe','world':'WorldServer.exe'}[host['role']])
-        if not processes:return all_states('stopped','目标程序未运行；下次启动读取已保存配置')
+        if not processes:return all_states('stopped','游戏／服务器未运行，下次启动时将加载已保存的设置')
         values=[receipt(host['path'],p)for p in processes]
-        if any(v is None for v in values):return all_states('unknown','运行中的旧版程序没有生效回执；配置已保留')
+        if any(v is None for v in values):return all_states('unknown','游戏／服务器正在运行，但当前为旧版框架，无法确认是否已生效（设置已保存）')
         result={}
         for mod in mods:
             identity=mod['id'];enabled=mod.get('runtime_enabled',mod['enabled']);raw=Path(host['path'])/'sdgo/mods'/identity/'mod.ini'
@@ -49,11 +49,11 @@ def host_mod_states(host,mods):
             rows=[v.get('mods',{}).get(identity,{})for v in values]
             matching=all(bool(r.get('active'))==enabled and(not enabled or(r.get('configuration_sha256')==digest and sorted(r.get('configuration_files',[]))==names))for r in rows)
             result[identity]={'status':('active'if enabled else'disabled')if matching else'pending_restart',
-                              'message':'运行状态已确认'if matching else'已保存；运行状态尚未与配置一致'}
+                              'message':'运行中 · 已加载当前设置'if matching else'设置已保存，请重启对应的游戏或服务器使其生效'}
             if enabled and any(r.get('requested')and not r.get('active')for r in rows):
-                result[identity]={'status':'failed','message':'运行中的程序未能加载此 Mod，请查看原生日志'}
+                result[identity]={'status':'failed','message':'游戏／服务器正在运行，但未能加载此功能，请检查日志'}
         return result
-    except (OSError,ValueError,KeyError):return all_states('unknown','尚不能核实运行状态；保留当前程序')
+    except (OSError,ValueError,KeyError):return all_states('unknown','暂无法确认游戏／服务器运行状态（设置已保存）')
 
 
 def native_activation(executable,change):
@@ -62,10 +62,10 @@ def native_activation(executable,change):
         processes=process_state(executable)
         result.update(running=bool(processes),ports=sorted({port for p in processes for port in p.get('ports',[])}))
         if not processes or any(p['started_ns']<=change['committed_ns']for p in processes):
-            return {**result,'reason':'尚未完成变更后的重启'}
-        if not all(p['listening']for p in processes):return {**result,'reason':'原生监听尚未就绪'}
+            return {**result,'reason':'需要重启对应服务后才会生效'}
+        if not all(p['listening']for p in processes):return {**result,'reason':'服务端口尚未开始监听，请稍候'}
         if executable.name!='BattleServer.exe'and not all(p.get('tcp_listening',p['listening'])for p in processes):
-            return {**result,'reason':'原生业务监听尚未就绪'}
+            return {**result,'reason':'服务业务端口尚未就绪，请稍候'}
         if executable.name=='BattleServer.exe':
             found=False
             for log in(executable.parent/'LogData').glob('*.txt'):
@@ -73,10 +73,10 @@ def native_activation(executable,change):
                     offset=change.get('log_offsets',{}).get(str(log),0)
                     stream.seek(offset if log.stat().st_size>=offset else 0)
                     found=found or b'Table Download OK.. Time Procedure Ready..'in stream.read(32*1024*1024)
-            if not found:return {**result,'reason':'尚未观察到本次原生表加载完成'}
+            if not found:return {**result,'reason':'BattleServer 正在启动，等待数据表加载完成'}
         # StoreServer has no proxy ABI. Its fresh process and native listener
         # participate in the barrier without inventing a Mod load receipt.
         if executable.name!='StoreServer.exe'and any(receipt(executable.parent,p)is None for p in processes):
-            return {**result,'reason':'等待新进程的框架加载回执'}
-        return {**result,'ready':True,'reason':'新进程与原生就绪检查通过'}
-    except (OSError,ValueError):return {**result,'reason':'无法核实原生服务，保持待生效'}
+            return {**result,'reason':'服务刚重启，等待框架完成初始化'}
+        return {**result,'ready':True,'reason':'服务已重启并加载完成'}
+    except (OSError,ValueError):return {**result,'reason':'暂无法确认服务状态，请确认服务已重启'}

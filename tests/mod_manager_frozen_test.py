@@ -80,7 +80,7 @@ def main():
                 # the executable's version. Fresh installations use Stable.
                 assert update['channel']=='stable'
             with urllib.request.urlopen(base+'/',timeout=10) as response:html=response.read().decode('utf-8')
-            assert '客户端更新与服主管理' in html and '玩家可以在此更新完整客户端' in html and 'owner-notice' in html
+            assert '客户端更新与服主管理' in html and '联机玩家请点左下角「更新」' in html and 'owner-notice' in html
             assert 'href="/brand.svg"' in html
             with urllib.request.urlopen(base+'/favicon.ico',timeout=10) as response:
                 assert response.read()==(repo/'manager/static/brand.ico').read_bytes()

@@ -50,7 +50,7 @@ export async function mount(root,ctx){
  for(const [value,title,description] of [
   ['grades','按等级选择','从勾选的等级中轮换展示。'],
   ['all','所有机体','从当前已安装并登记到图鉴的全部有效机体中选择。'],
-  ['recent','最近注册','按原生图鉴登记编号从新到旧选择指定数量。'],
+  ['recent','最近注册','按图鉴登记编号从新到旧挑选指定数量。'],
   ['units','指定机体','按名称或编号搜索并建立明确名单。'],
  ]){
   const label=e('label',undefined,'choice-card'),input=document.createElement('input');

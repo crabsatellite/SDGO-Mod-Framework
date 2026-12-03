@@ -26,16 +26,16 @@ _context=threading.local()
 def target_key(ini):
     cfg=storage.ini_values(Path(ini).read_bytes())
     section=next((s for s in cfg.sections()if s.replace(' ','').casefold()=='dbgame'),None)
-    if section is None:raise ValueError('维护目标缺少 DB Game 配置')
+    if section is None:raise ValueError('所选服务器 INI 缺少 [DB Game] 数据库配置')
     values={k.casefold():v.strip() for k,v in cfg[section].items()}
     server=values.get('dbservername','');database=values.get('dbname','')
-    if not server or not database:raise ValueError('维护目标缺少数据库身份')
+    if not server or not database:raise ValueError('所选服务器 INI 缺少数据库名称或服务器地址')
     return hashlib.sha256((server.casefold()+'\0'+database.casefold()).encode()).hexdigest()
 
 
 def require_local_database(ini):
     cfg=storage.ini_values(Path(ini).read_bytes());section=next((s for s in cfg.sections()if s.replace(' ','').casefold()=='dbgame'),None)
-    if section is None:raise ValueError('维护目标缺少 DB Game 配置')
+    if section is None:raise ValueError('所选服务器 INI 缺少 [DB Game] 数据库配置')
     values={k.casefold():v for k,v in cfg[section].items()};name=values.get('dbservername','').strip().casefold()
     if name.startswith('tcp:'):name=name[4:]
     host=name.split(',')[0].split('\\')[0]
@@ -47,22 +47,22 @@ def require_local_database(ini):
     try:addresses={row[4][0]for row in socket.getaddrinfo(socket.gethostname(),None)}
     except OSError:addresses=set()
     if host in addresses:return
-    raise ValueError('当前 Manager 无法核实远程数据库的全部原生服务；请在服务器所在机器执行这项维护')
+    raise ValueError('当前服务器连接的是远程数据库，请到数据库／服务端所在电脑上执行此操作')
 
 
 def topology(ini):
     ini=Path(ini).resolve(strict=True);selected=ini.parent
-    if selected==selected.parent:raise ValueError('维护目标不能是磁盘根目录')
+    if selected==selected.parent:raise ValueError('服务器目录不能是磁盘根目录')
     def executables(root):return [p for p in root.iterdir()if p.is_file()and p.name in NATIVE]
     own=executables(selected)
-    if not own:raise ValueError('所选配置旁没有原生服务器程序，不能核实维护范围')
+    if not own:raise ValueError('所选 INI 所在目录下没有服务端程序（WorldServer / BattleServer 等）')
     declared_group=selected.parent.name.casefold()=='server'or(selected.parent.parent/'ServerStartUp/ServerStartUp.xml').is_file()
     siblings=[p for p in selected.parent.iterdir()if p.is_dir()and not p.is_symlink()and executables(p)]if declared_group else[]
     group=selected.parent if declared_group and selected in siblings else selected
     nodes=sorted((exe for folder in (siblings if group!=selected else [selected])for exe in executables(folder)),key=str)
     for exe in nodes:
         if not exe.resolve().is_relative_to(group)or exe.is_symlink()or getattr(exe.stat(),'st_file_attributes',0)&0x400:
-            raise ValueError('维护范围不能使用目录链接')
+            raise ValueError('服务端目录下不能使用符号链接或目录联接')
     startup=group.parent/'ServerStartUp/ServerStartUp.xml'
     enabled=None
     if startup.is_file():
@@ -92,7 +92,7 @@ def unmapped_image(path,replace=False):
     # creation, so a server cannot start until the commit barrier is released.
     handle=k.CreateFileW(str(path),0xC0000000,5 if replace else 1,None,3,0x80,None)
     if handle==ctypes.c_void_p(-1).value:
-        raise ValueError('请先停止维护范围内的原生服务，并确认程序文件可访问：'+path.parent.name+'/'+path.name)
+        raise ValueError('请先关闭以下服务端程序，并确认文件未被占用：'+path.parent.name+'/'+path.name)
     try:yield
     finally:k.CloseHandle(handle)
 
@@ -130,7 +130,7 @@ def server_change(ini,action,effects=('fixed_catalog',)):
             if node.name=='StoreServer.exe':continue
             core=node.parent/'sdgo/core.dll'
             if not core.is_file()or core.stat().st_size>32*1024*1024 or CORE_CONTRACT not in core.read_bytes():
-                raise ValueError('请先更新这个服务组的配套框架，再提交目录变更：'+node.parent.name)
+                raise ValueError('请先更新以下服务端目录的模组框架（core.dll），再应用数据变更：'+node.parent.name)
         identity=uuid.uuid4().hex
         receipt={'schema_version':1,'id':identity,'action':action,'effects':list(effects),
                  'target':key,'status':'working','created_ns':time.time_ns(),
@@ -167,11 +167,11 @@ class Change:
 
 
 def activation(ini,identity):
-    if not identity:return {'status':'legacy','message':'已有内容保持当前状态'}
-    if not isinstance(identity,str)or len(identity)!=32 or any(c not in'0123456789abcdef'for c in identity):raise ValueError('生效回执无效')
+    if not identity:return {'status':'legacy','message':'已有内容无需重新加载'}
+    if not isinstance(identity,str)or len(identity)!=32 or any(c not in'0123456789abcdef'for c in identity):raise ValueError('变更记录编号无效')
     group,_,_=topology(ini);path=group/'sdgo/local-state/changes'/(identity+'.json')
     value=storage.read_json(path,{})
-    if value.get('target')!=target_key(ini):return {'status':'unknown','message':'没有这个数据库的变更回执'}
+    if value.get('target')!=target_key(ini):return {'status':'unknown','message':'没有找到对应数据库的变更记录'}
     if value.get('status')!='pending_restart':return {'status':value.get('status','unknown')}
     from .runtime_state import native_activation
     states=[native_activation(Path(n),value)for n in value['nodes']]
@@ -182,14 +182,14 @@ def activation(ini,identity):
             intersects=set(ports)&set(state.get('ports',[]))
             if state['ready']:covered.update(intersects)
             if not intersects:
-                state.update(ready=True,required=False,reason='等待状态由已配置频道端口覆盖核对')
+                state.update(ready=True,required=False,reason='此目录未承载已配置频道，由其他 BattleServer 频道核对')
         missing=set(ports)-covered
-        for port in sorted(missing):states.append({'node':'频道 '+str(port),'ready':False,'reason':'等待此频道的新进程、监听和原生表加载完成'})
+        for port in sorted(missing):states.append({'node':'频道 '+str(port),'ready':False,'reason':'等待此频道对应的 BattleServer 重启并完成数据表加载'})
     ready=bool(states)and all(n['ready']for n in states)
     if ready:
         value['status']='active';value['activated_ns']=time.time_ns();storage.atomic(path,storage.json_bytes(value))
     return {'status':'active'if ready else'pending_restart','nodes':states,
-            'message':'原生服务已重新加载'if ready else'等待维护范围内的服务重启并就绪'}
+            'message':'服务端已重启并加载完成'if ready else'请重启列出的服务端程序，等待数据加载完成'}
 
 
 def pending(ini):
@@ -224,7 +224,7 @@ def backup_tables(db,ticket,tables,max_bytes=128*1024*1024):
             with(root/name).open('xb')as stream:
                 for row in cursor:
                     raw=storage.json_bytes([encode(v)for v in row]);total+=len(raw)
-                    if total>max_bytes:raise ValueError('旧历史超过自动备份预算，请先安排数据库备份；本次未删除历史')
+                    if total>max_bytes:raise ValueError('旧历史数据过大，超出自动备份上限，请先手动备份数据库；本次未做任何删除')
                     stream.write(raw);count+=1
                 stream.flush();os.fsync(stream.fileno())
             saved.append({'table':table,'columns':columns,'rows':count,'file':name})

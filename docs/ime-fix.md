@@ -16,9 +16,9 @@ With this fix active, candidate selection (space/number keys), `Esc` cancellatio
 
 ## Installation and status
 
-This fix installs automatically with the client framework (or via the server owner's client package or update) and takes effect after restarting the client. In SDGO Mod Manager it appears under **`修复归档`** (Fix archive) as **`中文输入法候选与提交修复`** with **`自动生效`** (Automatic) and no user settings.
+This fix installs automatically with the client framework (or via the server owner's client package or update) and takes effect after restarting the client. In SDGO Mod Manager it appears under **`内置修复`** (Built-in Fixes) as **`中文输入法候选与提交修复`** with **`自动生效`** (Automatic) and no user settings.
 
-For troubleshooting, click **`显示开发信息`** (Show developer info) to temporarily toggle the fix off or open **`说明`** (Details) to enable the **`诊断日志`** (`Trace`) developer toggle; both changes take effect after restarting the client.
+For troubleshooting, click **`开发者选项`** (Developer Options) to temporarily toggle the fix off or open **`说明`** (Details) to enable the **`诊断日志`** (`Trace`) developer toggle; both changes take effect after restarting the client.
 
 ## Logs and troubleshooting
 

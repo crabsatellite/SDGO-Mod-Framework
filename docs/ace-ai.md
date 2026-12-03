@@ -13,7 +13,7 @@ Enemy mission NPCs and human players are never turned into Aces.
 
 ![Ace wingmen and unchanged enemy labels in a native mission](ace-ai-mission-demo.webp)
 
-- **Server owner configures:** Ace spawn chance, effective AI difficulty, HP %, and ordinary-attack % per base tier under **`王牌驾驶员 · 服务端`** (Ace AI pilots · Server), plus optional `owner-pilots.json` entries for custom units.
+- **Server owner configures:** Ace spawn chance, effective AI difficulty, HP %, and ordinary-attack % per base tier under **`王牌驾驶员 · 对战服务端`** (Ace AI pilots · Battle Server), plus optional `owner-pilots.json` entries for custom units.
 - **Players receive:** the client companion (`ace_ai`) through the server owner's client package or update, with no client-side settings to adjust.
 
 | Component | Installed on | Role |
@@ -28,25 +28,25 @@ Install matching components from the same framework release and restart both the
 - **Pilot names everywhere:** When the server selects an Ace, its overhead nameplate and `TAB` roster entry show the pilot's name instead of the unit name from battle entry onward, preserving native fonts, team colors, and identity across deaths, respawns, and unit/form changes.
 - **Fixed battle-chat notices:** At match start, PvP displays at most one fixed notice per actual display team color that has an Ace (`红队出现了王牌驾驶员！` / `蓝队出现了王牌驾驶员！`); co-op missions display `我方出现了王牌驾驶员！` for friendly Aces only. Notices use the game's existing battle chat and do **not** require the AI pilot dialogue service or any API key.
 
-## Server-owner settings (`王牌驾驶员 · 服务端`)
+## Server-owner settings (`王牌驾驶员 · 对战服务端`)
 
 1. Open SDGO Mod Manager, select your BattleServer directory, and go to **`游戏功能`** (Game features).
-2. Open **`王牌驾驶员 · 服务端`** (Ace AI pilots · Server) → **`设置`** (Settings). Each base difficulty tier (`Easy`, `Normal（Medium）`, `Hard`) has four independent fields:
+2. Open **`王牌驾驶员 · 对战服务端`** (Ace AI pilots · Battle Server) → **`设置`** (Settings). Each base difficulty tier (`Easy`, `Medium（中等）`, `Hard`) has four independent fields:
 
 | Field label in Manager | Default | Notes |
 |---|---|---|
-| **`Easy：王牌概率（百分比，0%=关闭）`** | `5` | `0`–`100`%; `0` disables Easy Aces |
+| **`Easy：王牌概率（%，0 = 关闭，0–100）`** | `5` | `0`–`100`%; `0` disables Easy Aces |
 | **`Easy：王牌实际 AI 难度`** | `Medium` | `Easy`, `Medium`, `Hard`, or `Same` (keep base difficulty) |
-| **`Easy：王牌生命（百分比，100%=1倍）`** | `100` | `1`–`1000`% (`100` = 1×) |
-| **`Easy：王牌普通攻击（百分比，100%=1倍）`** | `100` | `1`–`1000`%; scales ordinary weapons only (specials stay native) |
-| **`Normal（Medium）：王牌概率（百分比，0%=关闭）`** | `5` | `0`–`100`% |
-| **`Normal（Medium）：王牌实际 AI 难度`** | `Hard` | `Easy`, `Medium`, `Hard`, or `Same` |
-| **`Normal（Medium）：王牌生命（百分比，100%=1倍）`** | `100` | `1`–`1000`% |
-| **`Normal（Medium）：王牌普通攻击（百分比，100%=1倍）`** | `100` | `1`–`1000`% |
-| **`Hard：王牌概率（百分比，0%=关闭）`** | `5` | `0`–`100`% |
+| **`Easy：王牌生命倍率（%，100 = 1 倍，1–1000）`** | `100` | `1`–`1000`% (`100` = 1×) |
+| **`Easy：王牌普通攻击倍率（%，100 = 1 倍，1–1000）`** | `100` | `1`–`1000`%; scales ordinary weapons only (specials stay native) |
+| **`Medium（中等）：王牌概率（%，0 = 关闭，0–100）`** | `5` | `0`–`100`% |
+| **`Medium（中等）：王牌实际 AI 难度`** | `Hard` | `Easy`, `Medium`, `Hard`, or `Same` |
+| **`Medium（中等）：王牌生命倍率（%，100 = 1 倍，1–1000）`** | `100` | `1`–`1000`% |
+| **`Medium（中等）：王牌普通攻击倍率（%，100 = 1 倍，1–1000）`** | `100` | `1`–`1000`% |
+| **`Hard：王牌概率（%，0 = 关闭，0–100）`** | `5` | `0`–`100`% |
 | **`Hard：王牌实际 AI 难度`** | `Hard` | `Easy`, `Medium`, `Hard`, or `Same` |
-| **`Hard：王牌生命（百分比，100%=1倍）`** | `120` | `1`–`1000`% |
-| **`Hard：王牌普通攻击（百分比，100%=1倍）`** | `100` | `1`–`1000`% |
+| **`Hard：王牌生命倍率（%，100 = 1 倍，1–1000）`** | `120` | `1`–`1000`% |
+| **`Hard：王牌普通攻击倍率（%，100 = 1 倍，1–1000）`** | `100` | `1`–`1000`% |
 
 3. Click **`保存设置`** (Save settings) and **restart every modified BattleServer**.
 
@@ -54,9 +54,9 @@ Install matching components from the same framework release and restart both the
 
 Suppose you want Aces to show up regularly in Medium rooms (`15%`), hit slightly harder in Hard rooms (`130%` HP, `110%` ordinary attack), and never appear in Easy rooms (`0%`):
 
-1. Set **`Easy：王牌概率（百分比，0%=关闭）`** to `0`.
-2. Set **`Normal（Medium）：王牌概率（百分比，0%=关闭）`** to `15`.
-3. Set **`Hard：王牌生命（百分比，100%=1倍）`** to `130` and **`Hard：王牌普通攻击（百分比，100%=1倍）`** to `110`.
+1. Set **`Easy：王牌概率（%，0 = 关闭，0–100）`** to `0`.
+2. Set **`Medium（中等）：王牌概率（%，0 = 关闭，0–100）`** to `15`.
+3. Set **`Hard：王牌生命倍率（%，100 = 1 倍，1–1000）`** to `130` and **`Hard：王牌普通攻击倍率（%，100 = 1 倍，1–1000）`** to `110`.
 4. Click **`保存设置`** (Save settings) and restart the BattleServer.
 
 ## Pilot associations & multi-form custom units (`owner-pilots.json`)

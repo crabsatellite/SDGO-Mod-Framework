@@ -16,8 +16,8 @@ distribute the pack or any game files.
 |---|---|---|
 | `GOnline.exe` | Game client | SD Gundam Online Ultimate Repack v1.2 (and its base client) |
 | `BattleServer.exe` | Battle server (`BattleServer1..N`) | Same repack server bundle |
-| `AgentServer.exe` | Agent relay server | Native Agent relay hosts |
-| `WorldServer.exe` | World server | Native World account initialization and settlement host |
+| `AgentServer.exe` | Agent relay server | Agent relay server (routes multiplayer traffic) |
+| `WorldServer.exe` | World server | World server (login, pilots, hangar, shop, and match settlement) |
 
 The framework only patches executables it can verify. If your executable is a different build, the framework still loads safely, logs that no matching symbol file was found, and keeps all Mods disabled so the game is unaffected. See [Other game builds](#other-game-builds) and [Technical details](#technical-details).
 
@@ -27,10 +27,10 @@ The framework only patches executables it can verify. If your executable is a di
 
 1. Download `SDGO-ModFramework-<version>.zip` from the [latest release](https://github.com/crabsatellite/SDGO-Mod-Framework/releases/latest) and extract it, or open **0_更新与管理** if Manager is already in your client folder.
 2. Close any running game client or server you plan to manage, launch **SDGO Mod Manager.exe**, and click **`添加目录`** (Add folder) to add your client folder (`GOnline.exe`) and any server folders (`BattleServer`, `AgentServer`, `WorldServer`).
-3. Manager installs the framework automatically and lists available Mods under **`游戏功能`** (Game features). Use each card's switch—or **`批量开关`** (Batch switches) at the bottom—to turn features on or off.
+3. Manager installs the framework automatically and lists available Mods under **`游戏功能`** (Game features). Use each card's switch—or **`分类总开关（排查问题用）`** (Category master switches, for troubleshooting) at the bottom—to turn features on or off.
 4. For configurable features, click **`设置`** (Settings), adjust values, click **`保存设置`** (Save settings), and restart the corresponding game client or server for changes to take effect.
 
-Players connecting to a server owner's package can import the owner's configuration under **`更新`** (Updates) -> **`服主配置与内容更新`** (Owner configuration and content updates); see [owner updates](owner-updates.md).
+Players connecting to a server owner's package can import the owner's configuration under **`更新`** (Updates) -> **`玩家联机同步：安装并跟随服主配置`** (Player sync: install and follow owner config); see [owner updates](owner-updates.md).
 
 For WorldServer new-account defaults (5,000 GB, 0 MB, Corporal 1, and at most one automatic starter unit gift), open **`游戏功能`** (Game features) on the WorldServer entry, select **`新账号默认配置`** (New account defaults) -> **`设置`** (Settings), click **`保存设置`** (Save settings), and restart WorldServer. Existing pilots and hangars keep their data; test with a fresh account (see [new-account starter profile](new-account-profile.md)).
 
@@ -88,7 +88,7 @@ To disable one feature, turn its switch off in Manager and restart the server. U
 
 ## Uninstall
 
-To turn off a single Mod, toggle it off in Manager (or in **`批量开关`** (Batch switches) to disable a whole category) and restart the game or server.
+To turn off a single Mod, toggle it off in Manager (or in **`分类总开关（排查问题用）`** (Category master switches, for troubleshooting) to disable a whole category) and restart the game or server.
 
 To remove the entire framework from a folder:
 

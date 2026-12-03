@@ -15,7 +15,7 @@
 ## How to use
 
 1. Players receive `acquisition_sources` through the server owner's client package or update.
-2. Open **SDGO Mod Manager**, select your client under **`管理对象`** (Target host), go to **`游戏功能`** (Game features), make sure **`机体获得方式`** (Unit acquisition sources) is switched on, and restart the game if changed.
+2. Open **SDGO Mod Manager**, select your client under **`当前目录`** (Current Directory), go to **`游戏功能`** (Game features), make sure **`机体获得方式`** (Unit acquisition sources) is switched on, and restart the game if changed.
 3. In game, open **`机体一览`** (Unit encyclopedia) and select any unit. Hover over the acquisition text to read the full tooltip when the list spans multiple lines.
 
 ## What sources appear

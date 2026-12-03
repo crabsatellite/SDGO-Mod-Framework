@@ -135,13 +135,13 @@ def _position_changes(before, after):
 
 def _kind(value):
     if value not in MACHINE_KINDS:
-        raise RequestError("Unknown machine kind")
+        raise RequestError("未知的扭蛋机类型")
     return value
 
 
 def _positive_int(value, name):
     if type(value) is not int or value <= 0:
-        raise RequestError(f"{name} must be a positive integer")
+        raise RequestError(f"{name} 必须是正整数")
     return value
 
 
@@ -149,13 +149,13 @@ def _reposition(catalog, kind, machine_id, position):
     if position is None:
         return
     if type(position) is not int:
-        raise RequestError("Position must be an integer")
+        raise RequestError("配置顺序必须是整数")
     items = catalog[kind]
     if not 1 <= position <= len(items):
-        raise RequestError(f"Position must be between 1 and {len(items)}")
+        raise RequestError(f"配置顺序必须在 1 到 {len(items)} 之间")
     index = next((i for i, item in enumerate(items) if item["id"] == machine_id), None)
     if index is None:
-        raise MissingError("Machine not found")
+        raise MissingError("未找到指定的扭蛋机")
     item = items.pop(index)
     items.insert(position - 1, item)
     validate(catalog)
@@ -165,11 +165,11 @@ def _validate_editor_scope(catalog):
     for machine in catalog["fixed_machines"]:
         if machine.get("currency", "GP") != "GP":
             raise ValueError(
-                "This runtime supports new fixed capsule machines in GP only"
+                "当前版本固定扭蛋机仅支持 GP"
             )
     for machine in catalog["custom_machines"]:
         if machine.get("currency_type", 0) not in (0, 1):
-            raise ValueError("Custom capsule currency_type must be 0 (GP) or 1 (coin)")
+            raise ValueError("自定义扭蛋机货币类型必须为 0（GP）或 1（代币）")
 
 
 def _compile_catalog(catalog, client, lookup, output):
@@ -215,18 +215,18 @@ class CatalogStore:
         )
         self.apply_callback = apply_callback
         if self.apply_callback is not None and not callable(self.apply_callback):
-            raise ValueError("apply_callback must be callable")
+            raise ValueError("部署回调 apply_callback 必须可调用")
         # Derived registry state owned by other providers (the collection
         # machine's catalog explanation) is refreshed before the fingerprint.
         self.before_compile = before_compile
         if self.before_compile is not None and not callable(self.before_compile):
-            raise ValueError("before_compile must be callable")
+            raise ValueError("前置回调 before_compile 必须可调用")
         if self.snapshot_path is not None and self.client_path is None:
-            raise ValueError("--snapshot requires --client")
+            raise ValueError("配置快照目录时必须同时配置客户端目录")
         if self.lookup_path is not None and self.client_path is None:
-            raise ValueError("--lookup requires --client")
+            raise ValueError("配置查询表时必须同时配置客户端目录")
         if self.apply_callback is not None and self.client_path is None:
-            raise ValueError("Apply requires client compilation configuration")
+            raise ValueError("启用导入到游戏功能需要先配置客户端编译目录")
         for label, path, expected in (
             ("--patterns", self.patterns_path, "file"),
             ("--assets", self.assets_path, "directory"),
@@ -238,7 +238,7 @@ class CatalogStore:
                 continue
             valid = path.is_file() if expected == "file" else path.is_dir()
             if not valid:
-                raise ValueError(f"{label} must name an existing {expected}: {path}")
+                raise ValueError(f"{label} 必须指向已存在的{'文件' if expected == 'file' else '目录'}：{path}")
         self.lock = threading.RLock()
         catalog, raw = self.read()
         from .capsule_presets import apply as apply_defaults
@@ -269,7 +269,7 @@ class CatalogStore:
             current, expected_revision
         ):
             raise ConflictError(
-                "Catalog changed since it was loaded. Reload before saving."
+                "目录配置自加载后已发生变化，请刷新后再保存。"
             )
         return current
 
@@ -304,7 +304,7 @@ class CatalogStore:
                 os.fsync(handle.fileno())
             if self.catalog_path.read_bytes() != previous_raw:
                 raise ConflictError(
-                    "Catalog was modified by another process while saving."
+                    "保存时目录配置已被其他进程修改，请刷新后重试。"
                 )
             os.replace(temporary_path, self.catalog_path)
         finally:
@@ -316,7 +316,7 @@ class CatalogStore:
         if self.patterns_path and self.patterns_path.exists():
             value = read_json(self.patterns_path)
             if not isinstance(value, list):
-                raise ValueError("Patterns file must contain an array")
+                raise ValueError("原生模板文件必须是 JSON 数组")
             return value
         native = {
             **catalog,
@@ -336,26 +336,26 @@ class CatalogStore:
 
     def asset(self, unit_id):
         if not self.assets_path:
-            raise MissingError("Unit assets are not configured")
+            raise MissingError("尚未配置机体预览图目录")
         path = self.assets_path / "units" / f"{unit_id}.png"
         if not path.is_file():
-            raise MissingError("Unit preview is unavailable")
+            raise MissingError("暂无该机体的预览图")
         return path
 
     @staticmethod
     def _portrait_target(catalog, unit_id, variant):
         if type(unit_id) is not int or unit_id <= 0:
-            raise RequestError("Portrait unit_id must be a positive integer")
+            raise RequestError("头像目标机体编号必须是正整数")
         if type(variant) is not int or variant not in (0, 1):
-            raise RequestError("Portrait variant must be 0 or 1")
+            raise RequestError("头像姿态编号必须是 0 或 1")
         unit = next(
             (row for row in catalog["units"] if row["id"] == unit_id), None)
         if unit is None:
-            raise MissingError("Portrait unit was not found")
+            raise MissingError("未找到该头像对应的机体")
         if (unit.get("rank", 99) > 3
                 or not str(unit.get("grade", "")).startswith(("A", "B", "C"))):
             raise RequestError(
-                "No verified native capsule-card frame exists for this grade")
+                "该等级暂无已验证的原生扭蛋卡框，不支持替换头像")
         return unit
 
     def _portrait_state(self, catalog, unit_id, variant, *, render_card):
@@ -389,7 +389,7 @@ class CatalogStore:
             self, unit_id, variant, png_base64, crop, expected_revision):
         if not self.can_compile:
             raise RequestError(
-                "Portrait preview requires --client and --lookup at server startup")
+                "头像预览需要先在管理面板配置中设置客户端目录与查询表")
         with self.lock:
             catalog, _ = self.read()
             self._expect(catalog, expected_revision)
@@ -417,7 +417,7 @@ class CatalogStore:
             self, unit_id, variant, png_base64, crop, expected_revision,
             apply_to_both=False):
         if type(apply_to_both) is not bool:
-            raise RequestError("apply_to_both must be a boolean")
+            raise RequestError("apply_to_both 参数必须是布尔值")
         with self.lock:
             catalog, raw = self.read()
             self._expect(catalog, expected_revision)
@@ -521,21 +521,21 @@ class CatalogStore:
             elif action in ("create", "update", "delete"):
                 result = mutate(catalog, kind, action, machine_id, value)
             else:
-                raise RequestError("Unknown machine action")
+                raise RequestError("未知的扭蛋机操作")
             _reposition(result, kind, machine_id, position)
             backup = self._save(result, raw)
             return self._result(result, (kind, machine_id), backup)
 
     def replace(self, incoming, expected_revision):
         if not isinstance(incoming, dict):
-            raise RequestError("Imported catalog must be a JSON object")
+            raise RequestError("导入的目录配置必须是 JSON 对象")
         incoming = copy.deepcopy(incoming)
         with self.lock:
             catalog, raw = self.read()
             self._expect(catalog, expected_revision)
             if "custom_candidate_policy" in catalog:
                 if incoming.get("source_identity", {}) != catalog.get("source_identity", {}):
-                    raise RequestError("Import requires the same source catalog; use a separate workspace for another source")
+                    raise RequestError("导入配置的来源与当前工作区不一致；如需管理其他来源，请另建工作区")
                 # Older exported JSON has no policy fields. Rebind it to this
                 # workspace's source facts before validation, rather than
                 # silently restoring the old unrestricted S/SS fallback.
@@ -544,7 +544,7 @@ class CatalogStore:
                 for unit in incoming.get("units", []):
                     source = source_units.get(unit.get("id"))
                     if source is None:
-                        raise RequestError("Imported unit is absent from this workspace's source")
+                        raise RequestError("导入配置中的机体不存在于当前工作区的源数据中")
                     for key in ("rank", "subgrade", "grade", "has_blueprint_recipe"):
                         if key in source:
                             unit[key] = copy.deepcopy(source[key])
@@ -607,38 +607,38 @@ class CatalogStore:
         manifest_path = output / "manifest.json"
         placements_path = output / "placements.json"
         if not manifest_path.is_file() or not placements_path.is_file():
-            raise ValueError("Existing runtime output is incomplete")
+            raise ValueError("已有编译输出不完整，请重新编译")
         manifest = read_json(manifest_path)
         if manifest.get("compiler_version") != COMPILER_VERSION:
-            raise ValueError("Runtime output was made by a different compiler version")
+            raise ValueError("已有编译输出由不同版本的编译器生成，请重新编译")
         placements = read_json(placements_path)
         if (
             manifest.get("catalog_revision") != revision
             or placements.get("catalog_revision") != revision
         ):
-            raise ValueError("Existing runtime output has a different catalog revision")
+            raise ValueError("已有编译输出对应的配置版本不一致")
         for relative, expected_hash in manifest.get("files", {}).items():
             relative_path = Path(relative)
             if relative_path.is_absolute() or ".." in relative_path.parts:
-                raise ValueError("Runtime manifest contains an unsafe file path")
+                raise ValueError("编译清单包含不安全的文件路径")
             path = (output / relative_path).resolve()
             try:
                 path.relative_to(output)
             except ValueError:
-                raise ValueError("Runtime manifest file escapes the output directory")
+                raise ValueError("编译清单中的文件路径超出了输出目录范围")
             if (
                 not path.is_file()
                 or hashlib.sha256(path.read_bytes()).hexdigest() != expected_hash
             ):
-                raise ValueError(f"Runtime output hash mismatch: {relative}")
+                raise ValueError(f"编译输出文件哈希校验不一致：{relative}")
         if not isinstance(placements.get("machines"), list):
-            raise ValueError("Runtime placements are missing")
+            raise ValueError("编译输出缺少机台位置清单")
         return manifest, placements
 
     def compile(self, expected_revision, selected=None):
         if not self.can_compile:
             raise RequestError(
-                "Client compilation requires --client and --lookup at server startup"
+                "编译客户端资源需要先在管理面板配置中设置客户端与查询表"
             )
         with self.lock:
             catalog, _ = self.read()
@@ -669,10 +669,10 @@ class CatalogStore:
                         temporary, revision
                     )
                     if manifest.get('preserved_extensions_signature') != extension_signature:
-                        raise ConflictError('Shared capsule resources changed while compiling; refresh and retry')
+                        raise ConflictError('编译期间共享扭蛋资源已发生变化，请刷新后重试')
                     if output.exists():
                         raise ConflictError(
-                            "Another process created this runtime revision while compiling"
+                            "编译期间已有其他进程生成了该版本的输出，请重试"
                         )
                     temporary.replace(output)
                     generated_cards = result.get("generated_cards")
@@ -684,7 +684,7 @@ class CatalogStore:
                             ".client."
                         ):
                             raise RuntimeError(
-                                "Refusing to clean an unexpected compiler path"
+                                "已拒绝清理预期之外的临时编译路径"
                             )
                         shutil.rmtree(resolved)
             result = {
@@ -716,7 +716,7 @@ class CatalogStore:
     def apply(self, expected_revision, selected=None):
         if not self.can_apply:
             raise RequestError(
-                "Game import requires a deployment target configured at server startup"
+                "导入到游戏需要先在管理面板配置中设置客户端和服务端部署目标"
             )
         with self.lock:
             catalog, _ = self.read()
@@ -735,7 +735,7 @@ class CatalogStore:
             except Exception as error:
                 raise RequestError(str(error)) from error
             if not isinstance(deployment, dict):
-                raise RequestError("Deployment callback must return a result object")
+                raise RequestError("部署程序必须返回有效的结果对象")
             result = dict(deployment)
             result.update(
                 {
@@ -756,14 +756,14 @@ class CatalogStore:
     def _verify_initialization_sources(self, catalog):
         if not self.can_initialize:
             raise RequestError(
-                "Initialization requires --snapshot and --client at server startup"
+                "初始化缺失取得路线需要先在管理面板配置中设置快照和客户端目录"
             )
         source = catalog.get("source_identity", {})
         _, client_identity = capsule_display(self.client_path)
         for key, value in client_identity.items():
             if source.get(key) != value:
                 raise ConflictError(
-                    "Configured client differs from the catalog source."
+                    "当前配置的客户端与目录创建时使用的源客户端不一致。"
                 )
         meta_path = self.snapshot_path / "_meta.json"
         if meta_path.exists():
@@ -772,12 +772,12 @@ class CatalogStore:
                 meta["files"]
             ):
                 raise ConflictError(
-                    "Configured snapshot differs from the catalog source."
+                    "当前配置的快照与目录创建时使用的源快照不一致。"
                 )
 
     def initialize(self, expected_revision, price=None):
         if price is not None and (type(price) is not int or price < 0):
-            raise RequestError("Initialization price must be blank or a nonnegative integer")
+            raise RequestError("初始化价格必须留空或填写非负整数")
         with self.lock:
             catalog, raw = self.read()
             self._expect(catalog, expected_revision)
@@ -917,14 +917,14 @@ class CapsuleApplication:
                     "native_location": native_location,
                     "machine": machine,
                 }
-        raise MissingError("Machine not found")
+        raise MissingError("未找到指定的扭蛋机")
 
     def units(self, query, limit):
         catalog, _ = self.store.read()
         native_custom_ids = set(catalog.get("custom_candidate_policy", {}).get("native_candidate_unit_ids", []))
         normalized = query.casefold().strip()
         if type(limit) is not int or not 1 <= limit <= 500:
-            raise RequestError("Unit result limit must be between 1 and 500")
+            raise RequestError("机体查询上限必须在 1 到 500 之间")
         result = []
         for unit in catalog["units"]:
             haystack = f"{unit['id']} {unit.get('name', '')} {unit.get('grade', '')}".casefold()
@@ -956,7 +956,7 @@ class CapsuleApplication:
             "style.css": "text/css; charset=utf-8",
         }
         if name not in allowed:
-            raise MissingError("Static resource not found")
+            raise MissingError("未找到请求的静态资源")
         path = self.ui_path / name
         data = path.read_bytes()
         if name == "index.html":
@@ -968,7 +968,7 @@ class CapsuleApplication:
         if path == "/api/machines/create":
             machine = payload.get("machine")
             if not isinstance(machine, dict):
-                raise RequestError("Create requires a machine object")
+                raise RequestError("新建机台缺少 machine 配置对象")
             return self.store.mutate_machine(
                 "create",
                 payload.get("kind"),
@@ -981,7 +981,7 @@ class CapsuleApplication:
             machine_id = payload.get("id")
             value = payload.get("machine")
             if not isinstance(value, dict):
-                raise RequestError("Update requires a machine object")
+                raise RequestError("更新机台缺少 machine 配置对象")
             return self.store.mutate_machine(
                 "update",
                 payload.get("kind"),
@@ -1018,7 +1018,7 @@ class CapsuleApplication:
             unexpected = set(payload) - {"expected_revision", "selected"}
             if unexpected:
                 raise RequestError(
-                    "Deployment targets are configured at server startup, not by the browser"
+                    "部署目标只能在管理面板配置中设置，不能由页面请求指定"
                 )
             return self.store.apply(expected, payload.get("selected"))
         if path == "/api/initialize":
@@ -1029,7 +1029,7 @@ class CapsuleApplication:
                 "expected_revision",
             }
             if unexpected:
-                raise RequestError("Portrait preview contains unknown fields")
+                raise RequestError("头像预览请求包含不支持的字段")
             return self.store.portrait_preview(
                 payload.get("unit_id"),
                 payload.get("variant"),
@@ -1043,7 +1043,7 @@ class CapsuleApplication:
                 "expected_revision", "apply_to_both",
             }
             if unexpected:
-                raise RequestError("Portrait save contains unknown fields")
+                raise RequestError("头像保存请求包含不支持的字段")
             return self.store.portrait_save(
                 payload.get("unit_id"),
                 payload.get("variant"),
@@ -1057,10 +1057,10 @@ class CapsuleApplication:
                 "unit_id", "variant", "expected_revision",
             }
             if unexpected:
-                raise RequestError("Portrait reset contains unknown fields")
+                raise RequestError("恢复原图请求包含不支持的字段")
             return self.store.portrait_reset(
                 payload.get("unit_id"),
                 payload.get("variant"),
                 expected,
             )
-        raise MissingError("API endpoint not found")
+        raise MissingError("未找到请求的接口")

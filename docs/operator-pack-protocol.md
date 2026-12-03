@@ -45,7 +45,7 @@ with Path("training-operator.opack").open("xb") as output:
 To replace voices too, supply the dialogue GDT, intro ZSD, and both voice fields' ZSD dependencies and set `"voice_policy": "provided_only"`.
 
 1. In **`副官与能力`**, set target client/server paths, click **`导入副官分享包`** to preview `training-operator.opack`, and click **`创建独立副官草稿`**. (API callers pass `pack_sha256` from `import-preview` as `sha256` in `import`, not the raw file hash.)
-2. Click **`保存配置草稿`**, then separately run **`应用到服务端`** and **`生成客户端更新包`** / **`更新本机客户端的副官数据`**. (`.opack` is for author exchange, not the runtime ZIP accepted by **`导入配置包`**.)
+2. Click **`保存配置草稿`**, then separately run **`应用到服务端`** and **`生成客户端更新包`** / **`一键写入上方本机客户端（免手动导包）`** (One-click write to local client above, no manual import). (`.opack` is for author exchange, not the runtime ZIP accepted by **`导入功能扩展包`** (Import Feature Pack).)
 3. If selling it, open **`商城商品`**, create an unlisted draft from **`副官商品草稿`**, review, and **`应用到游戏`**.
 
 ## Four protocol layers

@@ -22,10 +22,10 @@ Manager bundles the complete public source of *Twin Valley Fortress · Operation
 
 ![Browsing the OPEN default mission source in Manager](map-open-source-demo.webp)
 
-1. **Setup locations**: Open **`地图与任务导入`** in Manager, expand **`先选择游戏目录与现有配置`** / **`目录与配置位置`**, set **`地图工作区目录（留空使用 Manager 数据目录）`**, **`配套客户端目录（编译基准与安装目标）`**, and **`WorldServer INI（留空只生成离线发布物）`**, and click **`保存位置设置`**.
-2. **Register the default copy**: Under **`OPEN 默认示例`**, inspect files if desired (browsing never alters a database), then click **`登记默认副本`** (Register default copy) to copy it into your editable workspace.
+1. **Setup locations**: Open **`地图与任务导入`** in Manager, expand **`第一步：设置配置文件与游戏／服务器路径`** (Step 1: Set config file & game/server paths) / **`工作目录与配置文件路径（点此修改）`** (Working dir & config file paths — click to edit), set **`地图工作区目录（留空使用 Manager 数据目录）`**, **`配套客户端目录（编译基准与安装目标）`**, and **`WorldServer INI（留空只生成离线发布物）`**, and click **`保存位置设置`**.
+2. **Register the default example**: Under **`内置示例地图与任务`** (Built-in example maps & missions), inspect files if desired (browsing never alters a database), then click **`加入示例到工作区`** (Add example to workspace) to copy it into your editable workspace.
 3. **Compile & install client package**: Under **`编译与发布`**, click **`编译全部启用的地图`** (Compile all enabled maps). Close the target game client, then click **`安装客户端包`** (Install client package) — or click **`下载客户端包`** to download `SDGO-MapImport-Client.zip` for players.
-4. **Apply server rows & restart**: Click **`检查服务端（不写入）`** (Check server) to preview additions/updates and verify zero conflicts, click **`应用到服务端`** (Apply to server) and **`读回服务端`** (Read back server), then **restart WorldServer, BattleServer, and the client**.
+4. **Apply server rows & restart**: Click **`检查服务端（不写入）`** (Check server) to preview additions/updates and verify zero conflicts, click **`应用到服务端`** (Apply to server) and **`核对服务端数据`** (Verify server data), then **restart WorldServer, BattleServer, and the client**.
 
 ## Everyday Manager workflow
 
@@ -36,7 +36,7 @@ Manager bundles the complete public source of *Twin Valley Fortress · Operation
   - **`安装客户端包`**: Installs the compiled client package to the configured client (close client first).
   - **`检查服务端（不写入）`**: Dry-run SQL diff and conflict check (never overwrites non-import rows).
   - **`应用到服务端`**: Commits all map/mission rows in one SQL transaction (and writes immediate-transition mission policy to BattleServers that have `map_catalog_server`).
-  - **`读回服务端`**: Verifies installed database rows match the compiled publication.
+  - **`核对服务端数据`**: Verifies installed database rows match the compiled publication.
   - **`从磁盘安装地图 ZIP`**: Installs an existing `SDGO-MapImport-Client.zip` directly from disk (supports multi-part >128 MiB archives; close client first).
   - **`下载客户端包`**: Downloads `SDGO-MapImport-Client.zip` for player distribution.
 

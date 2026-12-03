@@ -22,7 +22,7 @@
   },
   "settings": [
     {"id":"enabled","key":"Enabled","label":"启用登录机体选择","type":"boolean","default":true,"file":"mod.ini","section":"settings","audience":"user","activation":"restart_required"},
-    {"id":"mode","key":"Mode","label":"机体选择方式","type":"choice","options":["grades","all","recent","units"],"default":"grades","file":"mod.ini","section":"settings","audience":"user","activation":"restart_required"},
+    {"id":"mode","key":"Mode","label":"机体选择方式","type":"choice","options":["grades","all","recent","units"],"option_labels":{"grades":"grades（按勾选等级轮换）","all":"all（所有已安装图鉴机体）","recent":"recent（按最近注册数量）","units":"units（指定机体名单）"},"default":"grades","file":"mod.ini","section":"settings","audience":"user","activation":"restart_required"},
     {"id":"grades","key":"Grades","label":"展示等级","type":"string","default":"SS,SR,SU","pattern":"(?:C|CS|CR|CU|B|BS|BR|BU|A|AS|AR|AU|S|SS|SR|SU)(?:\\s*,\\s*(?:C|CS|CR|CU|B|BS|BR|BU|A|AS|AR|AU|S|SS|SR|SU))*","file":"mod.ini","section":"settings","audience":"user","activation":"restart_required"},
     {"id":"recent_count","key":"RecentCount","label":"最近注册机体数量","type":"integer","minimum":1,"maximum":20000,"default":10,"file":"mod.ini","section":"settings","audience":"user","activation":"restart_required"},
     {"id":"unit_ids","key":"UnitIDs","label":"指定展示机体","type":"integer_list","max_length":22528,"default":"","file":"mod.ini","section":"settings","audience":"user","activation":"restart_required"}

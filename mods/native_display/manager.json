@@ -16,10 +16,16 @@
       "type": "choice",
       "default": "desktop",
       "options": ["desktop", "1080p", "1440p", "2160p"],
+      "option_labels": {
+        "desktop": "desktop（自动适配桌面分辨率）",
+        "1080p": "1080p（1920×1080）",
+        "1440p": "1440p（2560×1440）",
+        "2160p": "2160p（3840×2160）"
+      },
       "file": "mod.ini",
       "section": "settings",
       "audience": "user",
-      "activation": "restart"
+      "activation": "restart_required"
     },
     {
       "id": "hud_scale",
@@ -28,10 +34,16 @@
       "type": "choice",
       "default": "auto",
       "options": ["auto", "off", "125%", "150%"],
+      "option_labels": {
+        "auto": "auto（按分辨率自动缩放）",
+        "off": "off（保持原版尺寸不缩放）",
+        "125%": "125%（放大 1.25 倍）",
+        "150%": "150%（放大 1.5 倍）"
+      },
       "file": "mod.ini",
       "section": "settings",
       "audience": "user",
-      "activation": "restart"
+      "activation": "restart_required"
     }
   ]
 }

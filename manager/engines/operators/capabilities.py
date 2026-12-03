@@ -268,7 +268,7 @@ def compile_plan(
         if identity is None:
             if not allow_new_skill_ids:
                 raise ValueError(
-                    "能力需要新的原生 SkillNo；隔离 SQL 分页/加载/实战验收前不可用"
+                    "该能力需要新增服务端 SkillNo 编号；当前模式不允许自动分配新编号"
                 )
             identity = _next_free(occupied_skill_ids, PROTECTED_SKILL_MAX + 1)
             owned = True
@@ -311,7 +311,7 @@ def compile_plan(
         if row is None:
             if not allow_new_time_ids:
                 raise ValueError(
-                    "能力需要新的原生 TimeID；隔离 SQL 分页/加载/实战验收前不可用"
+                    "该能力需要新增服务端 TimeID 编号；当前模式不允许自动分配新编号"
                 )
             identity = _next_free(occupied_joint_ids, 1)
             row = {

@@ -107,18 +107,18 @@ def _shop_acquisition_sources(client: Path, active_products, source: str) -> byt
     if source not in ('store_billing_visible_readback', 'demo_visible_readback'):
         raise ValueError('商城有效商品来源无效')
     if not isinstance(active_products, list) or len(active_products) > 100000:
-        raise ValueError('商城有效商品 readback 无效或超过容量')
+        raise ValueError('读取服务端当前生效商品失败：数据无效或超过容量上限')
     normalized = []
     seen = set()
     for product in active_products:
         if not isinstance(product, dict):
-            raise ValueError('商城有效商品条目无效')
+            raise ValueError('读取服务端当前生效商品失败：商品条目无效')
         values = tuple(product.get(key) for key in ('ProductId', 'OptionId', 'Category', 'Validity'))
         if any(type(value) is not int or not 0 < value <= INT_MAX for value in values):
-            raise ValueError('商城有效商品编号或有效期无效')
+            raise ValueError('读取服务端当前生效商品失败：商品编号或有效期无效')
         identity = values[:2]
         if identity in seen:
-            raise ValueError('商城有效商品 readback 含重复选项')
+            raise ValueError('读取服务端当前生效商品失败：存在重复的商品选项')
         seen.add(identity)
         normalized.append({
             'product_id': values[0], 'option_id': values[1],

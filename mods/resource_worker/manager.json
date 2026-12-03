@@ -3,7 +3,7 @@
   "distribution": "public",
   "id": "resource_worker",
   "title": "64 位资源后台",
-  "description": "游戏运行时启动同目录的 64 位 Manager 工作进程，按需解压和缓存大地图资源。新版大地图包必须启用。",
+  "description": "游戏运行时在后台启动 64 位资源工作进程，按需解压并缓存大地图资源。安装新版大地图包后必须启用。",
   "hosts": ["client"],
   "category": "gameplay",
   "provides": {"live_map_resources": 1},

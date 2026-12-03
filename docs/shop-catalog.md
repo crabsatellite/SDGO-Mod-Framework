@@ -26,11 +26,11 @@ These presets are ordinary editable offers: rename, reprice, unlist, or retire t
 
 ## Step-by-step Manager workflow
 
-1. **Setup**: Open **`商城商品`** (Shop catalog) in Manager. Expand the top **`先选择游戏目录与现有配置`** (Select game folder and existing configuration) / **`目录与配置位置`** (Directories and configuration locations) card and fill in:
+1. **Setup**: Open **`商城商品`** (Shop catalog) in Manager. Expand the top **`第一步：设置配置文件与游戏／服务器路径`** (Step 1: Set config file & game/server paths) / **`工作目录与配置文件路径（点此修改）`** (Working dir & config file paths — click to edit) card and fill in:
    - **`商城配置目录（首次空目录自动上架默认商品）`** (Shop workspace folder; leave empty on first bind to auto-list the 5 presets)
    - **`WorldServer 目录`** (WorldServer folder; reads database settings from its local `WorldServer.ini`)
    - **`客户端目录（显示标签更新）`** (Optional client folder; must already have shop labels and shop localization Mods installed)
-   - *(Optional developer field)*: Click **`显示开发信息`** (Show developer info) in the bottom-left sidebar to reveal **`演示模式（仅测试时填 1）`** (Demo mode; enter `1` for testing only).
+   - *(Optional developer field)*: Click **`开发者选项`** (Developer Options) in the bottom-left sidebar to reveal **`演示模式（仅测试时填 1）`** (Demo mode; enter `1` for testing only).
    Click **`保存位置设置`** (Save locations). On a new empty workspace, all five presets appear listed automatically.
 2. **Add or edit offers**:
    - To edit an existing offer (or preset), select it in the 50-per-page list (search works across the entire workspace), update **`中文商品名称`** (Chinese product name), **`中文销售标签`** (Chinese sale label), **`售价`** (Price), **`币种`** (Currency: `GB` or `MB`), **`数量 / 租赁天数`** (Quantity / rental days), and **`上架`** (Listed), then click **`保存商品`** (Save offer).

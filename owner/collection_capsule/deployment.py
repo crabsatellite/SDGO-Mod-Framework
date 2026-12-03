@@ -22,7 +22,7 @@ def connection(server_ini: Path, section: str = "DB Game"):
             text = raw.decode("utf-8-sig")
         except UnicodeDecodeError:
             if os.name != "nt":
-                raise ValueError("Server INI must be UTF-8/UTF-16 on this platform") from None
+                raise ValueError("当前平台下服务器 INI 必须为 UTF-8 或 UTF-16 编码") from None
             text = raw.decode("mbcs")
     # Native server INIs may repeat a key in different case (ID/id, PWD/pwd);
     # the later value wins, as in the Manager's shared database reader.
@@ -35,7 +35,7 @@ def connection(server_ini: Path, section: str = "DB Game"):
             raise KeyError(section)
         db = cfg[selected]
     except (configparser.Error, KeyError):
-        raise ValueError("Unable to parse host database configuration") from None
+        raise ValueError(f"无法读取服务器配置文件中的 [{section}] 数据库配置") from None
 
     def escaped(value):
         return "{" + str(value).replace("}", "}}") + "}"
@@ -48,7 +48,7 @@ def connection(server_ini: Path, section: str = "DB Game"):
         result.timeout = 30
         return result
     except pyodbc.Error as error:
-        raise RuntimeError(f"Owner SQL connection failed (SQLSTATE {str(error.args[0])[:5]})") from None
+        raise RuntimeError(f"数据库连接失败（SQLSTATE {str(error.args[0])[:5]}）") from None
 
 
 def upgrade_catalog(db,server_ini):
@@ -68,10 +68,10 @@ def _upgrade_catalog(db):
             pass
         row = cursor.execute("SELECT SchemaVersion,MachineID,PriceGP,Enabled FROM sdgo_collection_capsule.State WHERE Singleton=1").fetchone()
         if row is None or row[0] != 3 or not 1<=row[2]<=1000000000:
-            raise RuntimeError("Catalog policy upgrade readback differs")
+            raise RuntimeError("图鉴规则升级后回读校验不一致")
         old = cursor.execute("SELECT COUNT(*) FROM sys.tables WHERE schema_id=SCHEMA_ID('sdgo_collection_capsule') AND name IN ('Seen','Coverage','DrawLog')").fetchone()[0]
         if old:
-            raise RuntimeError("Obsolete history tables remain after catalog upgrade")
+            raise RuntimeError("图鉴规则升级后旧历史表仍然存在")
         return {"applied": True, "schema_version": 3, "machine_id": row[1],
                 "price_gp": row[2], "enabled": bool(row[3]),
                 "collection_policy": "catalog_then_inventory", "history_tables_removed": True,
@@ -89,22 +89,22 @@ def register_unit_family(db, manifest: dict, *, in_transaction: bool = False) ->
     forms = manifest.get("family", {}).get("forms", [])
     ids = [form.get("id") for form in forms]
     if not 1 <= len(ids) <= 32 or any(type(uid) is not int or not 0 < uid <= 2147483647 for uid in ids):
-        raise ValueError("Invalid imported form IDs")
+        raise ValueError("导入机体形态编号无效")
     cursor = db.cursor()
     owned = False
     try:
         count = cursor.execute("SELECT @@TRANCOUNT").fetchone()[0]
         if in_transaction and count == 0:
-            raise ValueError("The unit importer must publish metadata in its active transaction")
+            raise ValueError("机体导入器必须在活动事务内登记初始形态元数据")
         if not in_transaction:
             if count:
-                raise ValueError("Caller transaction already active; use in_transaction=True")
+                raise ValueError("当前已有未提交事务，请使用 in_transaction=True")
             cursor.execute("SET XACT_ABORT ON;BEGIN TRANSACTION;")
             owned = True
         marker = cursor.execute("""SELECT CONVERT(nvarchar(128),value) FROM sys.extended_properties
 WHERE class=3 AND major_id=SCHEMA_ID(N'sdgo_collection_capsule') AND name=N'sdgo_owner'""").fetchone()
         if not marker or marker[0] != "collection_capsule/v1":
-            raise ValueError("Collection schema ownership differs")
+            raise ValueError("数据库中的收藏扭蛋结构归属不匹配，请先安装或更新收藏扭蛋服务端")
         placeholders = ",".join("?" for _ in ids)
         cursor.execute("SELECT UnitNumber,UnitNumber_Transform,SallyReady,UnitGradeNumber,UnitGradeNumber2,UnitGraph,UnitModelName "
                        "FROM dbo.tbl_Units WITH(UPDLOCK,HOLDLOCK) WHERE UnitNumber IN (" + placeholders + ")", *ids)
@@ -131,7 +131,7 @@ WHERE class=3 AND major_id=SCHEMA_ID(N'sdgo_collection_capsule') AND name=N'sdgo
         conflicts = cursor.execute("SELECT UnitID FROM sdgo_collection_capsule.ImportedForms WHERE UnitID IN ("
                                    + placeholders + ") AND PackageID<>?", *ids, package).fetchall()
         if conflicts:
-            raise ValueError("Imported form ID belongs to another content package")
+            raise ValueError("导入的形态编号已属于其他内容包")
         old = [r[0] for r in cursor.execute("SELECT UnitID FROM sdgo_collection_capsule.ImportedForms WHERE PackageID=?", package)]
         affected = sorted(set(ids + old))
         cursor.execute("DELETE sdgo_collection_capsule.Roots WHERE UnitID IN (" + ",".join("?" for _ in affected) + ")", *affected)

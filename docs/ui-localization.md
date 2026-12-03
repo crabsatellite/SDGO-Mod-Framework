@@ -17,7 +17,7 @@
 ## How to enable
 
 1. Players receive `ui_localization` with the server owner's client package or update.
-2. Open **SDGO Mod Manager**, select your client under **`管理对象`** (Target host), and go to **`游戏功能`** (Game features).
+2. Open **SDGO Mod Manager**, select your client under **`当前目录`** (Current Directory), and go to **`游戏功能`** (Game features).
 3. Switch **`原生界面中文汉化`** (Chinese native interface text) on or off as needed.
 4. Restart the game for the change to take effect.
 
@@ -40,4 +40,4 @@
   - System messages (`43` reviewed rows) are checked through the `GridData` (`ui_localization.grid_find`) hook and require both the exact record ID and source text.
   - Stock acquisition descriptions (`148` reviewed rows) verify `GridData` (`ui_localization.grid_data` / `ui_localization.grid_find`) with matching stock record ID, unit ID and source prose before returning a copy to native display callers.
   - Records or strings owned by a loaded custom content package bypass the stock dictionary, and unresolved ownership conservatively preserves the original text.
-- **Developer diagnostic setting (`mod.ini`, visible under `显示开发信息`):** **`记录已知界面词条调用位置`** (`TraceKnownSources`, default `false`) logs matched phrase IDs and caller RVAs (`known UI phrase=... caller_rva=... static_scope=...`) to help diagnose UI callers; normal players should leave it off.
+- **Developer diagnostic setting (`mod.ini`, visible under `开发者选项`):** **`记录已知界面词条调用位置`** (`TraceKnownSources`, default `false`) logs matched phrase IDs and caller RVAs (`known UI phrase=... caller_rva=... static_scope=...`) to help diagnose UI callers; normal players should leave it off.

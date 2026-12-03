@@ -19,14 +19,14 @@ With both parts active, all friends remain visible with up-to-date names and ran
 
 ## Installation and status
 
-Both parts are automatic fixes listed under **`修复归档`** (Fix archive) in SDGO Mod Manager with **`自动生效`** (Automatic) and no user settings (`friend_list_fix` as **`好友列表修复`** on WorldServer; `friend_list_client_fix` as **`好友列表与聊天界面修复`** on the client). After installing, restart WorldServer and log in again with the updated client (the friend list is fetched once per login).
+Both parts are automatic fixes listed under **`内置修复`** (Built-in Fixes) in SDGO Mod Manager with **`自动生效`** (Automatic) and no user settings (`friend_list_fix` as **`好友列表修复`** on WorldServer; `friend_list_client_fix` as **`好友列表与聊天界面修复`** on the client). After installing, restart WorldServer and log in again with the updated client (the friend list is fetched once per login).
 
 Database requirements for WorldServer:
 
 - The WorldServer database account needs permission to create a schema and procedures and read metadata, plus read access to `[DB Game] DBName` to fill missing member ranks (existing member ranks take precedence; if game-rank lookup is unavailable, the friend list still works from the member database).
 - The pilot-name column supports `nvarchar(20)` through `nvarchar(4000)` (including `nvarchar(50)`); columns shorter than 20 characters, other types, and `nvarchar(max)` remain unsupported.
 
-For troubleshooting, click **`显示开发信息`** (Show developer info) to temporarily toggle either part off and restart the corresponding host.
+For troubleshooting, click **`开发者选项`** (Developer Options) to temporarily toggle either part off and restart the corresponding host.
 
 ## Logs and troubleshooting
 

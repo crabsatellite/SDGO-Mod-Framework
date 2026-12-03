@@ -132,7 +132,7 @@ namespace Sdgo.Shop
                     Item item;items.TryGetValue(p.category_id,out item);
                     var template=templates[p.template_id].FirstOrDefault(t=>t.Kind==p.category_id/100000);
                     if(item==null||template==null||p.product_id<=(template.Tab+100)*10000||p.product_id>=(template.Tab+101)*10000||p.item_id[0]!=template.Sku[0])
-                        throw new InvalidOperationException("商品物品或原生模板不适用于当前区服。");
+                        throw new InvalidOperationException("商品对应的物品或商城模板不适用于当前服务器。");
                     if(item.Kind==11&&item.TimeLimit==0&&p.validity!=1) throw new InvalidOperationException("永久机体的数量必须为 1。");
                     if(item.TimeLimit==1&&p.validity>36500) throw new InvalidOperationException("租期最多 36500 天。");
                 }
@@ -148,15 +148,15 @@ namespace Sdgo.Shop
         public static Product Create(Catalog catalog,Snapshot snapshot,Item item,string name)
         {
             var t=snapshot.Templates.Where(x=>x.Kind==item.Kind).OrderByDescending(x=>x.Visible).ThenBy(x=>x.Id).FirstOrDefault();
-            if(t==null) throw new InvalidOperationException("这类物品尚无可用的原生单物品模板。");
+            if(t==null) throw new InvalidOperationException("这类物品暂不支持新增为单品商城商品（未找到匹配的商城模板）。");
             var ids=new HashSet<int>(snapshot.ProductIds.Concat(catalog.products.Select(p=>p.product_id)));
             var skus=new HashSet<string>(snapshot.Skus.Concat(catalog.products.Select(p=>p.item_id)));
-            if(t.Tab<0||t.Tab>=100||t.Tab==20)throw new InvalidOperationException("不支持的原生商城页。");
+            if(t.Tab<0||t.Tab>=100||t.Tab==20)throw new InvalidOperationException("该物品所属的商城分页暂不支持新增商品。");
             int start=(100+t.Tab)*10000;
             int id=Enumerable.Range(9001,999).Concat(Enumerable.Range(1,9000)).Select(n=>start+n).FirstOrDefault(n=>!ids.Contains(n));
             string sku=Enumerable.Range(90001,9999).Concat(Enumerable.Range(1,90000)).Select(n=>t.Sku[0]+n.ToString("D5")).FirstOrDefault(s=>!skus.Contains(s));
-            if(id==0)throw new InvalidOperationException("此原生商城页的商品编号已全部占用；其他商城页仍可新增商品。已删除商品的身份继续保留，请勿复用。");
-            if(sku==null)throw new InvalidOperationException("此原生物品前缀的 SKU 已全部占用；其他前缀仍可使用。已删除商品的身份继续保留，请勿复用。");
+            if(id==0)throw new InvalidOperationException("当前商城分页的商品编号已全部分配完毕；其他商城页仍可新增商品（已删除商品的编号会继续保留，不会重复分配）。");
+            if(sku==null)throw new InvalidOperationException("当前物品分类下的商品内部货号已全部分配完毕；其他分类仍可新增商品（已删除商品的货号会继续保留，不会重复分配）。");
             return new Product {key="p-"+Guid.NewGuid().ToString("N"),product_id=id,item_id=sku,template_id=t.Id,category_id=item.Id,
                 name=name,label=item.Label(item.TimeLimit==1 ? 7 : 1),price=500,currency="GB",validity=item.TimeLimit==1 ? 7 : 1,enabled=true};
         }

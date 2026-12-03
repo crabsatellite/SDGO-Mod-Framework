@@ -2,13 +2,13 @@
 
 [简体中文](room-titles.zh-CN.md) · [Back to the feature index](../README.md)
 
-Create and rename mission and PvP rooms with titles up to **128 Unicode scalars (512 UTF-8 bytes)** using the game's normal dialogs — with no extra ports, database changes, FRP rules or special launchers. Extended titles also let combined commands such as `!ai e2 a1 lv4 !rand` work past the native 20-byte limit.
+Create and rename mission and PvP rooms with titles up to **128 characters (at most 512 UTF-8 bytes)** using the game's normal dialogs — with no extra ports, database changes, FRP rules or special launchers. Extended titles also let combined commands such as `!ai e2 a1 lv4 !rand` work past the native 20-byte limit.
 
 | Host | Manager label | Mod ID | Default |
 |---|---|---|---|
 | Every participating client | **`长房名 · 客户端`** | `room_titles` | Off |
 | Every serving Agent | **`长房名 · Agent`** | `room_titles_agent` | Off |
-| Every serving Battle server | **`长房名 · 对战服`** | `room_titles_server` | Off |
+| Every serving Battle server | **`长房名 · 对战服务端`** | `room_titles_server` | Off |
 
 ## Owner deployment (4 steps)
 
@@ -16,7 +16,7 @@ All three components (Client, Agent, Battle) must be installed and switched on f
 
 1. Install the framework onto your client, Agent (`install_server.ps1 -Role Agent`), and Battle server directories using the [standard installers](setup.md).
 2. Stop the client, Agent, and Battle server processes.
-3. Open **SDGO Mod Manager** and switch on **`长房名 · 客户端`** (on the client), **`长房名 · Agent`** (on every Agent), and **`长房名 · 对战服`** (on every enabled Battle server) under **`游戏功能`** (Game features).
+3. Open **SDGO Mod Manager** and switch on **`长房名 · 客户端`** (on the client), **`长房名 · Agent`** (on every Agent), and **`长房名 · 对战服务端`** (on every enabled Battle server) under **`游戏功能`** (Game features).
 4. Start the servers and distribute the enabled client package to players.
 
 ## Player usage

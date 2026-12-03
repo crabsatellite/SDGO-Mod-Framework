@@ -63,7 +63,11 @@
       "options": [
         "always",
         "probability"
-      ]
+      ],
+      "option_labels": {
+        "always": "always（每次符合条件的事件触发）",
+        "probability": "probability（按下方概率随机触发）"
+      }
     },
     {
       "id": "probability_percent",
@@ -91,12 +95,16 @@
       "options": [
         "local",
         "room"
-      ]
+      ],
+      "option_labels": {
+        "local": "local（仅自己可见）",
+        "room": "room（本局战斗频道所有人可见）"
+      }
     },
     {
       "id": "cooldown_seconds",
       "key": "CooldownSeconds",
-      "label": "发言最短间隔（秒，0 为不限制）",
+      "label": "发言最短间隔（秒，0 = 无冷却限制，0–300）",
       "type": "integer",
       "default": 8,
       "file": "config.ini",
@@ -109,7 +117,7 @@
     {
       "id": "max_lines",
       "key": "MaxLines",
-      "label": "每局最多调用次数（含失败）",
+      "label": "每局最多调用次数（次，含失败，1–1000）",
       "type": "integer",
       "default": 24,
       "file": "config.ini",

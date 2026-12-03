@@ -2,7 +2,7 @@
   "schema_version": 1,
   "distribution": "public",
   "id": "room_random",
-  "title": "每局随机机体",
+  "title": "每局随机机体 · 对战服务端",
   "category": "gameplay",
   "hosts": [
     "battle"

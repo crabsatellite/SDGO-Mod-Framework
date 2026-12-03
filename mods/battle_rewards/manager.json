@@ -2,7 +2,7 @@
   "schema_version": 1,
   "distribution": "public",
   "id": "battle_rewards",
-  "title": "战斗贡献奖励",
+  "title": "战斗贡献奖励 · 对战服务端",
   "category": "gameplay",
   "hosts": [
     "battle"
@@ -42,6 +42,10 @@
         "replace",
         "native"
       ],
+      "option_labels": {
+        "replace": "replace（使用贡献奖励替换原版 GB）",
+        "native": "native（保留原版 GB 结算）"
+      },
       "file": "config.ini",
       "section": "settings",
       "audience": "developer",

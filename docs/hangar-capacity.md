@@ -14,8 +14,8 @@
 
 1. Install a server build containing `hangar_capacity` into a stopped WorldServer directory (for example, `powershell -ExecutionPolicy Bypass -File install_server.ps1 -ServerRoot "D:\Server\WorldServer" -Role World`).
 2. Confirm that the server's `<exe-name>.ini` contains `[DB Game] DBName` and that its SQL login has read, capacity-update and slot-pool insert permissions.
-3. Open **SDGO Mod Manager**, select that WorldServer under **`管理对象`** (Target host), and go to **`游戏功能`** (Game features).
-4. Switch on **`自动机库容量`** (Automatic hangar capacity) — it defaults to **off**.
+3. Open **SDGO Mod Manager**, select that WorldServer under **`当前目录`** (Current Directory), and go to **`游戏功能`** (Game features).
+4. Switch on **`自动机库容量 · World 服务端`** (Automatic hangar capacity · World Server) — it defaults to **off**.
 5. Restart WorldServer.
 
 ## How it behaves
@@ -28,9 +28,9 @@
 
 - **Database policy & native formula:** On each account's first inventory-capacity query, `hangar_capacity` borrows the authenticated native SQL session (without copying or logging credentials) inside a bounded transaction: it validates the database name, schema and native capacity getter signature, fills missing slot numbers `1..1200` in `tbl_UserUnitSlotNumberList`, and raises `ExpandSlotCount` to `1176` if lower (native total capacity is `24 + ExpandSlotCount`).
 - **Safety checks & rollback:** Any active/implicit transaction, enabled DML trigger on the two capacity tables, identity/computed capacity column, or schema mismatch causes an immediate rollback and returns the native database-failure reply so the account can safely retry without partial state. Error logs omit account identities, SQL text and credentials. The hook site is independent of rank and starter-profile hooks, and works alongside `hangar_manager`.
-- **Developer settings (`mod.ini`, visible under `显示开发信息`):**
-  - **`容量事务锁等待（毫秒）`** (`LockTimeoutMs`, default `1000`, `0–5000` ms)
-  - **`容量命令超时（秒）`** (`QueryTimeoutSeconds`, default `3`, `1–10` s; must satisfy `LockTimeoutMs < QueryTimeoutSeconds * 1000`)
+- **Developer settings (`mod.ini`, visible under `开发者选项`):**
+  - **`容量事务锁等待上限（毫秒，0 = 不等待）`** (`LockTimeoutMs`, default `1000`, `0–5000` ms)
+  - **`容量命令超时上限（秒，1–10）`** (`QueryTimeoutSeconds`, default `3`, `1–10` s; must satisfy `LockTimeoutMs < QueryTimeoutSeconds * 1000`)
 - **SQL test suite & contract:** Build `hangar_capacity_sql_emit`, `hangar_capacity_sql_test`, `hangar_capacity` and `sdgo_core`, then run against a locally cached SQL Server image:
   ```powershell
   python tests/run_hangar_capacity_sql_test.py --build-dir "D:/Source/build" --config Release --work-root "D:/Source/buildwork/hangar-capacity-sql" --image "<local-sql-image>"

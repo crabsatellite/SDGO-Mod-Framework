@@ -145,8 +145,8 @@ def check(workspace, host_id):
     if not unit_enabled and ownership_issues:
         warnings.append('机体目录目前未启用；修正列出的问题后再启用。')
     blocked = (bool(ownership_issues) and unit_enabled) or not dictionary_state['valid']
-    message = ('发现汉化数据问题；归属不确定时普通商品保留原文，请修正内容源包并重新发布。' if blocked else
-               '静态数据检查通过；实际加载、挂钩和游戏画面仍需启动游戏后确认。')
+    message = ('发现汉化数据问题；未能确认来源的普通商品已保留原文，请修正机体或词典源文件后重新导出并发布。' if blocked else
+               '文本格式检查通过；实际显示效果仍需启动游戏后确认。')
     return {'status': 'blocked' if blocked else 'warning' if results or warnings else 'ready',
             'message': message, 'changes_applied': False, 'runtime_verified': False,
             'records': count, 'protected_fields': fields, 'files': files,

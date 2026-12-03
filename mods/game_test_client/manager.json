@@ -288,7 +288,7 @@
     {
       "id": "unit_pages_only",
       "key": "UnitPagesOnly",
-      "label": "仅检查导入机体原生页面（需封存测试任务）",
+      "label": "仅检查导入机体页面（需自动化测试任务）",
       "type": "boolean",
       "default": false,
       "file": "mod.ini",
@@ -299,8 +299,8 @@
     {
       "id": "early_navigation_target",
       "key": "EarlyNavigationTarget",
-      "label": "封存的早期页面导航目标",
-      "description": "仅由开发测试任务启用；在登录与新手流程后立即调用可用的原生控件，并记录页面加载与恢复。",
+      "label": "早期页面导航测试目标",
+      "description": "仅由开发测试任务启用；在登录与新手流程后立即打开目标页面，并记录页面加载与恢复状态。",
       "type": "choice",
       "default": "off",
       "options": [
@@ -310,6 +310,26 @@
         "room",
         "management"
       ],
+      "option_labels": {
+        "off": "off（关闭）",
+        "catalog": "catalog（图鉴/目录页面）",
+        "capsule": "capsule（扭蛋机页面）",
+        "room": "room（房间页面）",
+        "management": "management（机体管理页面）"
+      },
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "developer",
+      "activation": "restart_required"
+    },
+    {
+      "id": "early_room_join_title",
+      "key": "EarlyRoomJoinTitle",
+      "label": "早期进房测试的房间标题",
+      "description": "仅用于自动化测试任务；指定需要尝试加入的目标房间标题。",
+      "type": "string",
+      "default": "",
+      "max_length": 20,
       "file": "mod.ini",
       "section": "settings",
       "audience": "developer",
@@ -358,7 +378,7 @@
       "id": "unit_acquisition_ui_preview_only",
       "key": "UnitAcquisitionUiPreviewOnly",
       "label": "仅检查候选原生预览（跳过目录与百科）",
-      "description": "只由封存测试任务启用；完成登录、初始化和真实持有机体选择后，直接打开目标机台与 0x01F8 原生机体预览，不执行抽取。",
+      "description": "只由自动化测试任务启用；完成登录、初始化和真实持有机体选择后，直接打开目标机台与机体预览窗口，不执行抽取。",
       "type": "boolean",
       "default": false,
       "file": "mod.ini",
@@ -391,7 +411,7 @@
     {
       "id": "battle_player_secondary",
       "key": "BattlePlayerSecondary",
-      "label": "Use secondary native player attack input",
+      "label": "测试进程副武器攻击输入",
       "type": "boolean",
       "default": false,
       "file": "mod.ini",
@@ -402,13 +422,17 @@
     {
       "id": "collection_expected_status",
       "key": "CollectionExpectedStatus",
-      "label": "Expected collection reply (0 success, 6040 limit)",
+      "label": "收集扭蛋预期返回码（0 成功，6040 达到上限）",
       "type": "choice",
       "default": "0",
       "options": [
         "0",
         "6040"
       ],
+      "option_labels": {
+        "0": "0（预期成功）",
+        "6040": "6040（预期达到收藏上限）"
+      },
       "file": "mod.ini",
       "section": "settings",
       "audience": "developer",
@@ -426,6 +450,12 @@
         "4",
         "5"
       ],
+      "option_labels": {
+        "0": "0（沿用游戏默认）",
+        "3": "3（3 个合成材料）",
+        "4": "4（4 个合成材料）",
+        "5": "5（5 个合成材料）"
+      },
       "file": "mod.ini",
       "section": "settings",
       "audience": "developer",
@@ -434,7 +464,7 @@
     {
       "id": "blueprint_synthesize",
       "key": "BlueprintSynthesize",
-      "label": "在封存任务中确认原生设计图合成",
+      "label": "在测试任务中确认原生设计图合成",
       "type": "boolean",
       "default": false,
       "file": "mod.ini",
@@ -458,7 +488,7 @@
     {
       "id": "native_id_probe_count",
       "key": "NativeIdProbeCount",
-      "label": "原生编号占用探针条目数（封存运行器写入）",
+      "label": "编号占用探针条目数（测试任务写入）",
       "type": "integer",
       "default": 0,
       "minimum": 0,
@@ -471,7 +501,7 @@
     {
       "id": "native_id_probe_chunks",
       "key": "NativeIdProbeChunks",
-      "label": "原生编号占用探针分片数（封存运行器写入）",
+      "label": "编号占用探针分片数（测试任务写入）",
       "type": "integer",
       "default": 0,
       "minimum": 0,
@@ -484,7 +514,7 @@
     {
       "id": "native_id_probe_witness",
       "key": "NativeIdProbeWitness",
-      "label": "原生编号占用探针见证机体编号（0 未设置）",
+      "label": "编号占用探针校验目标机体编号（0 未设置）",
       "type": "integer",
       "default": 0,
       "minimum": 0,
@@ -497,7 +527,7 @@
     {
       "id": "native_id_probe_require_absent",
       "key": "NativeIdProbeRequireAbsent",
-      "label": "要求见证机体编号不存在",
+      "label": "要求校验目标机体编号不存在",
       "type": "boolean",
       "default": false,
       "file": "mod.ini",
@@ -508,7 +538,7 @@
     {
       "id": "native_id_probe_chunk_0",
       "key": "NativeIdProbeChunk0",
-      "label": "原生编号占用探针分片 0（封存运行器写入）",
+      "label": "编号占用探针分片 0（测试任务写入）",
       "type": "integer_list",
       "default": "",
       "max_length": 4096,
@@ -520,7 +550,7 @@
     {
       "id": "native_id_probe_chunk_1",
       "key": "NativeIdProbeChunk1",
-      "label": "原生编号占用探针分片 1（封存运行器写入）",
+      "label": "编号占用探针分片 1（测试任务写入）",
       "type": "integer_list",
       "default": "",
       "max_length": 4096,
@@ -532,7 +562,7 @@
     {
       "id": "native_id_probe_chunk_2",
       "key": "NativeIdProbeChunk2",
-      "label": "原生编号占用探针分片 2（封存运行器写入）",
+      "label": "编号占用探针分片 2（测试任务写入）",
       "type": "integer_list",
       "default": "",
       "max_length": 4096,
@@ -544,7 +574,7 @@
     {
       "id": "native_id_probe_chunk_3",
       "key": "NativeIdProbeChunk3",
-      "label": "原生编号占用探针分片 3（封存运行器写入）",
+      "label": "编号占用探针分片 3（测试任务写入）",
       "type": "integer_list",
       "default": "",
       "max_length": 4096,
@@ -556,7 +586,7 @@
     {
       "id": "native_id_probe_chunk_4",
       "key": "NativeIdProbeChunk4",
-      "label": "原生编号占用探针分片 4（封存运行器写入）",
+      "label": "编号占用探针分片 4（测试任务写入）",
       "type": "integer_list",
       "default": "",
       "max_length": 4096,
@@ -568,7 +598,7 @@
     {
       "id": "native_id_probe_chunk_5",
       "key": "NativeIdProbeChunk5",
-      "label": "原生编号占用探针分片 5（封存运行器写入）",
+      "label": "编号占用探针分片 5（测试任务写入）",
       "type": "integer_list",
       "default": "",
       "max_length": 4096,
@@ -580,7 +610,7 @@
     {
       "id": "native_id_probe_chunk_6",
       "key": "NativeIdProbeChunk6",
-      "label": "原生编号占用探针分片 6（封存运行器写入）",
+      "label": "编号占用探针分片 6（测试任务写入）",
       "type": "integer_list",
       "default": "",
       "max_length": 4096,
@@ -592,7 +622,7 @@
     {
       "id": "native_id_probe_chunk_7",
       "key": "NativeIdProbeChunk7",
-      "label": "原生编号占用探针分片 7（封存运行器写入）",
+      "label": "编号占用探针分片 7（测试任务写入）",
       "type": "integer_list",
       "default": "",
       "max_length": 4096,
@@ -604,7 +634,7 @@
     {
       "id": "native_id_probe_chunk_8",
       "key": "NativeIdProbeChunk8",
-      "label": "原生编号占用探针分片 8（封存运行器写入）",
+      "label": "编号占用探针分片 8（测试任务写入）",
       "type": "integer_list",
       "default": "",
       "max_length": 4096,
@@ -616,7 +646,7 @@
     {
       "id": "native_id_probe_chunk_9",
       "key": "NativeIdProbeChunk9",
-      "label": "原生编号占用探针分片 9（封存运行器写入）",
+      "label": "编号占用探针分片 9（测试任务写入）",
       "type": "integer_list",
       "default": "",
       "max_length": 4096,
@@ -628,7 +658,7 @@
     {
       "id": "native_id_probe_chunk_10",
       "key": "NativeIdProbeChunk10",
-      "label": "原生编号占用探针分片 10（封存运行器写入）",
+      "label": "编号占用探针分片 10（测试任务写入）",
       "type": "integer_list",
       "default": "",
       "max_length": 4096,
@@ -640,7 +670,7 @@
     {
       "id": "native_id_probe_chunk_11",
       "key": "NativeIdProbeChunk11",
-      "label": "原生编号占用探针分片 11（封存运行器写入）",
+      "label": "编号占用探针分片 11（测试任务写入）",
       "type": "integer_list",
       "default": "",
       "max_length": 4096,
@@ -652,7 +682,7 @@
     {
       "id": "native_record_lifecycle_count",
       "key": "NativeRecordLifecycleCount",
-      "label": "原生记录生命周期观察条目数（封存运行器写入）",
+      "label": "记录生命周期观察条目数（测试任务写入）",
       "type": "integer",
       "default": 0,
       "minimum": 0,
@@ -665,7 +695,7 @@
     {
       "id": "native_record_lifecycle_ids",
       "key": "NativeRecordLifecycleIds",
-      "label": "原生记录生命周期观察编号（封存运行器写入）",
+      "label": "记录生命周期观察编号（测试任务写入）",
       "type": "integer_list",
       "default": "",
       "max_length": 256,
@@ -677,7 +707,7 @@
     {
       "id": "login_showcase_test",
       "key": "LoginShowcaseTest",
-      "label": "登录机体原生观察（封存测试）",
+      "label": "登录机体观察（测试任务）",
       "type": "boolean",
       "default": false,
       "file": "mod.ini",
@@ -771,7 +801,7 @@
     {
       "id": "main_hangar_preview_fault",
       "key": "MainHangarPreviewFault",
-      "label": "原生主机库一次性 VB32 失败回归",
+      "label": "主机库一次性模型缓冲创建失败回归",
       "type": "boolean",
       "default": false,
       "file": "mod.ini",
@@ -819,8 +849,8 @@
     {
       "id": "early_management_to_hangar",
       "key": "EarlyManagementToHangar",
-      "label": "分页中切换我的房间（封存测试）",
-      "description": "仅用于库存未完成的机体管理场景；首批分页到达后切换我的房间，检查原生初始化生命周期。",
+      "label": "分页中切换我的房间（测试任务）",
+      "description": "仅用于库存未完成的机体管理场景；首批分页到达后切换我的房间，检查初始化生命周期。",
       "type": "boolean",
       "default": false,
       "file": "mod.ini",
@@ -831,8 +861,8 @@
     {
       "id": "early_management_destination",
       "key": "EarlyManagementDestination",
-      "label": "库存同步中的页面切换（封存测试）",
-      "description": "机体管理测试在库存同步期间使用原生控件进入所选页面。",
+      "label": "库存同步中的页面切换（测试任务）",
+      "description": "机体管理测试在库存同步期间进入所选页面。",
       "type": "choice",
       "default": "off",
       "options": [
@@ -842,6 +872,13 @@
         "shop",
         "mission"
       ],
+      "option_labels": {
+        "off": "off（关闭）",
+        "my_room": "my_room（我的房间）",
+        "capsule": "capsule（扭蛋机）",
+        "shop": "shop（商城）",
+        "mission": "mission（任务）"
+      },
       "file": "mod.ini",
       "section": "settings",
       "audience": "developer",
@@ -850,7 +887,7 @@
     {
       "id": "early_management_before_first_page",
       "key": "EarlyManagementBeforeFirstPage",
-      "label": "库存首包到达前切换（封存测试）",
+      "label": "库存首包到达前切换（测试任务）",
       "description": "等待客户端发出第一条库存分页请求后、收到回复前，再触发已选页面操作。",
       "type": "boolean",
       "default": false,
@@ -861,5 +898,5 @@
     }
   ],
   "presentation": "configurable",
-  "mechanism": "在真实客户端主线程记录断言。FPS 场景只读原生参数、计时器和真实更新/Present 计数，无需账号；业务场景使用私有测试账号并等待真实回包。一次性任务由开发测试运行器提供。"
+  "mechanism": "在客户端主线程执行自动化测试并记录断言。FPS 场景只读原生参数、计时器和渲染计数，无需账号；联机场景使用测试账号并等待真实回包。"
 }

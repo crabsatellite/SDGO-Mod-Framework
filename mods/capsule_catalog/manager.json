@@ -1,6 +1,5 @@
 {
   "schema_version": 1,
-  "provides": {"live_map_broker": 1},
   "distribution": "public",
   "id": "capsule_catalog",
   "title": "扭蛋机目录",
@@ -8,10 +7,13 @@
   "hosts": [
     "client"
   ],
+  "provider": "capsules",
+  "provides": {
+    "live_map_broker": 1
+  },
+  "description": "自带 35 台普通扭蛋补齐模板，首次配置后自动生成并同步写入客户端和服务端；服主可在「扭蛋机」面板继续编辑奖池。",
   "settings": [],
   "presentation": "configurable",
-  "provider": "capsules",
-  "description": "自带 35 台普通扭蛋补齐模板，首次配置自动生成并安装配套两端；服主可继续编辑奖池。",
   "configuration_files": [
     "runtime.ini"
   ],

@@ -6,9 +6,9 @@
 
 | Mod | 运行在 | 负责 |
 |---|---|---|
-| `net_route`（**「客户端网络映射」**） | 每个参与的客户端 | 把游戏连接的逻辑地址映射到公网入口，见[地址映射说明](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/net-route.zh-CN.md) |
+| `net_route`（**「客户端网络映射（FRP 联机）」**） | 每个参与的客户端 | 把游戏连接的逻辑地址映射到公网入口，见[地址映射说明](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/net-route.zh-CN.md) |
 | `agent_udp_pool`（**「Agent UDP 端口池」**） | 每个 Agent 服务器 | 为原生 Agent 复用有限的连续本地 UDP 端口池 |
-| `agent_relay_log_fix`（**「Agent 中继日志修复」**） | 每个 Agent 服务器 | [中继日志修复](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/agent-relay-log-fix.zh-CN.md)，启用端口池时需要 |
+| `agent_relay_log_fix`（**「中继日志修复」**） | 每个 Agent 服务器 | [中继日志修复](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/agent-relay-log-fix.zh-CN.md)，启用端口池时需要 |
 
 ## 方式一：使用 SDGO Mod Manager（推荐）
 
@@ -25,18 +25,18 @@
    | UDP | `192.0.2.10:10003` | `node.example.invalid:28842` |
    | UDP | `192.0.2.10:10004` | `node.example.invalid:29531` |
 
-2. **在 Manager 配置 AgentServer：** 先停止 AgentServer，打开 **SDGO Mod Manager**，点击顶部**「添加目录」**加入 `AgentServer` 目录；进入**「游戏功能」**开启**「Agent UDP 端口池」**，点击**「设置」**填写**「端口池起始端口」** `10001` 和**「端口池容量」** `4` 并点击**「保存设置」**；确认**「修复归档」**中的**「Agent 中继日志修复」**处于自动生效状态，随后重启 AgentServer。
-3. **设置 FRP 位置：** 打开左侧**「服主工具」** -> **「FRP 配置与分发」**，展开**「先选择游戏目录与现有配置」**，填写**「服主 FRP 端点配置 JSON」**和**「客户端配置包输出目录」**，点击**「保存位置设置」**。
+2. **在 Manager 配置中继服 (Agent)：** 这一步单独在每个中继服（`AgentServer`）上启用并配置 **「Agent UDP 端口池」**。先停止 `AgentServer`，打开 **SDGO Mod Manager**，点击顶部**「添加目录」**加入 `AgentServer` 目录；进入**「游戏功能」**开启**「Agent UDP 端口池」**，点击**「设置」**填写**「端口池起始端口」** `10001` 和**「端口池容量」** `4` 并点击**「保存设置」**；确认**「内置修复」**中的**「中继日志修复」**处于自动生效状态，随后重启 `AgentServer`。
+3. **设置 FRP 位置：** 打开左侧**「服主工具」** -> **「FRP 配置与分发」**，展开**「第一步：设置配置文件与游戏／服务器路径」**（已配置时显示为**「工作目录与配置文件路径（点此修改）」**），填写**「FRP 配置文件保存路径（.json，首次使用直接填写想新建的文件路径即可）」**和**「玩家联机包本地导出目录（可选，留空保存到默认导出文件夹）」**，点击**「保存位置设置」**。（首次配置还没有现成文件时，请在**「FRP 配置文件保存路径（.json，首次使用直接填写想新建的文件路径即可）」**输入框手动填写新的 `.json` 文件路径，例如 `D:\ExampleFeed\frp-profile.json`，保存时会自动创建。）
 4. **填写端点与 UDP 端口池：**
-   - 在**「服主端点配置」**填写**「游戏登录逻辑 IP」**（`192.0.2.10`）、**「游戏登录逻辑端口」**（`15001`）、**「Sakura TCP 地址」**（`node.example.invalid`）、**「Sakura TCP 端口」**（`25001`）与**「Agent 逻辑 UDP IP」**（`192.0.2.10`，需与原生 Agent 通告给客户端的地址一致）。
+   - 在**「服主端点配置」**填写**「服务端原登录 IP（一般填 127.0.0.1 或内网登录服 IP）」**（`192.0.2.10`）、**「服务端原登录端口（例如 5001）」**（`15001`）、**「Sakura TCP 公网域名或 IP」**（`node.example.invalid`）、**「Sakura TCP 公网端口（必填，1–65535，不能填 0）」**（`25001`）与**「Agent 通告 IP（一般填 127.0.0.1）」**（`192.0.2.10`，需与原生 Agent 通告给客户端的地址一致）。
    - 在**「UDP 端口池」**点击**「添加 UDP 端口」**，依次填入 `10001` -> `node.example.invalid:26017`、`10002` -> `27103`、`10003` -> `28842`、`10004` -> `29531`。
 5. **保存并导出玩家包：** 点击底部保存栏的**「保存配置」**，再点击**「导出玩家配置包（先保存）」**生成并下载 `SDGO-player-connection.zip`。将该压缩包发给玩家（或将生成的 `config.ini` 纳入[服主配置与内容更新](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/owner-updates.zh-CN.md)）。
 
 ### 玩家启用步骤
 
-1. 在 Manager 安装框架（或通过**「更新」** -> **「服主配置与内容更新」**一键跟随服主配置）。
-2. 如果单独收到服主发来的 `SDGO-player-connection.zip`：先关闭游戏，直接把 `SDGO-player-connection.zip` 解压到客户端目录（使 `sdgo/mods/net_route/config.ini` 落盘到游戏目录内）。注意：**不要**用**「导入配置包」**导入 `SDGO-player-connection.zip`，因为它只包含 `config.ini`（不含 `mod.ini`）。
-3. 打开 Manager -> **「游戏功能」**，开启**「客户端网络映射」**开关，之后用原来的启动器直接开游戏即可。
+1. 在 Manager 安装框架（或通过**「更新」** -> **「玩家联机同步：安装并跟随服主配置」**一键跟随服主配置）。
+2. 如果单独收到服主发来的 `SDGO-player-connection.zip`：先关闭游戏，直接把 `SDGO-player-connection.zip` 解压到游戏根目录（`GOnline.exe` 所在目录，使 `sdgo/mods/net_route/config.ini` 落盘到 `sdgo/` 内）。注意：**不要**用**「导入功能扩展包」**导入 `SDGO-player-connection.zip`，因为它只包含 `config.ini`（不含 `mod.ini`）。
+3. 打开 Manager -> **「游戏功能」**，开启**「客户端网络映射（FRP 联机）」**开关，之后用原来的启动器直接开游戏即可。
 
 更完整的 Sakura 隧道对照步骤见 [Sakura FRP 设置教程](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/sakura-frp-setup.zh-CN.md)。
 
@@ -76,7 +76,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install_frp.ps1 -Target D:
 
 - **只映射精确配置的地址：** 未知 P2P 目标不会被重定向，是否走 Agent 仍由游戏原生直连／转发策略决定。
 - **修改后需重启：** 更改配置、节点域名或端口后，必须重启客户端或 AgentServer 才会重新读取。
-- **关闭诊断冲突：** 联机映射时请保持**「网络诊断（发包日志）」**（`net_probe`）关闭，两者都会占用 `sendto` Hook。
+- **关闭诊断冲突：** 联机映射时请保持**「网络诊断」**（`net_probe`）关闭，两者都会占用 `sendto` Hook。
 
 ## 技术细节
 

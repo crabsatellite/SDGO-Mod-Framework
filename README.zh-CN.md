@@ -34,13 +34,13 @@
 **玩家：**
 
 1. 准备兼容的原版客户端，打开框架包里的 **SDGO Mod Manager.exe**（或客户端目录顶部的 **0_更新与管理**）。
-2. 点击顶部**「添加目录」**选择客户端目录，打开左下角**「更新」**，填写服主提供的配置地址（或离线配置文件路径），点击**「一键安装／跟随服主配置」**取得服主选定的 Mod、共享配置和素材。
+2. 点击顶部**「添加目录」**选择客户端目录，打开左下角**「更新」**中的**「玩家联机同步：安装并跟随服主配置」**，填写服主提供的配置地址（或离线配置文件路径），点击**「一键安装／跟随服主配置」**取得服主选定的 Mod、共享配置和素材。
 3. 以后照常双击 `GOnline.exe` 启动游戏：Manager 会显示更新进度、校验文件并自动打开游戏，同时保留个人设置。详见[安装与启动前更新](docs/owner-updates.zh-CN.md)。
 
 **服主：**
 
 1. 从客户端目录顶部的 **0_更新与管理** 或框架包内的 **SDGO Mod Manager.exe** 打开管理界面，用**「添加目录」**加入客户端和服务端目录。
-2. 默认跟随基础整合包；在**「更新」**中选择**「服主 DIY」**即可自行接管维护配置、自定义内容和兼容性。
+2. 默认处于**「单机／官方默认」**模式；在**「更新」**中选择**「服主 DIY」**即可自行接管维护配置、自定义内容和兼容性。
 3. [本服程序包](docs/owner-programmes.zh-CN.md)与[服主配置档](docs/owner-updates.zh-CN.md)分别维护程序和内容，玩家只需跟随一个配置地址；「仅本地」扩展留在服主本机，不会打包分发。
 
 兼容性基于 B 站 UP 主屮仔丿发布的 **SD敢达 Ultimate Repack**（[视频 BV1Qa4y1z7eW](https://www.bilibili.com/video/BV1Qa4y1z7eW/)），
@@ -61,7 +61,7 @@
 | [战斗 AI 难度](docs/battle-ai.zh-CN.md) <!-- catalog: `battle_ai`、`battle_ai_server` --> | 在房名中选择 Easy／Medium／Hard 三档对战 AI 难度。地板塌陷时，AI 可尝试用原版推进脱险 |
 | [王牌驾驶员 AI](docs/ace-ai.zh-CN.md) <!-- catalog: `ace_ai`、`ace_ai_server` --> | 对战 AI 与我方任务僚机可按服主配置成为有姓名的王牌驾驶员，难度、HP 与普通攻击倍率由服务端统一决定 |
 | [任务行为版本](docs/mission-behavior.zh-CN.md) <!-- catalog: `mission_behavior`、`mission_behavior_server` --> | 统一选择任务 AI 与刷怪使用 OC 原版行为或现有行为，客户端与全部 Battle 频道同步 |
-| [原任务生命次数](docs/mission-lives.zh-CN.md) <!-- catalog: `mission_lives` --> | 在 Manager 为原任务的每个难度单独设定生命次数 |
+| [原版任务生命次数](docs/mission-lives.zh-CN.md) <!-- catalog: `mission_lives` --> | 按任务和难度单独修改原版合作任务的每局生命次数 |
 | [AI 机师互动台词（可选）](docs/ai-dialogue.zh-CN.md) <!-- catalog: `ai_dialogue` --> | AI 机师按战况和机体人设说台词、给队友建议；需自填 DeepSeek 密钥，默认关闭 |
 | [每局随机机体](docs/room-random.zh-CN.md) <!-- catalog: `room_random`、`room_random_client` --> | 房名写 `!rand`，每局从各自机库随机选择出击机体或战舰编队 |
 | [完整对战 All Map](docs/all-maps.zh-CN.md) <!-- catalog: `all_maps` --> | 房间选择 All Map 时从完整原生对战地图目录抽取，任务专用图仍留在任务模式 |
@@ -84,12 +84,12 @@
 | 功能 | 简介 |
 |---|---|
 | [FPS 上限](docs/fps-limit.zh-CN.md) <!-- catalog: `fps_limit` --> | 提高渲染帧率上限，保留原生游戏速度 |
-| [原生无边框显示](docs/native-display.zh-CN.md) <!-- catalog: `native_display` --> | **Beta** · 宽屏战斗渲染、独立 HUD 缩放与本地图集应用 |
+| [原生无边框显示](docs/native-display.zh-CN.md) <!-- catalog: `native_display` --> | **Beta** · 宽屏战斗渲染、独立 HUD 缩放与自定义本地界面贴图 |
 | [机库管理](docs/hangar-manager.zh-CN.md) <!-- catalog: `hangar_manager` --> | 在机体管理页整理机库、预览并兑换重复机体，结果当场刷新、无需重新登录，支持导入机体 |
 | [保管库一键领取](docs/storage-claim.zh-CN.md) <!-- catalog: `storage_claim` --> | 在保管库页内确认一次，按顺序领取当前页签全部分页的物品或礼物 |
 | [自动机库容量](docs/hangar-capacity.zh-CN.md) <!-- catalog: `hangar_capacity` --> | 登录时把每个账号的机库保障到至少 1200 格（WorldServer） |
 | [商城汉化与中文检索](docs/shop-localization.zh-CN.md) <!-- catalog: `shop_localization` --> | 汉化名称、说明和预览，支持中文组合检索；Manager 可检查词典与内容文本异常 |
-| [原版贴纸名称汉化](docs/sticker-localization.zh-CN.md) <!-- catalog: `sticker_localization` --> | 独立开关汉化审定的原版贴纸名称及全部精确商城分类，保留作者名称和未知条目 |
+| [原版贴纸名称汉化](docs/sticker-localization.zh-CN.md) <!-- catalog: `sticker_localization` --> | 独立开关汉化原版贴纸名称及全部精确商城分类，保留自定义名称和未知条目 |
 | [原生界面中文汉化](docs/ui-localization.zh-CN.md) <!-- catalog: `ui_localization` --> | 汉化原版泰文／韩文按钮、活动获得说明与较长系统提示，保留简单英语和原版图片；自定义内容随内容包分发 |
 | [机体获得方式](docs/acquisition-sources.zh-CN.md) <!-- catalog: `acquisition_sources` --> | 汇总已应用的扭蛋、商城和副官来源，以及设计图合成与取得方式；各功能可选联动 |
 | [长房名](docs/room-titles.zh-CN.md) <!-- catalog: `room_titles`、`room_titles_agent`、`room_titles_server` --> | 普通、AI、队伍及任务房的建房、设置和改名入口支持最长 128 字 |
@@ -98,7 +98,7 @@
 ## 服主管理与内容编辑
 
 自定义内容从[入口对照与隐私边界](docs/content-boundaries.zh-CN.md#自定义文件的导入入口)开始。
-副官、地图、机体／技能、设计图、商城和扭蛋说明均提供虚构案例，区分作者输入、配置草稿和玩家运行包。
+副官、地图、机体／技能、设计图、商城和扭蛋指南都附带可直接对照的示例，清楚区分原素材、编辑草稿和发给玩家的运行包。
 
 在 SDGO Mod Manager 编辑和发布服务器内容，供玩家安装使用。
 
@@ -110,9 +110,9 @@
 | [机体族导入](docs/unit-import.zh-CN.md) <!-- catalog: `unit_catalog`, `unit_catalog_server` --> | 导入单形态、双形态、三阶段与有向多形态协议包，生成同版服务端形态图，组合[自定义技能、图标及配套效果参数](docs/unit-skill-import.zh-CN.md)，检查参数与武器回调资源；随附公开AR成长机、BR爆甲演示预设 |
 | [地图与任务导入](docs/map-import.zh-CN.md) <!-- catalog: `map_catalog`, `map_catalog_server` --> | 在 Manager 导入对战地图与分阶段任务，支持行进过场、指挥官提醒、守卫与撤离目标、门板、传送台、掉落及模型地板碰撞（作者请先看[对战地图制作指南](docs/map-pvp-authoring.zh-CN.md)）；附 OPEN 地图与 8 阶段任务源码示例 |
 | [副官与能力管理](docs/operator-assistant.zh-CN.md) <!-- catalog: `operator_catalog`、`operator_catalog_server` --> | 在 Manager 编辑副官外观、能力、补给掉落和商城草稿，导入分享包并发布配套内容 |
-| [AI 机体目录（可选）](docs/ai-catalog.zh-CN.md) <!-- catalog: `ai_catalog` --> | 把服务器可出击的机体加入 AI 机体池 |
+| [AI 机体清单（可选）](docs/ai-catalog.zh-CN.md) <!-- catalog: `ai_catalog` --> | 把服务器可出击的机体加入 AI 机体池 |
 | [公告与展示规则](docs/announcements.zh-CN.md) <!-- catalog: `announcements` --> | 登录时显示一次资讯简报；可选在游戏内按时段和事件展示服主公告 |
-| [客户端资源容量](docs/client-resource-capacity.zh-CN.md) <!-- catalog: `resource_worker` --> | 设置 LAA，并为大地图包启用游戏运行时的 64 位资源后台 |
+| [客户端资源容量](docs/client-resource-capacity.zh-CN.md) <!-- catalog: `resource_worker` --> | 开启 4GB 大内存支持 (LAA)，并为大地图包启用游戏运行时的 64 位资源后台 |
 | [新账号起始配置](docs/new-account-profile.zh-CN.md) <!-- catalog: `new_account_profile` --> | 设置新账号的起始货币、军衔和赠送机体 |
 | [节日与生日赠礼](docs/calendar-gifts.zh-CN.md) | 在 Manager 配置节日、生日或指定日期的机体与道具赠礼，发到符合条件玩家的保管库 |
 
@@ -123,7 +123,7 @@
 | 功能 | 简介 |
 |---|---|
 | [FRP 联机](docs/frp-distribution.zh-CN.md) <!-- catalog: `net_route`、`agent_udp_pool` --> | 通过服主的 Sakura FRP 等 TCP/UDP 转发连接服务器 |
-| [Mod 安装与更新](docs/mod-manager.zh-CN.md) | 在 Manager 安装、启停和配置官方或导入的模组，选择 Stable／Beta 更新通道 |
+| [Mod 安装与更新](docs/mod-manager.zh-CN.md) | 在 Manager 安装、启停和配置官方或导入的模组，选择正式版 Stable／测试版 Beta 更新通道 |
 | [服主配置与自动更新](docs/owner-updates.zh-CN.md) | 导入服主配置地址，同步共享设置和自定义内容；启动前显示进度并完成校验 |
 | [本服程序包](docs/owner-programmes.zh-CN.md) | 服主选定官方基线与本服补丁版本，和内容一起交付给玩家 |
 
@@ -150,7 +150,7 @@
 | [活动扭蛋币种显示](docs/capsule-currency-fix.zh-CN.md) <!-- catalog: `capsule_currency_fix` --> | 9301 号机在列表和购买确认框中显示为 99 代币 |
 | [商城租赁与中文选项修复](docs/shop-labels.zh-CN.md) <!-- catalog: `shop_labels` --> | 显示租赁/永久、实际数量和中文选项名 |
 | [商城图片文字汉化](docs/shop-art-localization.zh-CN.md) <!-- catalog: `shop_art_localization` --> | 汉化受支持涂料图片内的军衔文字 |
-| [Agent 中继日志修复](docs/agent-relay-log-fix.zh-CN.md) <!-- catalog: `agent_relay_log_fix` --> | 修复 Agent 中继日志读取无效内存 |
+| [中继日志修复](docs/agent-relay-log-fix.zh-CN.md) <!-- catalog: `agent_relay_log_fix` --> | 修复 Agent 中继日志读取无效内存 |
 | [Agent 房间视图错误转发修复](docs/agent-room-view-error-fix.zh-CN.md) <!-- catalog: `agent_room_view_error_fix` --> | 修复房间操作时弹出与实际情况无关的错误（AgentServer） |
 
 ## 开发诊断
@@ -159,7 +159,7 @@
 
 | 功能 | 简介 |
 |---|---|
-| [网络诊断（发包日志）](docs/net-probe.zh-CN.md) <!-- catalog: `net_probe` --> | 记录客户端发出的封包，用于分析协议 |
+| [网络诊断](docs/net-probe.zh-CN.md) <!-- catalog: `net_probe` --> | 记录客户端发出的封包，用于分析协议 |
 | [扭蛋价格探针（Experimental）](docs/capsule-price-probe.zh-CN.md) <!-- catalog: `capsule_price_probe` --> | 只读记录扭蛋列表价格标签的刷新 |
 | [GameTest（Experimental）](docs/game-test.zh-CN.md) <!-- catalog: `appearance_probe`、`game_test_client`、`game_test_server` --> | 原生登录、入房、Ready、单客户端与多客户端协同对战，以及页面检查 |
 

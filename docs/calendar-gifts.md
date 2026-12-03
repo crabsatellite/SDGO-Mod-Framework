@@ -13,22 +13,22 @@ Automatic delivery starts disabled. A new workspace pre-seeds **14 editable holi
 - **Birthday rule**: One currently unowned unit in each of 12 tiers (`C`, `CS`, `CR`, `B`, `BS`, `BR`, `A`, `AS`, `AR`, `S`, `SS`, `SR`), with `AU`, `BU`, and `CU` optionally selectable. Exhausted tiers fall back to higher rarity then lower rarity within the same base rank without repeating models in one bundle (or skip if exhausted).
 - **Schedule defaults**: UTC+08:00 (`480` minutes) and up to `7` days of downtime recovery. First activation starts on the server's current date and never retroactively grants earlier events.
 
-Existing workspaces preserve their own rules; click **`补充常见节日`** (Add missing common holidays) under **`节日与指定日期`** and then **`保存通用规则`** to add any newly introduced presets.
+Existing workspaces preserve their own rules; click **`补充常见节日`** (shown as **`补充常见节日（N 项）`** when missing presets exist) under **`节日与指定日期`** and then **`保存通用规则`** to add any newly introduced presets.
 
 ## Manager workflow
 
 Open **SDGO Mod Manager → 服主工具 → 节日与生日赠礼** (Holiday and birthday gifts):
 
-1. **Setup locations**: Expand **`先选择游戏目录与现有配置`** / **`目录与配置位置`**, choose a private **`本服日期赠礼配置目录`** (kept outside any distributable Mod folder) and **`本服 WorldServer.ini`**. Optionally select legacy JSON backups (**`旧生日登记表 JSON 备份（可选）`** and **`旧生日发放记录 processor_state.json（可选）`**) if migrating from an older scheduler. Click **`保存位置设置`** (Save locations).
+1. **Setup locations**: Expand **`第一步：设置配置文件与游戏／服务器路径`** (Step 1: Set config file & game/server paths) / **`工作目录与配置文件路径（点此修改）`** (Working dir & config file paths — click to edit), choose a private **`本服日期赠礼配置目录`** (kept outside any distributable Mod folder) and **`本服 WorldServer.ini`**. Optionally select legacy JSON backups (**`旧生日登记表 JSON 备份（可选）`** and **`旧生日发放记录 processor_state.json（可选）`**) if migrating from an older scheduler. Click **`保存位置设置`** (Save locations).
 2. **Configure schedule & general rules** (saved with **`保存通用规则`**):
    - **`本服运行`**: Check **`启用日期赠礼`** (Enable calendar gifts), set **`时区：相对 UTC 的分钟数（北京时间为 480）`**, and **`停机后最多补发天数`** (`0–31`). Use **`停止后台任务`** if you need to pause the background worker before changing directories.
    - **`生日默认规则`**: Check **`启用生日赠礼`**, choose how **`2 月 29 日生日`** behaves in non-leap years (Feb 28, Mar 1, or leap years only), pick **`机体赠礼`** mode (`一台未拥有机体`, `每个等级一台未拥有机体`, `指定未拥有机体`, or `仅送道具`), expand **`可选等级与回退`**, or use **`查找服务器中的机体或道具`** + **`加入礼物`**.
-   - **`节日与指定日期`**: Edit any of the 14 preset holidays, click **`补充常见节日`** to add missing presets, or click **`添加指定日期活动`** for recurring (`MM-DD`) or one-time (`YYYY-MM-DD`) events targeting all players or a private player group.
+   - **`节日与指定日期`**: Edit any of the 14 preset holidays, click **`补充常见节日`** (**`补充常见节日（N 项）`**) to add missing presets, or click **`添加指定日期活动`** for recurring (`MM-DD`) or one-time (`YYYY-MM-DD`) events targeting all players or a private player group.
 3. **Register birthdays & private groups** (saved with **`保存私人名单`**):
    - Use the **4-step birthday quickstart** below, or migrate existing rosters via **`从旧生日登记表导入（保留已有登记）`** and **`导入旧生日发放记录，防止迁移后重发`**.
 4. **Preview, save, and start (zero restart)**:
-   - Under **`发放前预览`**, pick a date and player and click **`只读预览`** (Read-only preview) to verify what would be sent without writing to the database.
-   - In the bottom save bar, click **`保存通用规则`** (Save generic rules), **`保存私人名单`** (Save private roster), or **`保存全部并重启后台任务`** (Save all and restart background task). No WorldServer or client restart is needed; check deliveries anytime under **`最近发放` → `查看本服回执`**.
+   - Under **`发放前预览`**, pick a date and player and click **`预览发放结果`** (Preview delivery results) to verify what would be sent without writing to the database.
+   - In the bottom save bar, click **`保存通用规则`** (Save generic rules), **`保存私人名单`** (Save private roster), or **`保存全部并重启后台任务`** (Save all and restart background task). No WorldServer or client restart is needed; check deliveries anytime under **`最近发放` → `查看本服发放记录`** (View server delivery records).
    - To share non-private holiday templates with another server, click **`导出通用规则（不含本服生日）`** under **`分享通用规则`** (downloads `calendar-gift-rules.json` with automatic delivery off and all birthdays/private groups stripped).
 
 ### 4-step birthday registration walkthrough

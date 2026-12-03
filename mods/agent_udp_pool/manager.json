@@ -7,7 +7,7 @@
   "hosts": [
     "agent"
   ],
-  "description": "为原生 Agent 复用一组 UDP 端口。",
+  "description": "为中继服务（Agent）分配固定范围的连续 UDP 端口，方便通过 FRP 或路由器映射联机端口。",
   "settings": [
     {
       "id": "first_port",
@@ -38,5 +38,5 @@
   ],
   "presentation": "configurable",
   "provider": "frp",
-  "mechanism": "在已验证的 Agent UDP 绑定调用使用有限的连续端口池，由服主为每个端口配置相应隧道。它不修改 Sakura 账号或自动分配外部隧道。"
+  "mechanism": "限定中继服务绑定 UDP 时仅使用配置好的连续端口池，便于服主逐端口配置转发规则；不会自动申请外部隧道或改动账号数据。"
 }

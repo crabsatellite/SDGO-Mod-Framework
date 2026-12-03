@@ -12,7 +12,7 @@ The walkthrough below uses a fictional **“Training Test Unit”** and **“Tra
 | --- | --- |
 | Single-family RAR/ZIP editor | Edits units and weapons; direct confirmation checks the server skill catalog. |
 | Project `native_content` / **`配套原生资料`** | Stores and exchanges skill records, resources, and server definitions inside a draft project. |
-| Complete publication / **`批量阵容服务端应用`** | Imports the compiled client catalog, resources, and shared server skill definitions (works for single-family packages too). |
+| Complete publication / **`批量阵容服务端应用（Beta）：整批机体发布包与含新技能机体部署`** | Imports the compiled client catalog, resources, and shared server skill definitions (works for single-family packages too). |
 
 When importing new skills, use the **complete publication / batch route** rather than clearing skills in the single-family editor (`pending_skill_ids` only tracks dependency-ledger state for single-family confirmation and never blocks batch apply).
 
@@ -200,7 +200,7 @@ publication/
 
 ## 6. Apply both sides in Manager
 
-In **`机体导入`**, configure your server group's `WorldServer INI`, select `publication/` under **`批量阵容服务端应用（Beta）`**, run **`只读预检`**, stop the server group, run **`停服后应用…`**, and verify with **`读回核对`**. Distribute `package/` to players, restart the server group, and verify skill name, description, icon, and in-game activation.
+In **`机体导入`**, configure your server group's `WorldServer INI`, select `publication/` under **`批量阵容服务端应用（Beta）`**, run **`1. 写入前检查`**, stop the server group, run **`2. 写入服务端（需先停服）`**, and verify with **`3. 核对服务端数据`**. Distribute `package/` to players, restart the server group, and verify skill name, description, icon, and in-game activation.
 
 ## Special weapons and attacks after transformation
 

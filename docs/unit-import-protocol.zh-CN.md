@@ -8,8 +8,8 @@ Manager 的 `GET /api/providers/units/api/units` 返回当前接口能力描述�
 
 ## 四形态通用配方与新增技能入口
 
-- **四形态通用配方**：[`examples/unit-directed-cycle.recipe.json`](examples/unit-directed-cycle.recipe.json) 是 `sdgo.unit-default-presets/1` 作者配方（将 4 条记录连接为 `A → B → C → D → A` 环，仅 `A` 为机库根形态；不含任何私人素材或默认发行业务）。在独立工作区修改 `owner`、`family_key`、全部编号和原版模板摘要后，通过下方的 `preset_recipe.load()` 与 `preset_publication.build(..., recipe=recipe)` 生成 `server-plan.json`、`form-graph-requests.json` 与 `package/`，再走「批量阵容服务端应用」预检、停服应用并部署客户端，逐形态实测每条边、武器、重生与正常返回。
-- **新增技能入口**：完整协议发布物可携带 kind `13` 原生记录、独立技能图集、配套服务端技能行以及引用它的机体定义，通过「批量阵容服务端应用」写入两端；单族编辑器的缺技能提示不限制完整协议包的批量导入。步骤与完整 JSON 示例见[自定义技能：记录、图标和两端导入](unit-skill-import.zh-CN.md)。
+- **四形态通用配方**：[`examples/unit-directed-cycle.recipe.json`](examples/unit-directed-cycle.recipe.json) 是 `sdgo.unit-default-presets/1` 作者配方（将 4 条记录连接为 `A → B → C → D → A` 环，仅 `A` 为机库根形态；不含任何私人素材或默认发行业务）。在独立工作区修改 `owner`、`family_key`、全部编号和原版模板摘要后，通过下方的 `preset_recipe.load()` 与 `preset_publication.build(..., recipe=recipe)` 生成 `server-plan.json`、`form-graph-requests.json` 与 `package/`，再走「批量阵容服务端应用（Beta）：整批机体发布包与含新技能机体部署」预检、停服应用并部署客户端，逐形态实测每条边、武器、重生与正常返回。
+- **新增技能入口**：完整协议发布物可携带 kind `13` 原生记录、独立技能图集、配套服务端技能行以及引用它的机体定义，通过「批量阵容服务端应用（Beta）：整批机体发布包与含新技能机体部署」写入两端；单族编辑器的缺技能提示不限制完整协议包的批量导入。步骤与完整 JSON 示例见[自定义技能：记录、图标和两端导入](unit-skill-import.zh-CN.md)。
 
 ## 机体资料项目与共享素材
 
@@ -95,7 +95,7 @@ RAR/ZIP 提供机体 BIN（4976 字节）、武器 BIN（1871 字节）与 `mdrs
 
 [`mods/unit_catalog/default-presets.json`](../mods/unit_catalog/default-presets.json) 使用 `sdgo.unit-default-presets/1`（配方用 `profile`，生成的定义用 `behavior_profile`）：
 
-- 开发者入口：[`preset_recipe.load(path)`](../owner/units/preset_recipe.py) 与 [`preset_publication.build(output, baseline, repository, module_binary, recipe=recipe)`](../owner/units/preset_publication.py)（不写 SQL 或安装客户端；输出交由 Manager [批量阵容服务端应用](unit-import.zh-CN.md#把批量阵容应用到服务端)）。
+- 开发者入口：[`preset_recipe.load(path)`](../owner/units/preset_recipe.py) 与 [`preset_publication.build(output, baseline, repository, module_binary, recipe=recipe)`](../owner/units/preset_publication.py)（不写 SQL 或安装客户端；输出交由 Manager [批量阵容服务端应用（Beta）：整批机体发布包与含新技能机体部署](unit-import.zh-CN.md#把批量阵容应用到服务端)）。
 - 自动阶段规则 `stage_rules`（阈值 `1–99` 整数，对应起点技能 1/2 且 `Activate=2`、`ActivateValue` 一致，通过 [`stages.encode(rules, catalog, records)`](../owner/units/stages.py) 编译为绑定目录摘要的 `stage-rules.bin`）：
 
 ```json
@@ -110,4 +110,4 @@ RAR/ZIP 提供机体 BIN（4976 字节）、武器 BIN（1871 字节）与 `mdrs
 - **设计图制作声明（`blueprints`，每族最多 16 份）**：含 `id`、`enabled`、`name`、`output_unit_id`、`source`、`recipe_template_id`、`item_template_id`、可选 `recipe_sprite`（<=29 ASCII）、`item_category_id`、`materials`（3–5 个 `{unit_id, minimum_level}`，首项为关键机体）、`minimum_player_level`、`repay_point`、`internal_name`、`encyclopedia_primary`，以及可选 `client_templates`（`sdgo.unit-blueprint-client-templates/2` 须提供完整 kind 33/1197 字节配方记录、kind 34/614 字节物品记录与 `resource_dependencies` TXR 闭包；单纹理 <=16,777,216 像素，闭包 <=67,108,864 像素 / 128 资源 / 128 MiB；见 `owner/units/blueprints.py` 与 `blueprint_codec.py`）。
 - **客户端目录与归档分段**：`SDGOUN1` 最多 8,192 条记录、64 MiB 负载（机体 `2`、武器 `10`、物品 `0x22`、图鉴 `0x55` 614 字节按连续 global ID 枚举，商城列表读取 `0x55 +14` 的 122×122 图标，机体三处图片消费者分别为 `4654`/`4754`/`4854`）。`resource-overlay.ini`（schema 1，上限 2 GiB / 单文件 64 MiB）支持拆成 `2–32` 段（`parts=N`、`part_chunks=C`，`resources.zpk` 与 `resources.<k>.zpk`，全局块号 `[k*C, (k+1)*C)`，整流 `archive_sha256` 一致），并通过 `SdgoGetResourceOverlayBrokerV1` 与扭蛋目录共用资源代理。
 - **按类型重编号**：`owner.units.relocation.plan`（`sdgo:record-relocation-request/2`）支持 `allocation.kindPolicies` 与 `target_domains`，将机体约束在 `10001..30000` 全局未占用号段内；重编号后须同步刷新所有派生引用与资源。
-- **批量包与获取预览**：`GET /api/providers/units/api/units/acquisition` 返回只读获取建议；完整批量包（`server-plan.json`、`form-graph-requests.json`、`package/`）可通过 Manager 或 Python `owner.units.batch_server.{preflight,apply,readback}` 应用，活动制作数据归属胶囊目录协议（`project_assets`、`activity_drafts`、`activity_machines`、`activity_preferences`）。
+- **批量包与获取预览**：`GET /api/providers/units/api/units/acquisition` 返回只读获取建议；完整批量包（`server-plan.json`、`form-graph-requests.json`、`package/`）可通过 Manager 或 Python `owner.units.batch_server.{preflight,apply,readback}` 应用，活动制作数据归属扭蛋目录配置（`project_assets`、`activity_drafts`、`activity_machines`、`activity_preferences`）。

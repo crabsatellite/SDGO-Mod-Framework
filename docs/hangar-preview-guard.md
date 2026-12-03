@@ -16,9 +16,9 @@ With this fix active, failed uploads are cleanly rejected before activation: aff
 
 ## Installation and status
 
-This fix installs automatically with the client framework (or via the server owner's client package or update) and takes effect after restarting the client. In SDGO Mod Manager it appears under **`修复归档`** (Fix archive) as **`机库三维预览加载保护`** with **`自动生效`** (Automatic) and no user settings.
+This fix installs automatically with the client framework (or via the server owner's client package or update) and takes effect after restarting the client. In SDGO Mod Manager it appears under **`内置修复`** (Built-in Fixes) as **`机库三维预览加载保护`** with **`自动生效`** (Automatic) and no user settings.
 
-For troubleshooting, click **`显示开发信息`** (Show developer info) to temporarily toggle it off and restart the client.
+For troubleshooting, click **`开发者选项`** (Developer Options) to temporarily toggle it off and restart the client.
 
 ## Logs and troubleshooting
 

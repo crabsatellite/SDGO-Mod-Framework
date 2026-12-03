@@ -16,7 +16,7 @@ export async function mount(root,ctx){
  const intro=e('section',undefined,'manager-card');
  intro.append(
   e('h2','任务行为版本'),
-  e('p','OC 是默认版本，恢复已经核实的早期任务行为；未核实或 OC 没有数据的模式继续使用 G改现有行为。保留当前任务目录，奖励和倍率在原有配置中管理。','muted')
+  e('p','选择任务刷怪表与 NPC 行为版本。OC（默认）恢复已核实的早期任务行为，缺失部分沿用 G改；切换后需要同步客户端和全部战斗频道，并在重启后生效。','muted')
  );
  root.append(intro);
 
@@ -29,8 +29,8 @@ export async function mount(root,ctx){
  const profileCard=e('section',undefined,'manager-card'),profiles=e('fieldset',undefined,'choice-grid');
  profiles.append(e('legend','行为版本'));
  for(const [value,title,description] of [
-  ['oc','OC（默认）','使用已核实的 OC 任务行为；缺失部分沿用 G改。'],
-  ['gco','G改（现有）','使用服务器和客户端目前的原生任务数据。'],
+  ['oc','OC（默认）','恢复已核实的 OC 原版任务刷怪表与关卡行为；未收录或未核实的关卡保留 G改现有行为。'],
+  ['gco','G改（现有）','保持客户端和服务端当前的 G改现行任务数据与行为。'],
  ]){
   const label=e('label',undefined,'choice-card'),input=document.createElement('input');input.type='radio';input.name='mission-profile';input.value=value;
   label.append(input,e('strong',title),e('span',description,'muted'));profiles.append(label);

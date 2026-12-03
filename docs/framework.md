@@ -369,10 +369,10 @@ only its own files plus the two READMEs.
    and connectivity belong to `network`; diagnostic modules start disabled.
 7. **Manager contract (`mods/<id>/manager.json`).** Register how SDGO Mod Manager presents the mod and which settings it may edit (Manager never guesses writable INI keys):
    * Top-level fields: `schema_version` (`1`), `distribution` (`"public"`, matching `mod.ini`), `id` (folder name), `title` (Chinese UI card title), `category`, `hosts` (`["client" | "battle" | "agent" | "world"]`), `description`, and `presentation`:
-     * `"automatic_fix"` — shown in **`修复归档`** (Fix archive) with **`自动生效`** (Automatic) and no user settings.
+     * `"automatic_fix"` — shown in **`内置修复`** (Built-in Fixes) with **`自动生效`** (Automatic) and no user settings.
      * `"configurable"` — shown in **`游戏功能`** (Game features) with an ON/OFF toggle and any declared settings.
-     * `"diagnostic"` — developer diagnostic shown under **`游戏功能`** only when **`显示开发信息`** (Show developer info) is toggled on.
-   * `settings[]`: each entry declares `id`, `key`, `label`, `type` (`"boolean"`, `"integer"`, `"number"`, `"string"`, `"integer_list"`, or `"choice"`), `default`, `file` (`"mod.ini"` or `"config.ini"` with `section: "settings"`), `audience` (`"user"` for normal settings or `"developer"` hidden until **`显示开发信息`** is enabled), and `activation` (`"restart_required"` or `"hot_reload"`).
+     * `"diagnostic"` — developer diagnostic shown under **`游戏功能`** only when **`开发者选项`** (Developer Options) is toggled on.
+   * `settings[]`: each entry declares `id`, `key`, `label`, `type` (`"boolean"`, `"integer"`, `"number"`, `"string"`, `"integer_list"`, or `"choice"`), `default`, `file` (`"mod.ini"` or `"config.ini"` with `section: "settings"`), `audience` (`"user"` for normal settings or `"developer"` hidden until **`开发者选项`** is enabled), and `activation` (`"restart_required"` or `"hot_reload"`).
 8. **Version.** Bump `VERSION` and each changed mod's `version=` before packaging.
 
 Guide outline (the existing guides follow it; [coop-wingmen.md](coop-wingmen.md) is the

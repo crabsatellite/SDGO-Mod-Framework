@@ -13,7 +13,7 @@
 ## How to use
 
 1. Players receive `sticker_localization` through the server owner's client package or update.
-2. Open **SDGO Mod Manager**, select your client under **`管理对象`** (Target host), and open **`游戏功能`** (Game features).
+2. Open **SDGO Mod Manager**, select your client under **`当前目录`** (Current Directory), and open **`游戏功能`** (Game features).
 3. Make sure both **`原生界面中文汉化`** (Chinese native interface text) and **`原版贴纸名称中文汉化`** (Chinese stock sticker names) are enabled. (To translate sticker categories in the shop as well, keep **`商城中文汉化`** enabled.)
 4. To toggle the sticker option specifically, click **`设置`** (Settings) on **`原版贴纸名称中文汉化`**, switch **`汉化原版贴纸名称`** (Translate stock sticker names, enabled by default), click **`保存设置`** (Save settings), and restart the game.
 
@@ -26,7 +26,7 @@ Only exact matches against the reviewed stock baseline are translated. Custom st
 | Sticker ID | Original text | In-game display | Why |
 | ---: | --- | --- | --- |
 | `240005` | `Triangle Sticker` | `三角形贴纸` | Exact reviewed stock English name |
-| `240358` | `삼국전 여포군 스티커` | `三国传吕布军贴纸` | Unambiguous reviewed non-ASCII name |
+| `240358` | `삼국전 여포군 스티커` | `三国传吕布军贴纸` | Reviewed stock Korean sticker name |
 | `240009` | `즐 Sticker` | `즐 Sticker` *(retained)* | Ambiguous proper-name transliteration |
 | `240335` | ` Sticker` | ` Sticker` *(retained)* | Incomplete stock source string |
 | Custom sticker | Any custom name | *(retained)* | Owned by loaded sticker catalog |

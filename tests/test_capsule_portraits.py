@@ -204,7 +204,7 @@ class PortraitBackendTests(unittest.TestCase):
         with self.assertRaises(capsule_ui.MissingError):
             self.store.portrait_get(999, 0)
         with self.assertRaisesRegex(
-                capsule_ui.RequestError, "requires --client"):
+                capsule_ui.RequestError, "设置客户端目录与查询表"):
             self.store.portrait_preview(
                 1, 0, png_base64(), CROP, reset["catalog_revision"])
 
@@ -280,7 +280,7 @@ class PortraitBackendTests(unittest.TestCase):
                 "expected_revision": current["catalog_revision"],
             })
             self.assertEqual(status, 400)
-            self.assertIn("requires --client", error["error"])
+            self.assertIn("设置客户端目录与查询表", error["error"])
 
             status, reset = request("POST", "/api/portraits/reset", {
                 "unit_id": 1,
@@ -340,7 +340,7 @@ class PortraitBackendTests(unittest.TestCase):
             error = json.loads(response.read())
             connection.close()
             self.assertEqual(response.status, 400)
-            self.assertIn("variant must be 0 or 1", error["error"])
+            self.assertIn("头像姿态编号必须是 0 或 1", error["error"])
         finally:
             server.shutdown()
             server.server_close()

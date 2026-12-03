@@ -16,7 +16,7 @@
       "audience": "user",
       "label": "汉化原版贴纸名称",
       "description": "仅按原版贴纸编号和完整原文精确匹配；自定义贴纸名称与未知贴纸保持原样。",
-      "activation": "restart"
+      "activation": "restart_required"
     }
   ],
   "description": "将当前原版贴纸名称和精确商城分类显示为各自经审定的简体中文，同时保留自定义贴纸、未审定原生专名、未知贴纸与全部图像资源。",

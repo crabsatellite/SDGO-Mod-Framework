@@ -1,4 +1,4 @@
-# Agent 中继日志修复
+# 中继日志修复
 
 [English](agent-relay-log-fix.md) · [返回功能目录](../README.zh-CN.md)
 
@@ -16,9 +16,9 @@ Agent 服务器内置的一条中继日志使用了字符串格式符输出整�
 
 ## 安装与生效
 
-在 Agent 宿主运行 `install_server.ps1 -Role Agent` 安装服务端部分（见[安装说明](setup.zh-CN.md)）并重启 AgentServer。在 SDGO Mod Manager 的**「修复归档」**中显示为**「中继日志修复」**，状态为**「自动生效」**，没有需要调整的参数。
+在 Agent 宿主运行 `install_server.ps1 -Role Agent` 安装服务端部分（见[安装说明](setup.zh-CN.md)）并重启 AgentServer。在 SDGO Mod Manager 的**「内置修复」**中显示为**「中继日志修复」**，状态为**「自动生效」**，没有需要调整的参数。
 
-排查问题需要临时关闭时，点击**「显示开发信息」**关闭其开关并重启 AgentServer。服主与玩家联机配置见 [FRP 分发指南](frp-distribution.zh-CN.md)。
+排查问题需要临时关闭时，点击**「开发者选项」**关闭其开关并重启 AgentServer。服主与玩家联机配置见 [FRP 分发指南](frp-distribution.zh-CN.md)。
 
 ## 日志与排错
 

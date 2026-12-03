@@ -15,13 +15,13 @@ The PvE AI TAB roster is a client-side automatic fix. Whenever a mission has reg
 ## How to enable and check it
 
 1. Install the client programme package (delivered via the server owner's client package or update) and restart the game.
-2. In SDGO Mod Manager, open **`修复归档`** (Fix archive) and confirm **`PvE AI 队友 TAB 列表修复`** (PvE AI teammate TAB roster fix) shows **`自动生效`** (Active automatically).
+2. In SDGO Mod Manager, open **`内置修复`** (Built-in Fixes) and confirm **`PvE AI 队友 TAB 列表修复`** (PvE AI teammate TAB roster fix) shows **`自动生效`** (Active automatically).
 
 ## Compatibility and troubleshooting
 
 - **Works across maps and AI sources:** This fix is not tied to any specific imported map and does not strictly require `mission_ai`; it displays any AI teammate that a mission system has properly registered in a teammate slot.
 - **Normal missions & PvP:** PvP rooms and missions without registered AI keep their original behavior.
-- **AI not appearing on `TAB`:** Verify that the client has been restarted after installation, that **`PvE AI 队友 TAB 列表修复`** is active under **`修复归档`** (Fix archive), and that the mission actually registered allied AI participants (for example via `!ai` with `coop_ai` + `mission_ai`).
+- **AI not appearing on `TAB`:** Verify that the client has been restarted after installation, that **`PvE AI 队友 TAB 列表修复`** is active under **`内置修复`** (Built-in Fixes), and that the mission actually registered allied AI participants (for example via `!ai` with `coop_ai` + `mission_ai`).
 
 ## Technical details
 

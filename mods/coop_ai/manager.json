@@ -2,7 +2,7 @@
   "schema_version": 1,
   "distribution": "public",
   "id": "coop_ai",
-  "title": "任务 AI 队友 · 服务端",
+  "title": "任务 AI 队友 · 对战服务端",
   "category": "gameplay",
   "hosts": [
     "battle"
@@ -23,7 +23,7 @@
     {
       "id": "default_count",
       "key": "DefaultCount",
-      "label": "默认队友数量",
+      "label": "默认队友数量（0–3 名，0 = 仅按房名 !aiN 添加）",
       "type": "integer",
       "default": 0,
       "file": "mod.ini",
@@ -36,7 +36,7 @@
     {
       "id": "squad_size",
       "key": "SquadSize",
-      "label": "任务总席位",
+      "label": "任务总席位上限（1–4 名，含真人与 AI）",
       "type": "integer",
       "default": 4,
       "file": "mod.ini",
@@ -49,7 +49,7 @@
     {
       "id": "default_level",
       "key": "DefaultLevel",
-      "label": "默认 AI 等级",
+      "label": "默认 AI 等级（1–5，对应下方 1–5 级机体池）",
       "type": "integer",
       "default": 2,
       "file": "mod.ini",
@@ -73,7 +73,7 @@
     {
       "id": "level1",
       "key": "Level1",
-      "label": "等级 1 机体池",
+      "label": "等级 1 机体池（逗号分隔 NPC 编号）",
       "type": "integer_list",
       "default": "3604020,3604007,3604010,3604012,3604023,3604026,3604011,3604028,3604029,3604030",
       "file": "mod.ini",
@@ -84,7 +84,7 @@
     {
       "id": "level2",
       "key": "Level2",
-      "label": "等级 2 机体池",
+      "label": "等级 2 机体池（逗号分隔 NPC 编号）",
       "type": "integer_list",
       "default": "3604022,3604024,3604004,3604005,3604006,3604002",
       "file": "mod.ini",
@@ -95,7 +95,7 @@
     {
       "id": "level3",
       "key": "Level3",
-      "label": "等级 3 机体池",
+      "label": "等级 3 机体池（逗号分隔 NPC 编号）",
       "type": "integer_list",
       "default": "3604015,3604016,3604017,3604018",
       "file": "mod.ini",
@@ -106,7 +106,7 @@
     {
       "id": "level4",
       "key": "Level4",
-      "label": "等级 4 机体池",
+      "label": "等级 4 机体池（逗号分隔 NPC 编号）",
       "type": "integer_list",
       "default": "3604001,3604003,3604008,3604009,3604019,3604021,3604027,3604025,3604014,3604013",
       "file": "mod.ini",
@@ -117,7 +117,7 @@
     {
       "id": "level5",
       "key": "Level5",
-      "label": "等级 5 机体池",
+      "label": "等级 5 机体池（逗号分隔 NPC 编号）",
       "type": "integer_list",
       "default": "3604001,3604003,3604008,3604009,3604019,3604021,3604027,3604025,3604014,3604013",
       "file": "mod.ini",

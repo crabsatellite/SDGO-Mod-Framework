@@ -10,5 +10,5 @@
   "description": "支持完整的长房名和组合指令，需要服务器与 Agent 配套。",
   "settings": [],
   "presentation": "configurable",
-  "mechanism": "客户端通过独立的完整房名元数据传输配合 Agent/Battle 组件，支持 128 Unicode 标量或 512 UTF-8 字节的房名；原生短房名字段仍受原限制。"
+  "mechanism": "客户端通过独立的完整房名元数据传输配合 Agent/Battle 组件，支持最多 128 个字（中英文混合总长度不超过 512 字节 UTF-8）的房名；原生短房名字段仍受原限制。"
 }

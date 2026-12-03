@@ -5,8 +5,8 @@
 Battle AI adds **Easy**, **Medium**, and **Hard** difficulty tiers for [PvP AI](pvp-ai.md) opponents/teammates and [co-op mission wingmen](coop-wingmen.md). It selects tactics, aiming, form changes, movement, and specials dynamically from each bot's current unit, form, and equipped weapons.
 
 - **Room hosts choose:** the difficulty per room right in the `!ai` command, so friends do not need per-PC tweaks.
-- **Players & hosts adjust:** client defaults and Medium fire pacing under **`战斗 AI 难度`** (Battle AI difficulty).
-- **Server owners configure:** player-style SP, parts, and item rules for AI under **`战斗 AI 资源规则`** (Battle AI resource rules) on Battle servers.
+- **Players & hosts adjust:** client defaults and Medium fire pacing under **`战斗 AI 难度 · 客户端`** (Battle AI difficulty · Client).
+- **Server owners configure:** player-style SP, parts, and item rules for AI under **`战斗 AI 资源规则 · 对战服务端`** (Battle AI resource rules · Battle Server) on Battle servers.
 
 | Component | Installed on | Role |
 |---|---|---|
@@ -42,57 +42,57 @@ The host sets difficulty inside the `!ai` argument span (before any other `!comm
 
 - Keep `easy`, `medium`, or `hard` after `!ai` and before the next `!command`. In `!ai !rand hard`, `hard` sits after `!rand` and does **not** select Hard.
 - `lv1`–`lv5` select the NPC unit pool, not the unit's upgrade level or AI difficulty.
-- With [extended room titles](room-titles.md) enabled across client, Agent, and Battle servers, full titles up to 128 Unicode scalars / 512 UTF-8 bytes work, e.g., `Friends practicing together !ai e2 a1 lv4 hard !rand`.
+- With [extended room titles](room-titles.md) enabled across client, Agent, and Battle servers, full titles up to 128 characters (at most 512 UTF-8 bytes) work, e.g., `Friends practicing together !ai e2 a1 lv4 hard !rand`.
 
 ## Settings in Mod Manager
 
-### Client (`战斗 AI 难度`)
+### Client (`战斗 AI 难度 · 客户端`)
 
 1. Open SDGO Mod Manager, select your game client, and go to **`游戏功能`** (Game features).
-2. Open **`战斗 AI 难度`** (Battle AI difficulty) → **`设置`** (Settings):
-   - **`启用战斗 AI`** (Enable Battle AI): enabled by default; turning it off restores stock AI behavior (`重启后生效`, restart required).
-   - **`自动选择战斗形态`** (Auto-select combat form) — **`即时生效`** (Hot reload, within 2 seconds): enabled by default for Medium and Hard. Lets bots switch between native forms for range or when ammo runs out (while respecting one-way armor purge and skill-locked forms).
-   - **`默认战斗难度`** (Default battle difficulty): `Easy`, **`Medium`** (default), or `Hard` (`重启后生效`, restart required; overridden whenever the room title specifies a difficulty).
-   - **`中等：普通攻击最短间隔（毫秒）`** (Medium: minimum interval between ordinary attacks in ms) — **`即时生效`** (Hot reload, within 2 seconds): default **`600`**, range `0`–`2000`. Spaces out fresh ordinary attack starts without interrupting melee combos, beams, specials, or movement. Set `0` for continuous attacks; Hard ignores this setting.
+2. Open **`战斗 AI 难度 · 客户端`** (Battle AI difficulty · Client) → **`设置`** (Settings):
+   - **`启用战斗 AI`** (Enable Battle AI): enabled by default; turning it off restores stock AI behavior (**`即时生效`**, hot reload within ~2 seconds after saving).
+   - **`自动选择战斗形态`** (Auto-select combat form) — **`即时生效`** (Hot reload, within ~2 seconds): enabled by default for Medium and Hard. Lets bots switch between native forms for range or when ammo runs out (while respecting one-way armor purge and skill-locked forms).
+   - **`默认战斗难度`** (Default battle difficulty): `Easy`, **`Medium`** (default), or `Hard` (**`即时生效`**, hot reload within ~2 seconds after saving; overridden whenever the room title specifies a difficulty).
+   - **`中等难度：普通攻击最短间隔（毫秒，0 = 连续起手）`** (Medium: minimum interval between ordinary attacks in ms, `0` = continuous) — **`即时生效`** (Hot reload, within ~2 seconds): default **`600`**, range `0`–`2000`. Spaces out fresh ordinary attack starts without interrupting melee combos, beams, specials, or movement. Set `0` for continuous attacks; Hard ignores this setting.
 3. Click **`保存设置`** (Save settings).
 
-Additional tuning constants and diagnostic logs appear only after clicking **`显示开发信息`** (Show developer info).
+Additional tuning constants and diagnostic logs appear only after opening **`开发者选项`** (Developer Options).
 
-### BattleServer (`战斗 AI 资源规则`)
+### BattleServer (`战斗 AI 资源规则 · 对战服务端`)
 
-Open **`战斗 AI 资源规则`** (Battle AI resource rules) → **`设置`** (Settings) on each BattleServer and keep **`启用战斗 AI`** (Enable Battle AI) turned on (`重启后生效`, restart required). It lets PvP bots accumulate SP from hits and apply legal player costs, parts, and limited items.
+Open **`战斗 AI 资源规则 · 对战服务端`** (Battle AI resource rules · Battle Server) → **`设置`** (Settings) on each BattleServer and keep **`启用战斗 AI`** (Enable Battle AI) turned on (`重启后生效`, restart required). It lets PvP bots accumulate SP from hits and apply legal player costs, parts, and limited items.
 
 ## Practical tuning examples
 
-- **Relaxed PvP practice for newcomers:** Set **`中等：普通攻击最短间隔（毫秒）`** to **`1000`** (save with **`保存设置`**—takes effect within 2 seconds, even mid-session) and host rooms with `!ai coop` or `!ai e3 a1 medium`. Bots still aim and move smartly but give newer players breathing room between attacks.
-- **High-intensity boss challenge:** Leave client defaults as-is, confirm **`战斗 AI 资源规则`** is enabled on the BattleServer, and host with `!ai coop e4 lv4 hard` (4 Hard bots from the level-4 pool with EX13 stats, swing cancels, shield facing, and Teleport/Mirage items).
+- **Relaxed PvP practice for newcomers:** Set **`中等难度：普通攻击最短间隔（毫秒，0 = 连续起手）`** to **`1000`** (save with **`保存设置`**—takes effect within 2 seconds, even mid-session) and host rooms with `!ai coop` or `!ai e3 a1 medium`. Bots still aim and move smartly but give newer players breathing room between attacks.
+- **High-intensity boss challenge:** Leave client defaults as-is, confirm **`战斗 AI 资源规则 · 对战服务端`** is enabled on the BattleServer, and host with `!ai coop e4 lv4 hard` (4 Hard bots from the level-4 pool with EX13 stats, swing cancels, shield facing, and Teleport/Mirage items).
 
 ## Troubleshooting
 
-- **Bots ignore `hard` in the room title:** Confirm the keyword sits right in the `!ai` group (e.g., `!ai3 hard`, not `!ai !rand hard`), that **`启用战斗 AI`** is on in both **`战斗 AI 难度`** (client) and **`战斗 AI 资源规则`** (BattleServer), and that all participants use matching framework versions.
-- **Bots still act like stock Easy AI:** Check that the room title does not contain `easy`, that you are the room host (only the host's client simulates PvP/wingman AI), and that the game restarted after enabling **`启用战斗 AI`**.
-- **Diagnosing stuck bots or odd decisions:** Click **`显示开发信息`** (Show developer info) in Manager, enable **`决策诊断日志`** (`LogDecisions`), save, restart the client, and inspect `sdgo/logs/sdgo.log`. Keep diagnostic audits off during normal play.
+- **Bots ignore `hard` in the room title:** Confirm the keyword sits right in the `!ai` group (e.g., `!ai3 hard`, not `!ai !rand hard`), that **`启用战斗 AI`** is on in both **`战斗 AI 难度 · 客户端`** (client) and **`战斗 AI 资源规则 · 对战服务端`** (BattleServer), and that all participants use matching framework versions.
+- **Bots still act like stock Easy AI:** Check that the room title does not contain `easy`, that you are the room host (only the host's client simulates PvP/wingman AI), and that you clicked **`保存设置`** after enabling **`启用战斗 AI`** (takes effect automatically within ~2 seconds).
+- **Diagnosing stuck bots or odd decisions:** Open **`开发者选项`** (Developer Options) in Manager, enable **`记录 AI 决策诊断日志`** (`LogDecisions`), save, restart the client, and inspect `sdgo/logs/sdgo.log`. Keep diagnostic audits off during normal play.
 
 ## Technical details
 
 ### Client `config.ini` keys (`sdgo/mods/battle_ai/config.ini`)
 
-User-facing defaults live in `config.example.ini` under `[settings]`. All keys below other than the four user-facing settings are developer fields (shown after clicking **`显示开发信息`**):
+User-facing defaults live in `config.example.ini` under `[settings]`. All keys below other than the four user-facing settings are developer fields (shown after opening **`开发者选项`**; the 11 historical compatibility items `DecisionMs`, `ReactionMs`, `AttackIntervalMs`, `BurstMs`, `BurstPauseMs`, `TargetHoldMs`, `WeaponHoldMs`, `AimAssist`, `ProjectileLead`, `RangedMinDistance`, and `TacticCooldownMs` are fixed by the program in the current release so edits to them no longer take effect):
 
 | Key | Default | Meaning |
 |---|---|---|
-| `Enabled` | `1` | Enable enhanced Battle AI (`0` returns control to stock AI) |
+| `Enabled` | `1` | Enable enhanced Battle AI (`0` returns control to stock AI; `hot_reload` within ~2 seconds) |
 | `AutoTransform` | `1` | Medium/Hard automatic form selection (`hot_reload`) |
-| `Difficulty` | `Medium` | Default difficulty (`Easy`, `Medium`, `Hard`) when room title omits it |
+| `Difficulty` | `Medium` | Default difficulty (`Easy`, `Medium`, `Hard`) when room title omits it (`hot_reload` within ~2 seconds) |
 | `MediumAttackIntervalMs` | `600` | Medium minimum ms between fresh ordinary attack starts (`0`–`2000`, `hot_reload`; ignored by Hard) |
 | `DecisionMs` / `ReactionMs` / `AttackIntervalMs` | `0` | Enforced `0` on Medium/Hard (removes artificial think delays) |
 | `BurstMs` / `BurstPauseMs` | `0` | Enforced `0` on Medium/Hard (removes artificial burst pauses) |
 | `TargetHoldMs` / `WeaponHoldMs` | `0` | Enforced `0` on Medium/Hard (live target/weapon re-evaluation; active native attacks keep ownership) |
-| `FarTargetSlack` / `FarTargetRatioPercent` | `900` / `200` | Prevents distant low-HP enemies from pulling bots away from immediate threats |
+| `FarTargetSlack` / `FarTargetRatioPercent` | `900` / `200` | Prevents distant low-HP enemies from pulling bots away from immediate threats (`FarTargetRatioPercent` range `100`–`1000`) |
 | `AirStrafe` / `StrafeSwitchMs` / `StrafeDistance` | `1` / `450` / `400` | Air/ranged strafe toggle, direction-switch interval (ms), and distance |
 | `JumpMs` / `JumpCooldownMs` / `BoostReservePercent` | `600` / `1500` / `20` | Jump hold duration, jump cooldown, and reserved boost fuel percentage |
 | `ThreatMemoryMs` / `TargetMemoryMs` / `PatrolMs` | `1600` / `2500` / `1600` | Threat memory, last-seen target memory, and patrol interval (ms) |
-| `AimAssist` / `ProjectileLead` / `MaxLeadMs` | `1` / `1` / `3000` | Native shot-ray correction and physical/learned-speed projectile lead cap |
+| `AimAssist` / `ProjectileLead` / `MaxLeadMs` | `1` / `1` / `3000` | Native shot-ray correction and physical/learned-speed projectile lead cap (Medium/Hard lock `AimAssist=1` and `ProjectileLead=1`) |
 | `RepathMs` / `StuckMs` / `ProgressDistance` / `ArrivalDistance` | `700` / `1400` / `30` / `100` | Navigation replanning, stuck-detection timer, horizontal progress threshold, arrival radius |
 | `RecoveryDistance` / `RecoveryMs` / `RecoveryCooldownMs` | `350` / `650` / `1000` | Unstuck lateral/walk recovery distance, duration, and cooldown |
 | `SwingCancelChance` / `CoverChance` | `80` / `90` | Hard swing-cancel and cover-peek probability (%) |

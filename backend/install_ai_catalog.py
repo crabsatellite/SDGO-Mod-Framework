@@ -52,14 +52,14 @@ def ini(data):
 def host_info(path, role):
     data = path.read_bytes()
     if len(data) < 0x40 or data[:2] != b"MZ":
-        raise ValueError("host is not a PE executable")
+        raise ValueError("所选目标程序不是有效的 Windows 可执行文件")
     pe = struct.unpack_from("<I", data, 0x3C)[0]
     if pe + 84 > len(data) or data[pe:pe + 4] != b"PE\0\0":
-        raise ValueError("invalid PE header")
+        raise ValueError("目标程序 PE 头无效")
     machine, stamp = struct.unpack_from("<H", data, pe + 4)[0], struct.unpack_from("<I", data, pe + 8)[0]
     size = struct.unpack_from("<I", data, pe + 24 + 56)[0]
     if machine != 0x14C or (stamp, size) != HOSTS[role][1:]:
-        raise ValueError("unsupported host build")
+        raise ValueError("不支持的目标程序版本")
     return f"{path.stem}-{stamp:08X}-{size:08X}", stamp, size
 
 
@@ -126,21 +126,21 @@ class Overlay:
     def __init__(self, target):
         self.root = Path(target).resolve()
         if not self.root.is_dir():
-            raise ValueError("target directory does not exist")
+            raise ValueError("目标安装目录不存在")
 
     def path(self, relative):
         if relative not in (STATE, PENDING) and relative not in {OWN + name for name in (
             "ai_catalog.dll", "mod.ini", "catalog.bin")} and not re.fullmatch(
                 r"sdgo/(?:mods/(?:coop_ai|pvp_ai)/(?:coop_ai|pvp_ai)\.dll|symbols/[^/\\]+\.ini)", relative):
-            raise ValueError("installation record contains an unmanaged path")
+            raise ValueError("安装记录包含不受管理的路径")
         path = self.root / relative
         if not path.resolve().is_relative_to(self.root):
-            raise ValueError("installation path leaves the selected target")
+            raise ValueError("安装路径超出了所选目标目录")
         for parent in (path, *path.parents):
             if parent == self.root:
                 break
             if parent.is_symlink() or (hasattr(parent, "is_junction") and parent.is_junction()):
-                raise ValueError("installation path contains a link or junction")
+                raise ValueError("安装路径包含符号链接或目录联接，已拒绝")
         return path
 
     def read(self, relative):
@@ -168,7 +168,7 @@ class Overlay:
         for relative, change in value["changes"].items():
             before = decode(change["before"])
             if digest(self.read(relative)) not in (digest(before), change["after"]):
-                raise ValueError("interrupted installation conflicts with another change; no automatic recovery")
+                raise ValueError("上次中断的安装与外部修改冲突，无法自动恢复")
         for relative, change in value["changes"].items():
             self.write(relative, decode(change["before"]))
         self.write(STATE, decode(value["previous_state"]))
@@ -183,7 +183,7 @@ class Overlay:
         try:
             for relative, data in changes.items():
                 self.write(relative, data)
-                if self.read(relative) != data: raise OSError("installation readback failed")
+                if self.read(relative) != data: raise OSError("安装后文件校验回读失败")
             self.write(STATE, None if state is None else (json.dumps(state, indent=2) + "\n").encode())
             self.write(PENDING, None)
         except BaseException:
@@ -195,10 +195,10 @@ class Overlay:
         if data is None: return None
         value = json.loads(data)
         if value.get("schema_version") != 1 or value.get("target") != str(self.root):
-            raise ValueError("installation receipt does not describe this target")
+            raise ValueError("安装回执与当前目标目录不匹配")
         for relative, item in value["files"].items():
             if digest(self.read(relative)) != item["after"]:
-                raise ValueError(f"managed file changed since installation: {relative}; disable the mod without restoring other files")
+                raise ValueError(f"受管文件在安装后已被修改：{relative}；请先停用该 Mod，不会覆盖其他文件")
         return value
 
 
@@ -206,9 +206,9 @@ def manifest_enabled(data, enabled):
     text = data.decode("utf-8-sig")
     parsed = ini(data)
     if parsed.get("mod", "id", fallback="") != "ai_catalog":
-        raise ValueError("unexpected mod manifest")
+        raise ValueError("Mod 配置文件中的 ID 不是 ai_catalog")
     match = re.search(r"(?ims)^\[mod\]\s*\r?\n(.*?)(?=^\[|\Z)", text)
-    if not match: raise ValueError("mod section missing")
+    if not match: raise ValueError("Mod 配置文件缺少 [mod] 区段")
     section = match.group(1)
     updated, count = re.subn(r"(?im)^enabled\s*=.*$", "enabled=" + str(int(enabled)), section)
     if not count: updated = "enabled=" + str(int(enabled)) + "\n" + section
@@ -218,17 +218,17 @@ def manifest_enabled(data, enabled):
 def merge_symbols(existing, source, role, stamp, size):
     donor = ini(source)
     if int(donor["host"]["timestamp"], 0) != stamp or int(donor["host"]["size_of_image"], 0) != size:
-        raise ValueError("package symbol file is for a different host")
+        raise ValueError("框架包内的符号文件与目标程序版本不匹配")
     current = ini(existing) if existing is not None else None
     if current is not None and (int(current["host"]["timestamp"], 0), int(current["host"]["size_of_image"], 0)) != (stamp, size):
-        raise ValueError("installed symbol file describes another host")
+        raise ValueError("目标目录已安装的符号文件与当前程序版本不匹配")
     text = existing.decode("utf-8-sig") if existing is not None else (
         f"[host]\ntimestamp=0x{stamp:08X}\nsize_of_image=0x{size:08X}\n")
     for section in SECTIONS[role]:
-        if section not in donor: raise ValueError("package is missing a required catalog symbol")
+        if section not in donor: raise ValueError("框架包缺少所需的 AI 目录符号：" + section)
         if current is not None and section in current:
             if dict(current[section]) != dict(donor[section]):
-                raise ValueError(f"installed symbol conflicts with package: {section}")
+                raise ValueError(f"目标目录已安装的符号与安装包冲突：{section}")
         else:
             text += "\n[" + section + "]\n" + "".join(key + "=" + value + "\n" for key, value in donor[section].items())
     return text.encode("utf-8")
@@ -241,21 +241,21 @@ def install(overlay, role, source, catalog, host_exe=None):
         from ai_catalog import HEADER, MAGIC, RECORD, fnv
     executable = overlay.root / (host_exe or HOSTS[role][0])
     if executable.parent != overlay.root or executable.suffix.lower() != ".exe":
-        raise ValueError("host-exe must be an executable basename")
+        raise ValueError("目标程序文件名无效")
     key, stamp, size = host_info(executable, role)
-    if running(executable): raise ValueError("selected host is running; close that copy before installing")
+    if running(executable): raise ValueError("目标游戏或服务端正在运行，请先关闭后再安装")
     if not (overlay.root / "sdgo/core.dll").is_file():
-        raise ValueError("install the mod framework in this target first")
+        raise ValueError("请先在目标目录安装 Mod 框架（缺少 sdgo/core.dll）")
     binary = Path(catalog).read_bytes()
-    if len(binary) < HEADER.size: raise ValueError("catalog header missing")
+    if len(binary) < HEADER.size: raise ValueError("AI 清单文件头缺失或损坏")
     magic, version, row_size, count, checksum = HEADER.unpack_from(binary)
     if magic != MAGIC or version != 1 or row_size != RECORD.size or not 0 < count <= 3000 or (
             len(binary) != HEADER.size + count * row_size or fnv(binary[HEADER.size:], 32) != checksum):
-        raise ValueError("invalid catalog length or checksum")
+        raise ValueError("AI 清单文件长度或校验和无效")
     source = Path(source).resolve()
     previous = overlay.state()
     if previous is not None and (previous["role"] != role or previous["host_key"] != key):
-        raise ValueError("receipt role or host changed")
+        raise ValueError("已安装的清单角色或目标程序版本与本次不一致")
     role_source = source / role
     own_source = role_source / "sdgo/mods/ai_catalog"
     enabled = True if previous is None else ini(overlay.read(OWN + "mod.ini")).getint("mod", "enabled", fallback=1) != 0
@@ -276,15 +276,15 @@ def install(overlay, role, source, catalog, host_exe=None):
                 installed_version = file_version(overlay.root / relative)
                 package_version = file_version(role_source / relative)
                 if installed_version is not None and package_version is not None and installed_version > package_version:
-                    raise ValueError(f"refusing to downgrade a newer {mod} DLL")
+                    raise ValueError(f"目标目录中的 {mod}.dll 版本高于安装包，已拒绝降级覆盖")
                 changes[relative] = (role_source / relative).read_bytes(); bridges += 1
-        if not bridges: raise ValueError("install coop_ai or pvp_ai in this battle server first")
+        if not bridges: raise ValueError("请先在该 BattleServer 目录安装 coop_ai 或 pvp_ai")
     if previous is None and any(overlay.read(OWN + filename) is not None for filename in ("mod.ini", "ai_catalog.dll", "catalog.bin")):
         stock = overlay.read(OWN + "mod.ini")
         if (stock is None or ini(stock).get("mod", "id", fallback="") != "ai_catalog" or
             ini(stock).getint("mod", "enabled", fallback=1) != 0 or overlay.read(OWN + "catalog.bin") is not None or
             overlay.read(OWN + "ai_catalog.dll") != changes[OWN + "ai_catalog.dll"]):
-            raise ValueError("an unmanaged catalog installation already exists")
+            raise ValueError("目标目录已存在未受 Manager 管理的 ai_catalog 安装，已拒绝覆盖")
     files = dict(previous["files"]) if previous else {}
     for relative, data in changes.items():
         before = files.get(relative, {}).get("before", encode(overlay.read(relative)))
@@ -299,11 +299,11 @@ def install(overlay, role, source, catalog, host_exe=None):
 def toggle(overlay, enabled):
     # Disable remains available even if another updater changed a bridge/symbol.
     raw = overlay.read(STATE)
-    if raw is None: raise ValueError("no managed installation exists")
+    if raw is None: raise ValueError("目标目录尚未安装受管的 AI 机体清单")
     state = json.loads(raw)
     if state.get("target") != str(overlay.root) or state.get("schema_version") != 1:
-        raise ValueError("receipt target mismatch")
-    if running(overlay.root / state["host_exe"]): raise ValueError("selected host is running; restart is required for toggles")
+        raise ValueError("安装回执与当前目标目录不匹配")
+    if running(overlay.root / state["host_exe"]): raise ValueError("目标游戏或服务端正在运行，切换启停需先关闭程序")
     if enabled:
         overlay.state()
         global_config = overlay.root / "sdgo/sdgo.ini"
@@ -311,11 +311,11 @@ def toggle(overlay, enabled):
             config = ini(global_config.read_bytes())
             for section, key in (("mods", "ai_catalog"), ("features", "ai-catalog"), ("categories", "gameplay")):
                 if config.getint(section, key, fallback=1) == 0:
-                    raise ValueError(f"sdgo.ini has [{section}] {key}=0; remove that override before enabling")
+                    raise ValueError(f"sdgo.ini 中存在 [{section}] {key}=0，请先移除该禁用项后再启用")
     relative = OWN + "mod.ini"
     current = overlay.read(relative)
     if digest(current) != state["files"][relative]["after"]:
-        raise ValueError("catalog manifest changed outside the installer")
+        raise ValueError("ai_catalog 的 mod.ini 已被外部修改")
     changed = manifest_enabled(current, enabled)
     if changed == current: return "unchanged"
     state["files"][relative]["after"] = digest(changed)
@@ -326,7 +326,7 @@ def toggle(overlay, enabled):
 def uninstall(overlay):
     state = overlay.state()
     if state is None: return "unchanged"
-    if running(overlay.root / state["host_exe"]): raise ValueError("selected host is running; close that copy before uninstalling")
+    if running(overlay.root / state["host_exe"]): raise ValueError("目标游戏或服务端正在运行，请先关闭后再卸载")
     changes = {relative: decode(item["before"]) for relative, item in state["files"].items()}
     overlay.transact(changes, None)
     # Empty owned directories only; user-created files are preserved.

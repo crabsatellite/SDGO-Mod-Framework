@@ -863,11 +863,11 @@ std::wstring StatusText(WireStatus status) {
     case WireStatus::capacity_full:
         return L"对方机库容量不足。";
     case WireStatus::returning_waiting_capacity:
-        return L"退回机体正在托管，等待发送方机库容量。";
+        return L"对方机库已满，机体已暂存保管，请腾出空位后到保管库领回。";
     case WireStatus::timed_out:
         return L"服务器回应超时；不会自动重发。";
     case WireStatus::outcome_unknown:
-        return L"结果待确认；不会自动重发，请重新连接后查询原请求结果。";
+        return L"结果待确认；不会自动重发，请重新连接后点击「查询处理结果」。";
     case WireStatus::send_failed:
     case WireStatus::transport_unavailable:
         return L"赠送通道当前不可用。";
@@ -1198,12 +1198,12 @@ bool BeginReceiptQuery() {
     if (!BeginRequest(request)) return false;
     if (g_composer &&
         g_uncertain_command == Command::offer) {
-        SetComposerPrimary(L"正在查询原请求…", false);
+        SetComposerPrimary(L"正在查询处理结果…", false);
         SetComposerNotice(
-            L"正在按原请求编号查询结果；不会提交新的转移。");
+            L"正在查询上一次操作的处理结果；不会重复赠送或转移。");
     } else {
         g_storage_view.ShowStatus(
-            L"正在按原请求编号查询结果；不会重复处理机体。",
+            L"正在查询上一次操作的处理结果；不会重复处理机体。",
             true);
         RenderStorageRows();
     }
@@ -1319,7 +1319,7 @@ void __cdecl OnTransport(
                     g_uncertain_request_id = event->request_id;
                     g_composer_phase = ComposerPhase::outcome_unknown;
                     SetComposerPrimary(
-                        L"查询原请求结果", g_transport.Ready());
+                        L"查询处理结果", g_transport.Ready());
                     SetComposerNotice(StatusText(event->status));
                 } else {
                     g_has_uncertain_operation = false;
@@ -1338,7 +1338,7 @@ void __cdecl OnTransport(
                     event->status == WireStatus::transport_unavailable) {
                     g_composer_phase = ComposerPhase::outcome_unknown;
                     SetComposerPrimary(
-                        L"查询原请求结果", g_transport.Ready());
+                        L"查询处理结果", g_transport.Ready());
                     SetComposerNotice(StatusText(event->status));
                 } else {
                     const auto resolvedCommand = g_uncertain_command;
@@ -1357,7 +1357,7 @@ void __cdecl OnTransport(
                     if (resolvedCommand == Command::offer) {
                         g_composer_phase = ComposerPhase::complete;
                         SetComposerPrimary(
-                            L"已取得原请求结果", false);
+                            L"已获取处理结果", false);
                         SetComposerNotice(StatusText(event->status));
                     } else {
                         g_storage_view.ShowStatus(
@@ -1455,7 +1455,7 @@ void __cdecl OnTransport(
                     g_transport.UncertainRequestId();
                 g_composer_phase = ComposerPhase::outcome_unknown;
                 SetComposerPrimary(
-                    L"查询原请求结果", g_transport.Ready());
+                    L"查询处理结果", g_transport.Ready());
                 if (mutationCommand &&
                     event->command != Command::offer) {
                     g_storage_view.ShowStatus(
@@ -2263,7 +2263,7 @@ void __stdcall ComposerEvent(
                         : ComposerPhase::selecting;
                 SetComposerPrimary(
                     g_transport.MutationUncertain()
-                        ? L"查询原请求结果"
+                        ? L"查询处理结果"
                         : L"服务器预检",
                     g_transport.MutationUncertain()
                         ? g_transport.Ready()

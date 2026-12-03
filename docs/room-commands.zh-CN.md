@@ -42,7 +42,7 @@
 
 ## 长房名组合（最多 128 字）
 
-在 SDGO Mod Manager 为三端启用[长房名](room-titles.zh-CN.md)——即客户端**「长房名 · 客户端」**（`room_titles`）、中继**「长房名 · Agent」**（`room_titles_agent`）与对战服**「长房名 · 对战服」**（`room_titles_server`）——并更新配套的 `coop_ai`、`pvp_ai`、`room_random` 和战斗 AI 组件后，完整房名（上限 **128 个 Unicode 标量 / 512 字节 UTF-8**）中任意位置的指令都能读取：
+在 SDGO Mod Manager 为三端启用[长房名](room-titles.zh-CN.md)——即客户端**「长房名 · 客户端」**（`room_titles`）、中继**「长房名 · Agent」**（`room_titles_agent`）与对战服**「长房名 · 对战服务端」**（`room_titles_server`）——并更新配套的 `coop_ai`、`pvp_ai`、`room_random` 和战斗 AI 组件后，完整房名（最多 **128 个字，中英文混合总长度不超过 512 字节 UTF-8**）中任意位置的指令都能读取：
 
 | 场景 | 完整房名示例 | 生效规则 |
 |---|---|---|

@@ -12,11 +12,11 @@ Makes shop sale options readable in `GOnline-54BE1568-00C97000` by replacing que
 
 In the unpatched client, shop sale options (such as the Thai `7วัน`) are decoded through code page 874 and turn into question marks. With `shop_labels` active, hover details, the purchase window, and the gift window show readable rental/permanent tags and numeric counts, and can display custom Chinese option names exported by the server's shop catalog. Prices, currencies, durations, and purchase handling are unchanged.
 
-This is not a global font or chat fix, and it cannot recover product names already stored as question marks in the database. The activity capsule currency label is handled by the separate [capsule currency fix](capsule-currency-fix.md).
+This is not a global font or chat fix, and it cannot recover product names already stored as question marks in the database. The activity capsule currency label is handled by the separate [capsule currency fix](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/capsule-currency-fix.md).
 
 ## Installation and settings
 
-Installed automatically with the client framework (or via the server owner's client package or update). Unlike automatic fixes in **`修复归档`** (Fix archive), this Mod appears directly under **`游戏功能`** (Game features) in SDGO Mod Manager because it has user-configurable settings.
+Installed automatically with the client framework (or via the server owner's client package or update). Unlike automatic fixes in **`内置修复`** (Built-in Fixes), this Mod appears directly under **`游戏功能`** (Game features) in SDGO Mod Manager because it has user-configurable settings.
 
 Open **`游戏功能`** -> **`商城物品显示`** -> **`设置`** (Settings), adjust the options below, click **`保存设置`** (Save settings), and restart the client:
 

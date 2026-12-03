@@ -6,7 +6,7 @@
   "category": "gameplay",
   "hosts": ["world"],
   "provider": "calendar_gifts",
-  "description": "按本服日期规则，把未拥有机体及道具送入原生保管库；生日和玩家分组只存于本服。",
+  "description": "按本服日期规则，把未拥有机体及道具送入游戏保管库（礼物盒）；生日与玩家分组仅保存在本服。",
   "presentation": "configurable",
   "settings": []
 }

@@ -30,7 +30,7 @@ class Workspace:
 
     def require_developer(self):
         if self.mode != 'developer':
-            raise PermissionError('此信息仅在开发信息视图提供')
+            raise PermissionError('此信息仅在开启「开发者选项」后提供')
 
     def close(self):
         from .update_restart import pending
@@ -87,7 +87,7 @@ class Workspace:
         for host in self.settings['hosts']:
             if host['id'] == identity:
                 return host
-        raise ValueError('宿主不存在')
+        raise ValueError('找不到对应的游戏或服务器目录')
 
     def _mod_directory(self, host, identity):
         candidates = [storage.safe_child(host['path'], 'sdgo/'+tree+'/'+identity)
@@ -200,7 +200,7 @@ class Workspace:
             from .dependencies import content_files
             files=content_files({'id':node['id'],**node['contract']})
             if any((Path(node['root'])/name).is_file()and(Path(node['root'])/name).stat().st_size for name in files):
-                raise ValueError(node['title']+'：已安装内容仍需要这个运行时；请先处理获取途径与内容引用，现有玩家资产不会自动删除')
+                raise ValueError(node['title']+'：已安装内容仍依赖此功能；请先处理相关内容或取消引用，现有玩家资产不会自动删除')
 
     def require_redistributable(self, host_id, mod_ids):
         installed = {item['id']: item for item in self._installed(self.host(host_id))}
@@ -241,13 +241,13 @@ class Workspace:
         contract = self.contracts.get(mod_id)
         mod_dir = self._mod_directory(host, mod_id)
         if not (mod_dir / 'mod.ini').is_file():
-            raise ValueError('此宿主未安装该 Mod')
+            raise ValueError('当前目录未安装此功能')
         if contract is None:
             contract = registry.load(mod_dir.parent).get(mod_id)
         if contract is None:
-            raise ValueError('此 Mod 尚未登记详细配置')
+            raise ValueError('此功能尚未登记详细配置')
         if host['role'] not in contract.get('hosts', []):
-            raise ValueError('此 Mod 不属于所选宿主')
+            raise ValueError('此功能不适用于当前目录（不属于所选宿主）')
         contract=copy.deepcopy(contract)
         overlay = mod_dir / 'resource-overlay.ini'
         if mod_id == 'map_catalog' and overlay.is_file():
@@ -345,7 +345,7 @@ class Workspace:
             raise ValueError('Mod 开关无效')
         host = self.host(host_id)
         if mod_id not in {item['id'] for item in self._installed(host)}:
-            raise ValueError('Mod 未安装')
+            raise ValueError('当前目录未安装此功能')
         path = storage.safe_child(host['path'],'sdgo/sdgo.ini')
         with self._change_lease(), storage.LOCK:
             raw = path.read_bytes() if path.exists() else b''

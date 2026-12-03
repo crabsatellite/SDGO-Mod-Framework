@@ -2,17 +2,17 @@
 
 [简体中文](net-route.zh-CN.md) · [FRP connectivity](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/frp-distribution.md) · [Back to the feature index](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/README.md)
 
-**`客户端网络映射`** (`net_route`) is a client Mod that translates configured TCP/UDP destinations to the server owner's Sakura FRP (or other port-forwarding) public endpoints and restores the expected logical source address on incoming UDP packets. It is off by default and does not start, stop, or embed `frpc`.
+**`客户端网络映射（FRP 联机）`** (`net_route`) is a client Mod that translates configured TCP/UDP destinations to the server owner's Sakura FRP (or other port-forwarding) public endpoints and restores the expected logical source address on incoming UDP packets. It is off by default and does not start, stop, or embed `frpc`.
 
 ## How players use it
 
-1. Install the framework in **SDGO Mod Manager** (or bind the owner's profile under **`更新`** -> **`服主配置与内容更新`**).
-2. If the server owner gives you `SDGO-player-connection.zip`, close the game and extract it directly into your client folder so `sdgo/mods/net_route/config.ini` is placed inside `sdgo/` (do **not** use **`导入配置包`** for this zip, as it contains only `config.ini`).
-3. In Manager, select your client under **`游戏功能`** (Game features), turn on **`客户端网络映射`** (Client network routing), and launch the game with your normal launcher.
+1. Install the framework in **SDGO Mod Manager** (or bind the owner's profile under **`更新`** -> **`玩家联机同步：安装并跟随服主配置`**).
+2. If the server owner gives you `SDGO-player-connection.zip`, close the game and extract it directly into your game root folder (next to `GOnline.exe`) so `sdgo/mods/net_route/config.ini` is placed inside `sdgo/` (do **not** use **`导入功能扩展包`** for this zip, as it contains only `config.ini`).
+3. In Manager, select your client under **`游戏功能`** (Game features), turn on **`客户端网络映射（FRP 联机）`** (Client network routing), and launch the game with your normal launcher.
 
 ## Advanced editing in Manager (Developer mode)
 
-Normally, owners generate `config.ini` through **`服主工具`** -> **`FRP 配置与分发`** (see [FRP connectivity](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/frp-distribution.md)). To inspect or edit individual fields in Manager, click **`显示开发信息`** (Show developer info) at the bottom left, open **`客户端网络映射`** -> **`设置`** (Settings) to expose the 36 route fields (`LoginIPv4`, `LoginPort`, `RouteCount`, `Trace`, and `Route1`..`Route32`), click **`保存设置`** (Save settings), and restart the game.
+Normally, owners generate `config.ini` through **`服主工具`** -> **`FRP 配置与分发`** (see [FRP connectivity](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/frp-distribution.md)). To inspect or edit individual fields in Manager, open **`开发者选项`** (Developer Options) at the bottom left, open **`客户端网络映射（FRP 联机）`** -> **`设置`** (Settings) to expose the 36 route fields (`LoginIPv4`, `LoginPort`, `RouteCount`, `Trace`, and `Route1`..`Route32`), click **`保存设置`** (Save settings), and restart the game.
 
 Example `sdgo/mods/net_route/config.ini` with 2 routes:
 
@@ -36,8 +36,8 @@ Each `RouteN` entry has 5 comma-separated fields: `protocol,logical_ipv4,logical
 ## Troubleshooting
 
 - **Mod fails to load:** Invalid syntax, duplicate logical keys, colliding UDP external endpoints, or a login tuple missing its exact TCP route causes the Mod to reject loading cleanly before installing hooks.
-- **Enable trace logging:** Set `Trace=1` (`诊断日志`) in developer settings and restart to log route definitions, the first 8 operations per route, and the first 32 unmatched destinations in `sdgo\logs\sdgo.log` (payloads and login fields are never logged).
-- **Hook conflict with `net_probe`:** Keep **`网络诊断（发包日志）`** (`net_probe`) turned off when using **`客户端网络映射`**, since both hook `sendto`.
+- **Enable trace logging:** Set `Trace=1` (`输出网络诊断日志`) in developer settings and restart to log route definitions, the first 8 operations per route, and the first 32 unmatched destinations in `sdgo\logs\sdgo.log` (payloads and login fields are never logged).
+- **Hook conflict with `net_probe`:** Keep **`网络诊断`** (`net_probe`) turned off when using **`客户端网络映射（FRP 联机）`**, since both hook `sendto`.
 - **DNS or port updates:** Restart the client whenever `config.ini` or tunnel DNS records change.
 
 ## Technical details

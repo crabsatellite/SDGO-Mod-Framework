@@ -24,7 +24,7 @@ New map publications over **128 MiB** of native archives require the [64-bit liv
 - `.glb` works, as does `.gltf` with separate `.bin` and texture files. Limits: `64 MiB` per package file, `512 MiB` / `2048` files / `1024` objects per package. Use **glTF Separate** for large models and textures.
 - Only static triangle meshes are read (no skins, morph targets, or animations). Each material reads one base colour texture (PNG or JPEG, scaled down above `2048` px) and `baseColorFactor`; translucent materials use `alphaMode: "BLEND"`, optionally with `doubleSided`.
 - Give nodes meaningful names (for example `Floor`, `Platform_A`) for `objects[].ground`.
-- **Scale**: One model may hold ~1,000,000 vertices and triangles; the compiler splits it into nodes within the client's per-node limits (`65535` vertices, `21845` triangles). The 32-bit client has ~2 GB of memory (enable [Client LAA](client-resource-capacity.md) for extra headroom on 64-bit Windows); test larger maps before delivery.
+- **Scale**: One model may hold ~1,000,000 vertices and triangles; the compiler splits it into nodes within the client's per-node limits (`65535` vertices, `21845` triangles). The 32-bit client has ~2 GB of memory (enable [4GB Large Address Aware (LAA)](client-resource-capacity.md) for extra headroom on 64-bit Windows); test larger maps before delivery.
 
 ## 3. The look: bake lighting into the textures
 

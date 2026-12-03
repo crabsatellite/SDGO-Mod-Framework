@@ -5,7 +5,7 @@ export async function mount(root,ctx) {
  // Leaving the Manager page with an unsaved machine asks first, as switching machines here does.
  ctx.guard?.(()=>state.dirty?"「扭蛋机」当前机台有未保存修改。":"");
  const window={confirm:globalThis.confirm.bind(globalThis),prompt:globalThis.prompt.bind(globalThis),setTimeout:globalThis.setTimeout.bind(globalThis),clearTimeout:globalThis.clearTimeout.bind(globalThis),addEventListener:ctx.onWindow};
- shadow.innerHTML="<style>"+":host {\n  color-scheme: dark;\n  --bg: #080b10;\n  --surface: #101620;\n  --surface-2: #151e2a;\n  --surface-3: #1c2836;\n  --line: #273749;\n  --text: #eef5fb;\n  --muted: #8da0b2;\n  --cyan: #46dbe8;\n  --cyan-strong: #09adc1;\n  --amber: #ffba52;\n  --red: #ff6470;\n  --green: #55d899;\n  --shadow: 0 18px 60px rgb(0 0 0 / 36%);\n  font-family: Inter, \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif;\n}\n\n* {\n  box-sizing: border-box;\n}\n\nbody {\n  margin: 0;\n  min-width: 1040px;\n  min-height: 100vh;\n  color: var(--text);\n  background:\n    radial-gradient(circle at 85% 0%, rgb(24 86 105 / 20%), transparent 30rem),\n    linear-gradient(135deg, #07090d, #0b1018 55%, #080d14);\n}\n\nbutton,\ninput,\nselect {\n  font: inherit;\n}\n\nbutton,\n.button-link {\n  min-height: 38px;\n  border: 1px solid var(--line);\n  border-radius: 8px;\n  padding: 0 14px;\n  color: var(--text);\n  background: var(--surface-2);\n  cursor: pointer;\n  transition: border-color 120ms ease, background 120ms ease, transform 120ms ease;\n}\n\nbutton:hover,\n.button-link:hover {\n  border-color: #4d6a83;\n  background: var(--surface-3);\n}\n\nbutton:active {\n  transform: translateY(1px);\n}\n\nbutton:disabled {\n  opacity: .45;\n  cursor: not-allowed;\n}\n\nbutton.primary,\n.button-link.primary {\n  color: #031014;\n  border-color: var(--cyan);\n  background: var(--cyan);\n  font-weight: 700;\n}\n\nbutton.primary:hover {\n  background: #7ee9f1;\n}\n\nbutton.danger {\n  color: #ffdfe2;\n  border-color: rgb(255 100 112 / 55%);\n  background: rgb(255 100 112 / 10%);\n}\n\nbutton.success {\n  color: #dffff0;\n  border-color: rgb(85 216 153 / 55%);\n  background: rgb(85 216 153 / 10%);\n}\n\n.button-link {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  text-decoration: none;\n}\n\n.topbar {\n  height: 86px;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  padding: 0 24px;\n  border-bottom: 1px solid var(--line);\n  background: rgb(8 11 16 / 92%);\n}\n\n.topbar h1,\n.editor-heading h2,\n.section-heading h3,\n.dialog-heading h2 {\n  margin: 0;\n}\n\n.topbar h1 {\n  font-size: 23px;\n  letter-spacing: .02em;\n}\n\n.eyebrow {\n  margin: 0 0 5px;\n  color: var(--cyan);\n  font-size: 10px;\n  font-weight: 800;\n  letter-spacing: .16em;\n}\n\n.topbar-status,\n.editor-badges,\n.footer-actions,\n.editor-actions {\n  display: flex;\n  align-items: center;\n  gap: 9px;\n}\n\n.status-pill,\n.badge {\n  display: inline-flex;\n  align-items: center;\n  min-height: 25px;\n  border: 1px solid var(--line);\n  border-radius: 999px;\n  padding: 0 9px;\n  color: var(--muted);\n  background: rgb(255 255 255 / 3%);\n  font-size: 12px;\n}\n\n.status-pill.dirty {\n  color: #ffe4b7;\n  border-color: rgb(255 186 82 / 60%);\n}\n\n.status-pill.saving {\n  color: #c8faff;\n  border-color: rgb(70 219 232 / 60%);\n}\n\n.status-pill.error {\n  color: #ffd9dd;\n  border-color: rgb(255 100 112 / 60%);\n}\n\n.badge.accent {\n  color: #bff9ff;\n  border-color: rgb(70 219 232 / 45%);\n  background: rgb(70 219 232 / 8%);\n}\n\n.muted {\n  color: var(--muted);\n}\n\n.mono {\n  font-family: \"Cascadia Mono\", Consolas, monospace;\n  font-size: 12px;\n}\n\n.workspace {\n  display: grid;\n  grid-template-columns: 330px minmax(710px, 1fr);\n  height: calc(100vh - 144px);\n}\n\n.sidebar {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  border-right: 1px solid var(--line);\n  background: rgb(11 16 24 / 86%);\n}\n\n.sidebar-actions {\n  display: grid;\n  grid-template-columns: 1fr 1fr;\n  gap: 8px;\n  padding: 14px;\n}\n\n.sidebar-actions .primary {\n  grid-column: 1 / -1;\n}\n\n.tabs {\n  display: grid;\n  grid-template-columns: 1fr 1fr;\n  margin: 0 14px 13px;\n  border: 1px solid var(--line);\n  border-radius: 9px;\n  padding: 3px;\n  background: #080c12;\n}\n\n.tab {\n  border: 0;\n  background: transparent;\n}\n\n.tab.active {\n  color: #031014;\n  background: var(--cyan);\n  font-weight: 700;\n}\n\n.search-box {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  margin: 0 14px 10px;\n  color: var(--muted);\n  font-size: 12px;\n}\n\n.search-box.large {\n  margin: 0 0 12px;\n}\n\ninput,\nselect {\n  width: 100%;\n  min-height: 39px;\n  border: 1px solid var(--line);\n  border-radius: 7px;\n  outline: none;\n  padding: 8px 10px;\n  color: var(--text);\n  background: #0a1018;\n}\n\ninput:focus,\nselect:focus {\n  border-color: var(--cyan-strong);\n  box-shadow: 0 0 0 3px rgb(70 219 232 / 10%);\n}\n\ninput:disabled,\nselect:disabled {\n  color: var(--muted);\n  background: #10151d;\n}\n\ninput[type=\"checkbox\"],\ninput[type=\"radio\"] {\n  width: 16px;\n  min-height: 16px;\n  accent-color: var(--cyan);\n}\n\n.filter-row {\n  display: flex;\n  gap: 13px;\n  padding: 0 14px 10px;\n  color: var(--muted);\n  font-size: 12px;\n}\n\n.filter-row label {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n}\n\n.list-caption {\n  padding: 0 14px 8px;\n  color: var(--muted);\n  font-size: 12px;\n}\n\n.machine-list {\n  min-height: 0;\n  overflow: auto;\n  padding: 0 8px 20px;\n}\n\n.machine-card {\n  width: 100%;\n  min-height: 76px;\n  display: grid;\n  grid-template-columns: 48px 1fr auto;\n  gap: 10px;\n  align-items: center;\n  margin: 0 0 5px;\n  padding: 9px;\n  text-align: left;\n  background: transparent;\n}\n\n.machine-card.active {\n  border-color: var(--cyan);\n  background: rgb(70 219 232 / 9%);\n}\n\n.machine-card.retired {\n  opacity: .58;\n}\n\n.machine-position {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  min-height: 48px;\n  border: 1px solid var(--line);\n  border-radius: 7px;\n  background: #090e15;\n  color: var(--cyan);\n  font-weight: 800;\n}\n\n.machine-position small {\n  color: var(--muted);\n  font-size: 9px;\n  font-weight: 500;\n}\n\n.machine-copy {\n  min-width: 0;\n}\n\n.machine-copy strong,\n.machine-copy small {\n  display: block;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.machine-copy strong {\n  margin-bottom: 4px;\n  font-size: 13px;\n}\n\n.machine-copy small {\n  color: var(--muted);\n  font-size: 10px;\n}\n\n.machine-price {\n  color: #d3e2ed;\n  font-family: \"Cascadia Mono\", monospace;\n  font-size: 11px;\n}\n\n.main-panel {\n  min-width: 0;\n  overflow: auto;\n  padding: 20px 24px 60px;\n}\n\n.empty-state {\n  height: 100%;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  color: var(--muted);\n  text-align: center;\n}\n\n.empty-state h2 {\n  margin: 8px 0;\n  color: var(--text);\n}\n\n.empty-state p {\n  width: 460px;\n  line-height: 1.7;\n}\n\n.empty-mark {\n  color: var(--cyan);\n  font-size: 56px;\n  filter: drop-shadow(0 0 18px rgb(70 219 232 / 35%));\n}\n\n.hidden {\n  display: none !important;\n}\n\n.editor {\n  max-width: 1180px;\n  margin: 0 auto;\n}\n\n.editor-heading,\n.section-heading,\n.dialog-heading {\n  display: flex;\n  align-items: flex-start;\n  justify-content: space-between;\n  gap: 18px;\n}\n\n.editor-heading {\n  margin-bottom: 16px;\n}\n\n.editor-heading h2 {\n  margin-top: 9px;\n}\n\n.editor-heading p {\n  margin: 5px 0 0;\n}\n\n.panel {\n  margin-bottom: 16px;\n  border: 1px solid var(--line);\n  border-radius: 12px;\n  padding: 18px;\n  background: linear-gradient(145deg, rgb(18 26 37 / 94%), rgb(12 18 27 / 94%));\n  box-shadow: 0 8px 28px rgb(0 0 0 / 15%);\n}\n\n.form-grid {\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 13px;\n}\n\n.form-grid label,\n.form-stack label,\n.read-only-field {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  color: #aebdca;\n  font-size: 12px;\n}\n\n.read-only-field strong {\n  min-height: 39px;\n  display: flex;\n  align-items: center;\n  border: 1px solid var(--line);\n  border-radius: 7px;\n  padding: 0 11px;\n  color: #d9e7f2;\n  background: rgb(255 255 255 / 2%);\n  font-weight: 600;\n}\n\n.form-grid .span-2 {\n  grid-column: span 2;\n}\n\n.form-grid small {\n  color: var(--muted);\n  line-height: 1.4;\n}\n\n.check-field {\n  flex-direction: row !important;\n  align-items: center;\n  align-self: end;\n  min-height: 39px;\n}\n\n.section-heading {\n  align-items: center;\n  margin-bottom: 10px;\n}\n\n.section-heading h3 {\n  font-size: 17px;\n}\n\n.section-note {\n  margin: 0 0 14px;\n  color: var(--muted);\n  font-size: 12px;\n  line-height: 1.6;\n}\n\n.weight-total {\n  border: 1px solid var(--line);\n  border-radius: 8px;\n  padding: 8px 12px;\n  color: var(--amber);\n  font-family: \"Cascadia Mono\", monospace;\n  font-size: 12px;\n}\n\n.weight-total.valid {\n  color: var(--green);\n  border-color: rgb(85 216 153 / 45%);\n}\n\n.entry-table {\n  display: flex;\n  flex-direction: column;\n  gap: 7px;\n}\n\n.entry-row {\n  display: grid;\n  grid-template-columns: 38px 54px minmax(190px, 1.6fr) minmax(150px, .8fr) minmax(130px, .7fr) 38px;\n  gap: 8px;\n  align-items: center;\n  border: 1px solid var(--line);\n  border-radius: 9px;\n  padding: 8px;\n  background: rgb(5 10 16 / 46%);\n}\n\n.entry-row.custom-row {\n  grid-template-columns: 38px 54px minmax(180px, 1.4fr) repeat(4, minmax(82px, .7fr)) 78px 38px;\n}\n\n.entry-index {\n  color: var(--cyan);\n  font-family: \"Cascadia Mono\", monospace;\n  font-weight: 800;\n  text-align: center;\n}\n\n.unit-thumb,\n.unit-placeholder {\n  width: 52px;\n  height: 52px;\n  border: 1px solid var(--line);\n  border-radius: 7px;\n  object-fit: contain;\n  background:\n    linear-gradient(135deg, rgb(70 219 232 / 9%), transparent),\n    #080c12;\n}\n\n.unit-placeholder {\n  display: grid;\n  place-items: center;\n  color: #4f6477;\n  font-size: 20px;\n}\n\n.unit-select-button {\n  min-width: 0;\n  height: 52px;\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  justify-content: center;\n  text-align: left;\n}\n\n.unit-select-button strong,\n.unit-select-button small {\n  width: 100%;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.unit-select-button small {\n  color: var(--muted);\n}\n\n.mini-field {\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  color: var(--muted);\n  font-size: 9px;\n  text-transform: uppercase;\n}\n\n.mini-field input {\n  min-height: 34px;\n  padding: 6px 8px;\n}\n\n.weight-input-row {\n  display: grid;\n  grid-template-columns: minmax(72px, 1fr) 58px;\n  gap: 6px;\n  align-items: center;\n}\n\n.slot-percent {\n  color: var(--cyan);\n  font-family: \"Cascadia Mono\", monospace;\n  font-size: 11px;\n  text-align: right;\n}\n\n.entry-advanced {\n  min-width: 0;\n  border: 1px solid var(--line);\n  border-radius: 7px;\n  padding: 7px 9px;\n  color: var(--muted);\n  font-size: 10px;\n  line-height: 1.45;\n}\n\n.entry-advanced summary {\n  color: #b7c8d6;\n  cursor: pointer;\n}\n\n.entry-advanced span {\n  display: block;\n  margin-top: 4px;\n}\n\n.remove-entry,\n.icon-button {\n  width: 36px;\n  min-height: 36px;\n  padding: 0;\n  border-radius: 50%;\n}\n\n.rules-heading {\n  margin-top: 24px;\n}\n\n.rules-grid {\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 8px;\n}\n\n.rule-card {\n  border: 1px solid var(--line);\n  border-radius: 9px;\n  padding: 10px;\n  background: rgb(5 10 16 / 46%);\n}\n\n.rule-card h4 {\n  margin: 0 0 8px;\n  color: var(--cyan);\n}\n\n.rule-card label {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  margin-top: 7px;\n  color: var(--muted);\n  font-size: 10px;\n}\n\n.rule-card .inline-check {\n  flex-direction: row;\n  align-items: center;\n}\n\n.notice {\n  border: 1px solid var(--line);\n  border-radius: 8px;\n  padding: 10px 12px;\n  color: #b7c8d6;\n  background: rgb(255 255 255 / 3%);\n  font-size: 12px;\n  line-height: 1.55;\n}\n\n.notice.error {\n  margin-bottom: 14px;\n  color: #ffdadd;\n  border-color: rgb(255 100 112 / 48%);\n  background: rgb(255 100 112 / 8%);\n}\n\n.footerbar {\n  height: 58px;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 20px;\n  padding: 0 18px;\n  border-top: 1px solid var(--line);\n  background: #090d13;\n}\n\n.footerbar > div:first-child {\n  min-width: 0;\n  flex: 1;\n}\n\n.footer-actions {\n  flex-shrink: 0;\n}\n\n#catalog-path {\n  display: block;\n  max-width: 100%;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\ndialog {\n  width: min(720px, calc(100vw - 48px));\n  max-height: calc(100vh - 48px);\n  border: 1px solid #395068;\n  border-radius: 14px;\n  padding: 0;\n  color: var(--text);\n  background: #101720;\n  box-shadow: var(--shadow);\n}\n\ndialog::backdrop {\n  background: rgb(1 4 8 / 74%);\n  backdrop-filter: blur(4px);\n}\n\n.dialog-card {\n  display: flex;\n  flex-direction: column;\n  max-height: calc(100vh - 50px);\n}\n\n.dialog-heading,\n.dialog-actions {\n  padding: 17px 18px;\n  border-bottom: 1px solid var(--line);\n}\n\n.dialog-actions {\n  display: flex;\n  justify-content: flex-end;\n  gap: 8px;\n  border-top: 1px solid var(--line);\n  border-bottom: 0;\n}\n\n.dialog-body {\n  min-height: 0;\n  overflow: auto;\n  padding: 18px;\n}\n\n.form-stack {\n  display: flex;\n  flex-direction: column;\n  gap: 13px;\n}\n\n.unit-dialog-card {\n  width: min(980px, calc(100vw - 48px));\n}\n\n#unit-dialog {\n  width: min(980px, calc(100vw - 48px));\n}\n\n.unit-grid {\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 8px;\n}\n\n.unit-card {\n  min-width: 0;\n  height: auto;\n  display: grid;\n  grid-template-columns: 64px 1fr;\n  gap: 9px;\n  padding: 8px;\n  text-align: left;\n}\n\n.unit-card .unit-thumb,\n.unit-card .unit-placeholder {\n  width: 64px;\n  height: 64px;\n}\n\n.unit-card-copy {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  justify-content: center;\n}\n\n.unit-card-copy strong,\n.unit-card-copy small {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.unit-card-copy small {\n  margin-top: 5px;\n  color: var(--muted);\n}\n\n.result-content {\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n  color: #c8d7e3;\n  font-family: \"Cascadia Mono\", \"Microsoft YaHei UI\", monospace;\n  font-size: 12px;\n  line-height: 1.65;\n}\n\n.unit-choice { min-width: 0; display: flex; flex-direction: column; gap: 5px; }\n.unit-choice .unit-select-button { width: 100%; }\n.portrait-open { align-self: flex-start; padding: 4px 8px; font-size: 11px; color: #8ae6e8; }\n.portrait-dialog-card { width: 100%; }\n#portrait-dialog { width: min(1160px, calc(100vw - 48px)); max-width: 98vw; }\n#portrait-dialog .dialog-heading, #portrait-dialog .dialog-actions { flex-shrink: 0; }\n.portrait-toolbar { display: flex; gap: 16px; align-items: flex-end; margin: 16px 0; flex-wrap: wrap; }\n.portrait-toolbar label { display: flex; gap: 8px; align-items: center; }\n.portrait-upload-label input { width: 240px; }\n.portrait-workspace { display: grid; grid-template-columns: minmax(360px, 1fr) 366px; gap: 24px; }\n#portrait-canvas { display: block; width: 100%; height: auto; border: 1px solid #405264; border-radius: 7px; cursor: move; touch-action: none; }\n.portrait-zoom-label { display: flex; align-items: center; gap: 12px; margin-top: 12px; font-size: 13px; }\n#portrait-zoom { flex: 1; }\n#portrait-zoom-value { min-width: 50px; }\n.portrait-preview-panel h3 { margin-top: 0; font-size: 14px; }\n#portrait-preview { width: 366px; height: 214px; max-width: 100%; object-fit: contain; image-rendering: auto; background: #17232c; }\n.portrait-preview-panel .inline-check { margin-top: 20px; }\n#portrait-error { margin-top: 14px; color: #ffbdb5; border-color: #a64f43; }\n@media (max-width: 900px) {\n  .portrait-workspace { grid-template-columns: 1fr; }\n  #portrait-dialog { width: 94vw; }\n}\n\n.toast {\n  position: fixed;\n  right: 20px;\n  bottom: 76px;\n  z-index: 100;\n  max-width: 430px;\n  border: 1px solid rgb(70 219 232 / 45%);\n  border-radius: 9px;\n  padding: 12px 15px;\n  color: #dffcff;\n  background: #10232a;\n  box-shadow: var(--shadow);\n}\n\n@media (max-width: 1180px) {\n  .form-grid {\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n  }\n\n  .rules-grid {\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n  }\n\n  .entry-row {\n    grid-template-columns: 34px 52px minmax(160px, 1.4fr) minmax(140px, .8fr) minmax(118px, .7fr) 36px;\n  }\n\n  .unit-grid {\n    grid-template-columns: repeat(3, minmax(0, 1fr));\n  }\n}\n\n:host { display:block; } .topbar { display:none; }\n/* Inside the Manager: the list and the editor scroll on their own within one screen, the editor's\n   heading and actions stay at its top, and the footer (save state, export and apply) stays in view. */\n.workspace { height: calc(100vh - var(--mm-sticky-top, 150px) - 58px); min-height: 480px; border: 1px solid var(--line); border-bottom: 0; }\n.main-panel { padding-top: 0; }\n.editor-heading { position: sticky; top: 0; z-index: 5; margin: 0 -24px 16px; padding: 16px 24px 12px; background: rgb(10 15 22 / 97%); border-bottom: 1px solid var(--line); }\n.empty-state { padding-top: 20px; }\n.footerbar { position: sticky; bottom: 0; z-index: 6; height: auto; min-height: 58px; padding: 8px 18px; border: 1px solid var(--line); }\n.footer-status { display: flex; flex-direction: column; gap: 3px; min-width: 0; }\n.footer-status > div { display: flex; align-items: center; gap: 10px; min-width: 0; }\n.footer-hint { color: var(--muted); font-size: 12px; }\n#save-state { flex: none; white-space: nowrap; }\n"+"</style>"+"<span id=\"revision\" hidden></span>\n\n  <div class=\"workspace\">\n    <aside class=\"sidebar\">\n      <div class=\"sidebar-actions\">\n        <button id=\"new-machine\" class=\"primary\">＋ 新建机台</button>\n        <button id=\"import-button\">导入配置</button>\n        <input id=\"import-file\" type=\"file\" accept=\"application/json,.json\" hidden>\n        <a class=\"button-link\" href=\"/api/catalog/download\">下载目录 JSON</a>\n      </div>\n\n      <div class=\"tabs\" role=\"tablist\" aria-label=\"机台类型\">\n        <button class=\"tab active\" data-kind=\"fixed_machines\" role=\"tab\">固定扭蛋</button>\n        <button class=\"tab\" data-kind=\"custom_machines\" role=\"tab\">自定义扭蛋</button>\n      </div>\n\n      <label class=\"search-box\">\n        <span>搜索</span>\n        <input id=\"machine-search\" type=\"search\" placeholder=\"名称或 Machine ID\">\n      </label>\n\n      <div class=\"filter-row\">\n        <label><input type=\"radio\" name=\"machine-filter\" value=\"all\" checked> 全部</label>\n        <label><input type=\"radio\" name=\"machine-filter\" value=\"enabled\"> 启用</label>\n        <label><input type=\"radio\" name=\"machine-filter\" value=\"retired\"> 下架</label>\n      </div>\n\n      <div id=\"machine-count\" class=\"list-caption\">正在读取…</div>\n      <nav id=\"machine-list\" class=\"machine-list\" aria-label=\"机台列表\"></nav>\n    </aside>\n\n    <main class=\"main-panel\">\n      <section id=\"empty-state\" class=\"empty-state\">\n        <div class=\"empty-mark\">◉</div>\n        <h2>选择一台扭蛋机</h2>\n        <p>可以修改价格、机体、权重与显示位置，也可以从原生 Pattern 或现有机台复制新建。</p>\n      </section>\n\n      <form id=\"editor\" class=\"editor hidden\">\n        <div class=\"editor-heading\">\n          <div>\n            <div class=\"editor-badges\">\n              <span id=\"editor-kind\" class=\"badge\"></span>\n              <span id=\"editor-location\" class=\"badge accent\"></span>\n              <span id=\"editor-owner\" class=\"badge\"></span>\n            </div>\n            <h2 id=\"editor-title\">机台</h2>\n            <p id=\"editor-subtitle\" class=\"muted\"></p>\n          </div>\n          <div class=\"editor-actions\">\n            <button id=\"restore-machine\" type=\"button\" class=\"success hidden\">恢复上架</button>\n            <button id=\"retire-machine\" type=\"button\" class=\"danger\">下架并保留 ID</button>\n            <button id=\"save-machine\" type=\"submit\" class=\"primary\">保存配置</button>\n          </div>\n        </div>\n\n        <div id=\"editor-error\" class=\"notice error hidden\" role=\"alert\"></div>\n\n        <section class=\"panel\">\n          <div class=\"form-grid\">\n            <label>\n              <span>Machine ID</span>\n              <input id=\"field-id\" type=\"number\" min=\"1\" required>\n            </label>\n            <label>\n              <span>配置顺序</span>\n              <input id=\"field-position\" type=\"number\" min=\"1\" required>\n              <small id=\"position-help\">固定机在游戏中倒序显示；上方显示实际页码和格位。</small>\n            </label>\n            <label class=\"span-2\">\n              <span>显示名称</span>\n              <input id=\"field-name\" type=\"text\" maxlength=\"100\" required>\n            </label>\n            <label>\n              <span>价格</span>\n              <input id=\"field-price\" type=\"number\" min=\"0\" required>\n            </label>\n            <label>\n              <span>货币</span>\n              <select id=\"field-currency\"></select>\n            </label>\n            <div class=\"read-only-field\">\n              <span>来源</span>\n              <strong id=\"field-owner-label\">—</strong>\n            </div>\n            <div class=\"read-only-field\">\n              <span>抽取方式</span>\n              <strong id=\"field-policy-label\">—</strong>\n            </div>\n            <label class=\"check-field\">\n              <input id=\"field-enabled\" type=\"checkbox\">\n              <span>启用机台</span>\n            </label>\n          </div>\n        </section>\n\n        <section id=\"fixed-editor\" class=\"panel\">\n          <div class=\"section-heading\">\n            <div>\n              <p class=\"eyebrow\">FIXED CAPSULE</p>\n              <h3>六格机体与权重</h3>\n            </div>\n            <div id=\"weight-total\" class=\"weight-total\">合计 0 / 1000</div>\n          </div>\n          <p class=\"section-note\">固定机当前运行时仅支持 GP。Machine ID 与显示位置分开保存；每页 8 台。</p>\n          <div id=\"fixed-slots\" class=\"entry-table\"></div>\n        </section>\n\n        <section id=\"custom-editor\" class=\"panel hidden\">\n          <div class=\"section-heading\">\n            <div>\n              <p class=\"eyebrow\">CUSTOM CAPSULE</p>\n              <h3>候选机体</h3>\n            </div>\n            <button id=\"add-candidate\" type=\"button\">＋ 添加候选</button>\n          </div>\n          <p class=\"section-note\">原生规则是 6 个基础格与 2 个扩展格。候选 SR 数量不等于槽位数量；每个候选保留自己的权重、累积、加价和重置参数。</p>\n          <p class=\"section-note\">保留原生基础候选。新增候选只允许 SR，或完全没有设计图的 SS；有设计图的 SS 不加入自定义池。</p>\n          <div id=\"custom-candidates\" class=\"entry-table\"></div>\n\n          <div class=\"section-heading rules-heading\">\n            <div>\n              <p class=\"eyebrow\">SLOT RULES</p>\n              <h3>八格选择限制</h3>\n            </div>\n          </div>\n          <div id=\"slot-rules\" class=\"rules-grid\"></div>\n        </section>\n      </form>\n    </main>\n  </div>\n\n  <footer class=\"footerbar\">\n    <div class=\"footer-status\">\n      <div><span id=\"save-state\" class=\"status-pill clean\">已同步</span><span class=\"footer-hint\">「保存配置」只保存到目录；「导入到游戏」才写入客户端和服务端（先关闭游戏）。导出、编译只生成文件，不安装。</span></div>\n      <span id=\"catalog-path\" class=\"mono muted\"></span>\n    </div>\n    <div class=\"footer-actions\">\n      <button id=\"initialize-button\">初始化缺失取得路线</button>\n      <button id=\"compile-button\">编译客户端 Overlay</button>\n      <button id=\"export-button\" class=\"primary\">导出客户端 / 服务端配置</button>\n      <button id=\"apply-button\" class=\"success\">导入到游戏</button>\n    </div>\n  </footer>\n\n  <dialog id=\"new-dialog\">\n    <div class=\"dialog-card\">\n      <div class=\"dialog-heading\">\n        <div>\n          <p class=\"eyebrow\">NEW MACHINE</p>\n          <h2>从模板新建机台</h2>\n        </div>\n        <button class=\"icon-button\" type=\"button\" data-close-dialog=\"new-dialog\" aria-label=\"关闭\">×</button>\n      </div>\n      <div class=\"dialog-body form-stack\">\n        <label>\n          <span>创建方式</span>\n          <select id=\"new-method\"></select>\n        </label>\n        <label>\n          <span>Pattern / 来源机台</span>\n          <select id=\"new-template\"></select>\n        </label>\n        <div id=\"new-template-note\" class=\"notice\"></div>\n        <div class=\"form-grid\">\n          <label>\n            <span>新 Machine ID</span>\n            <input id=\"new-id\" type=\"number\" min=\"1\" required>\n          </label>\n          <label>\n            <span>插入位置</span>\n            <input id=\"new-position\" type=\"number\" min=\"1\" required>\n          </label>\n          <label class=\"span-2\">\n            <span>显示名称</span>\n            <input id=\"new-name\" type=\"text\" maxlength=\"100\" required>\n          </label>\n        </div>\n      </div>\n      <div class=\"dialog-actions\">\n        <button type=\"button\" data-close-dialog=\"new-dialog\">取消</button>\n        <button id=\"create-draft\" type=\"button\" class=\"primary\">打开新机台草稿</button>\n      </div>\n    </div>\n  </dialog>\n\n  <dialog id=\"unit-dialog\">\n    <div class=\"dialog-card unit-dialog-card\">\n      <div class=\"dialog-heading\">\n        <div>\n          <p class=\"eyebrow\">UNIT PICKER</p>\n          <h2>选择机体</h2>\n        </div>\n        <button class=\"icon-button\" type=\"button\" data-close-dialog=\"unit-dialog\" aria-label=\"关闭\">×</button>\n      </div>\n      <div class=\"dialog-body\">\n        <label class=\"search-box large\">\n          <span>搜索机体</span>\n          <input id=\"unit-search\" type=\"search\" placeholder=\"机体名称、ID 或等级\">\n        </label>\n        <div id=\"unit-result-count\" class=\"list-caption\"></div>\n        <div id=\"unit-grid\" class=\"unit-grid\"></div>\n      </div>\n    </div>\n  </dialog>\n\n  <dialog id=\"portrait-dialog\">\n    <div class=\"dialog-card portrait-dialog-card\">\n      <div class=\"dialog-heading\">\n        <div><p class=\"eyebrow\">PORTRAIT</p><h2 id=\"portrait-title\">头像 PNG 与取景</h2></div>\n        <button id=\"portrait-close\" class=\"icon-button\" type=\"button\" aria-label=\"关闭\">×</button>\n      </div>\n      <div class=\"dialog-body\">\n        <p class=\"notice\">上传处理好的 PNG，拖动取景框并调整缩放。原生边框、等级条和稀有剪影自动合成；保存后此机体在所有机台同步使用。</p>\n        <div class=\"portrait-toolbar\">\n          <label>图片姿态 <select id=\"portrait-variant\"><option value=\"0\">姿态 1</option><option value=\"1\">姿态 2</option></select></label>\n          <label class=\"portrait-upload-label\">上传 PNG <input id=\"portrait-file\" type=\"file\" accept=\"image/png,.png\"></label>\n          <button id=\"portrait-fit\" type=\"button\">重置取景</button>\n        </div>\n        <div class=\"portrait-workspace\">\n          <div>\n            <canvas id=\"portrait-canvas\" width=\"720\" height=\"440\" aria-label=\"拖动头像取景框\"></canvas>\n            <label class=\"portrait-zoom-label\">放大取景 <input id=\"portrait-zoom\" type=\"range\" min=\"100\" max=\"800\" step=\"1\" value=\"100\"><output id=\"portrait-zoom-value\">1.00×</output></label>\n            <p id=\"portrait-source-info\" class=\"list-caption\">选择 PNG 后开始取景</p>\n          </div>\n          <aside class=\"portrait-preview-panel\">\n            <h3>游戏内卡片预览</h3>\n            <img id=\"portrait-preview\" alt=\"原生扭蛋卡预览\" width=\"366\" height=\"214\" class=\"hidden\">\n            <p id=\"portrait-preview-status\" class=\"list-caption\">配置客户端素材后可预览完整原生卡片。</p>\n            <label class=\"inline-check\"><input id=\"portrait-both\" type=\"checkbox\"> 两个姿态使用此 PNG 和取景</label>\n            <p class=\"list-caption\">仅替换机体图片，价格和抽取概率不变。恢复原图只作用于当前姿态。</p>\n          </aside>\n        </div>\n        <div id=\"portrait-error\" class=\"notice error hidden\" role=\"alert\"></div>\n      </div>\n      <div class=\"dialog-actions\">\n        <button id=\"portrait-reset\" type=\"button\">恢复原图</button>\n        <button id=\"portrait-save\" type=\"button\" class=\"primary\">保存头像与取景</button>\n      </div>\n    </div>\n  </dialog>\n\n  <dialog id=\"result-dialog\">\n    <div class=\"dialog-card result-card\">\n      <div class=\"dialog-heading\">\n        <div>\n          <p class=\"eyebrow\">RESULT</p>\n          <h2 id=\"result-title\">操作完成</h2>\n        </div>\n        <button class=\"icon-button\" type=\"button\" data-close-dialog=\"result-dialog\" aria-label=\"关闭\">×</button>\n      </div>\n      <div id=\"result-content\" class=\"dialog-body result-content\"></div>\n      <div class=\"dialog-actions\">\n        <button type=\"button\" class=\"primary\" data-close-dialog=\"result-dialog\">知道了</button>\n      </div>\n    </div>\n  </dialog>\n\n  <div id=\"toast\" class=\"toast hidden\" role=\"status\"></div>";
+ shadow.innerHTML="<style>"+":host {\n  color-scheme: dark;\n  --bg: #080b10;\n  --surface: #101620;\n  --surface-2: #151e2a;\n  --surface-3: #1c2836;\n  --line: #273749;\n  --text: #eef5fb;\n  --muted: #8da0b2;\n  --cyan: #46dbe8;\n  --cyan-strong: #09adc1;\n  --amber: #ffba52;\n  --red: #ff6470;\n  --green: #55d899;\n  --shadow: 0 18px 60px rgb(0 0 0 / 36%);\n  font-family: Inter, \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif;\n}\n\n* {\n  box-sizing: border-box;\n}\n\nbody {\n  margin: 0;\n  min-width: 1040px;\n  min-height: 100vh;\n  color: var(--text);\n  background:\n    radial-gradient(circle at 85% 0%, rgb(24 86 105 / 20%), transparent 30rem),\n    linear-gradient(135deg, #07090d, #0b1018 55%, #080d14);\n}\n\nbutton,\ninput,\nselect {\n  font: inherit;\n}\n\nbutton,\n.button-link {\n  min-height: 38px;\n  border: 1px solid var(--line);\n  border-radius: 8px;\n  padding: 0 14px;\n  color: var(--text);\n  background: var(--surface-2);\n  cursor: pointer;\n  transition: border-color 120ms ease, background 120ms ease, transform 120ms ease;\n}\n\nbutton:hover,\n.button-link:hover {\n  border-color: #4d6a83;\n  background: var(--surface-3);\n}\n\nbutton:active {\n  transform: translateY(1px);\n}\n\nbutton:disabled {\n  opacity: .45;\n  cursor: not-allowed;\n}\n\nbutton.primary,\n.button-link.primary {\n  color: #031014;\n  border-color: var(--cyan);\n  background: var(--cyan);\n  font-weight: 700;\n}\n\nbutton.primary:hover {\n  background: #7ee9f1;\n}\n\nbutton.danger {\n  color: #ffdfe2;\n  border-color: rgb(255 100 112 / 55%);\n  background: rgb(255 100 112 / 10%);\n}\n\nbutton.success {\n  color: #dffff0;\n  border-color: rgb(85 216 153 / 55%);\n  background: rgb(85 216 153 / 10%);\n}\n\n.button-link {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  text-decoration: none;\n}\n\n.topbar {\n  height: 86px;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  padding: 0 24px;\n  border-bottom: 1px solid var(--line);\n  background: rgb(8 11 16 / 92%);\n}\n\n.topbar h1,\n.editor-heading h2,\n.section-heading h3,\n.dialog-heading h2 {\n  margin: 0;\n}\n\n.topbar h1 {\n  font-size: 23px;\n  letter-spacing: .02em;\n}\n\n.eyebrow {\n  margin: 0 0 5px;\n  color: var(--cyan);\n  font-size: 10px;\n  font-weight: 800;\n  letter-spacing: .16em;\n}\n\n.topbar-status,\n.editor-badges,\n.footer-actions,\n.editor-actions {\n  display: flex;\n  align-items: center;\n  gap: 9px;\n}\n\n.status-pill,\n.badge {\n  display: inline-flex;\n  align-items: center;\n  min-height: 25px;\n  border: 1px solid var(--line);\n  border-radius: 999px;\n  padding: 0 9px;\n  color: var(--muted);\n  background: rgb(255 255 255 / 3%);\n  font-size: 12px;\n}\n\n.status-pill.dirty {\n  color: #ffe4b7;\n  border-color: rgb(255 186 82 / 60%);\n}\n\n.status-pill.saving {\n  color: #c8faff;\n  border-color: rgb(70 219 232 / 60%);\n}\n\n.status-pill.error {\n  color: #ffd9dd;\n  border-color: rgb(255 100 112 / 60%);\n}\n\n.badge.accent {\n  color: #bff9ff;\n  border-color: rgb(70 219 232 / 45%);\n  background: rgb(70 219 232 / 8%);\n}\n\n.muted {\n  color: var(--muted);\n}\n\n.mono {\n  font-family: \"Cascadia Mono\", Consolas, monospace;\n  font-size: 12px;\n}\n\n.workspace {\n  display: grid;\n  grid-template-columns: 330px minmax(710px, 1fr);\n  height: calc(100vh - 144px);\n}\n\n.sidebar {\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  border-right: 1px solid var(--line);\n  background: rgb(11 16 24 / 86%);\n}\n\n.sidebar-actions {\n  display: grid;\n  grid-template-columns: 1fr 1fr;\n  gap: 8px;\n  padding: 14px;\n}\n\n.sidebar-actions .primary {\n  grid-column: 1 / -1;\n}\n\n.tabs {\n  display: grid;\n  grid-template-columns: 1fr 1fr;\n  margin: 0 14px 13px;\n  border: 1px solid var(--line);\n  border-radius: 9px;\n  padding: 3px;\n  background: #080c12;\n}\n\n.tab {\n  border: 0;\n  background: transparent;\n}\n\n.tab.active {\n  color: #031014;\n  background: var(--cyan);\n  font-weight: 700;\n}\n\n.search-box {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  margin: 0 14px 10px;\n  color: var(--muted);\n  font-size: 12px;\n}\n\n.search-box.large {\n  margin: 0 0 12px;\n}\n\ninput,\nselect {\n  width: 100%;\n  min-height: 39px;\n  border: 1px solid var(--line);\n  border-radius: 7px;\n  outline: none;\n  padding: 8px 10px;\n  color: var(--text);\n  background: #0a1018;\n}\n\ninput:focus,\nselect:focus {\n  border-color: var(--cyan-strong);\n  box-shadow: 0 0 0 3px rgb(70 219 232 / 10%);\n}\n\ninput:disabled,\nselect:disabled {\n  color: var(--muted);\n  background: #10151d;\n}\n\ninput[type=\"checkbox\"],\ninput[type=\"radio\"] {\n  width: 16px;\n  min-height: 16px;\n  accent-color: var(--cyan);\n}\n\n.filter-row {\n  display: flex;\n  gap: 13px;\n  padding: 0 14px 10px;\n  color: var(--muted);\n  font-size: 12px;\n}\n\n.filter-row label {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n}\n\n.list-caption {\n  padding: 0 14px 8px;\n  color: var(--muted);\n  font-size: 12px;\n}\n\n.machine-list {\n  min-height: 0;\n  overflow: auto;\n  padding: 0 8px 20px;\n}\n\n.machine-card {\n  width: 100%;\n  min-height: 76px;\n  display: grid;\n  grid-template-columns: 48px 1fr auto;\n  gap: 10px;\n  align-items: center;\n  margin: 0 0 5px;\n  padding: 9px;\n  text-align: left;\n  background: transparent;\n}\n\n.machine-card.active {\n  border-color: var(--cyan);\n  background: rgb(70 219 232 / 9%);\n}\n\n.machine-card.retired {\n  opacity: .58;\n}\n\n.machine-position {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  min-height: 48px;\n  border: 1px solid var(--line);\n  border-radius: 7px;\n  background: #090e15;\n  color: var(--cyan);\n  font-weight: 800;\n}\n\n.machine-position small {\n  color: var(--muted);\n  font-size: 9px;\n  font-weight: 500;\n}\n\n.machine-copy {\n  min-width: 0;\n}\n\n.machine-copy strong,\n.machine-copy small {\n  display: block;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.machine-copy strong {\n  margin-bottom: 4px;\n  font-size: 13px;\n}\n\n.machine-copy small {\n  color: var(--muted);\n  font-size: 10px;\n}\n\n.machine-price {\n  color: #d3e2ed;\n  font-family: \"Cascadia Mono\", monospace;\n  font-size: 11px;\n}\n\n.main-panel {\n  min-width: 0;\n  overflow: auto;\n  padding: 20px 24px 60px;\n}\n\n.empty-state {\n  height: 100%;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  color: var(--muted);\n  text-align: center;\n}\n\n.empty-state h2 {\n  margin: 8px 0;\n  color: var(--text);\n}\n\n.empty-state p {\n  width: 460px;\n  line-height: 1.7;\n}\n\n.empty-mark {\n  color: var(--cyan);\n  font-size: 56px;\n  filter: drop-shadow(0 0 18px rgb(70 219 232 / 35%));\n}\n\n.hidden {\n  display: none !important;\n}\n\n.editor {\n  max-width: 1180px;\n  margin: 0 auto;\n}\n\n.editor-heading,\n.section-heading,\n.dialog-heading {\n  display: flex;\n  align-items: flex-start;\n  justify-content: space-between;\n  gap: 18px;\n}\n\n.editor-heading {\n  margin-bottom: 16px;\n}\n\n.editor-heading h2 {\n  margin-top: 9px;\n}\n\n.editor-heading p {\n  margin: 5px 0 0;\n}\n\n.panel {\n  margin-bottom: 16px;\n  border: 1px solid var(--line);\n  border-radius: 12px;\n  padding: 18px;\n  background: linear-gradient(145deg, rgb(18 26 37 / 94%), rgb(12 18 27 / 94%));\n  box-shadow: 0 8px 28px rgb(0 0 0 / 15%);\n}\n\n.form-grid {\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 13px;\n}\n\n.form-grid label,\n.form-stack label,\n.read-only-field {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  color: #aebdca;\n  font-size: 12px;\n}\n\n.read-only-field strong {\n  min-height: 39px;\n  display: flex;\n  align-items: center;\n  border: 1px solid var(--line);\n  border-radius: 7px;\n  padding: 0 11px;\n  color: #d9e7f2;\n  background: rgb(255 255 255 / 2%);\n  font-weight: 600;\n}\n\n.form-grid .span-2 {\n  grid-column: span 2;\n}\n\n.form-grid small {\n  color: var(--muted);\n  line-height: 1.4;\n}\n\n.check-field {\n  flex-direction: row !important;\n  align-items: center;\n  align-self: end;\n  min-height: 39px;\n}\n\n.section-heading {\n  align-items: center;\n  margin-bottom: 10px;\n}\n\n.section-heading h3 {\n  font-size: 17px;\n}\n\n.section-note {\n  margin: 0 0 14px;\n  color: var(--muted);\n  font-size: 12px;\n  line-height: 1.6;\n}\n\n.weight-total {\n  border: 1px solid var(--line);\n  border-radius: 8px;\n  padding: 8px 12px;\n  color: var(--amber);\n  font-family: \"Cascadia Mono\", monospace;\n  font-size: 12px;\n}\n\n.weight-total.valid {\n  color: var(--green);\n  border-color: rgb(85 216 153 / 45%);\n}\n\n.entry-table {\n  display: flex;\n  flex-direction: column;\n  gap: 7px;\n}\n\n.entry-row {\n  display: grid;\n  grid-template-columns: 38px 54px minmax(190px, 1.6fr) minmax(150px, .8fr) minmax(130px, .7fr) 38px;\n  gap: 8px;\n  align-items: center;\n  border: 1px solid var(--line);\n  border-radius: 9px;\n  padding: 8px;\n  background: rgb(5 10 16 / 46%);\n}\n\n.entry-row.custom-row {\n  grid-template-columns: 38px 54px minmax(180px, 1.4fr) repeat(4, minmax(82px, .7fr)) 78px 38px;\n}\n\n.entry-index {\n  color: var(--cyan);\n  font-family: \"Cascadia Mono\", monospace;\n  font-weight: 800;\n  text-align: center;\n}\n\n.unit-thumb,\n.unit-placeholder {\n  width: 52px;\n  height: 52px;\n  border: 1px solid var(--line);\n  border-radius: 7px;\n  object-fit: contain;\n  background:\n    linear-gradient(135deg, rgb(70 219 232 / 9%), transparent),\n    #080c12;\n}\n\n.unit-placeholder {\n  display: grid;\n  place-items: center;\n  color: #4f6477;\n  font-size: 20px;\n}\n\n.unit-select-button {\n  min-width: 0;\n  height: 52px;\n  display: flex;\n  flex-direction: column;\n  align-items: flex-start;\n  justify-content: center;\n  text-align: left;\n}\n\n.unit-select-button strong,\n.unit-select-button small {\n  width: 100%;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.unit-select-button small {\n  color: var(--muted);\n}\n\n.mini-field {\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  color: var(--muted);\n  font-size: 9px;\n  text-transform: uppercase;\n}\n\n.mini-field input {\n  min-height: 34px;\n  padding: 6px 8px;\n}\n\n.weight-input-row {\n  display: grid;\n  grid-template-columns: minmax(72px, 1fr) 58px;\n  gap: 6px;\n  align-items: center;\n}\n\n.slot-percent {\n  color: var(--cyan);\n  font-family: \"Cascadia Mono\", monospace;\n  font-size: 11px;\n  text-align: right;\n}\n\n.entry-advanced {\n  min-width: 0;\n  border: 1px solid var(--line);\n  border-radius: 7px;\n  padding: 7px 9px;\n  color: var(--muted);\n  font-size: 10px;\n  line-height: 1.45;\n}\n\n.entry-advanced summary {\n  color: #b7c8d6;\n  cursor: pointer;\n}\n\n.entry-advanced span {\n  display: block;\n  margin-top: 4px;\n}\n\n.remove-entry,\n.icon-button {\n  width: 36px;\n  min-height: 36px;\n  padding: 0;\n  border-radius: 50%;\n}\n\n.rules-heading {\n  margin-top: 24px;\n}\n\n.rules-grid {\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 8px;\n}\n\n.rule-card {\n  border: 1px solid var(--line);\n  border-radius: 9px;\n  padding: 10px;\n  background: rgb(5 10 16 / 46%);\n}\n\n.rule-card h4 {\n  margin: 0 0 8px;\n  color: var(--cyan);\n}\n\n.rule-card label {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  margin-top: 7px;\n  color: var(--muted);\n  font-size: 10px;\n}\n\n.rule-card .inline-check {\n  flex-direction: row;\n  align-items: center;\n}\n\n.notice {\n  border: 1px solid var(--line);\n  border-radius: 8px;\n  padding: 10px 12px;\n  color: #b7c8d6;\n  background: rgb(255 255 255 / 3%);\n  font-size: 12px;\n  line-height: 1.55;\n}\n\n.notice.error {\n  margin-bottom: 14px;\n  color: #ffdadd;\n  border-color: rgb(255 100 112 / 48%);\n  background: rgb(255 100 112 / 8%);\n}\n\n.footerbar {\n  height: 58px;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 20px;\n  padding: 0 18px;\n  border-top: 1px solid var(--line);\n  background: #090d13;\n}\n\n.footerbar > div:first-child {\n  min-width: 0;\n  flex: 1;\n}\n\n.footer-actions {\n  flex-shrink: 0;\n}\n\n#catalog-path {\n  display: block;\n  max-width: 100%;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\ndialog {\n  width: min(720px, calc(100vw - 48px));\n  max-height: calc(100vh - 48px);\n  border: 1px solid #395068;\n  border-radius: 14px;\n  padding: 0;\n  color: var(--text);\n  background: #101720;\n  box-shadow: var(--shadow);\n}\n\ndialog::backdrop {\n  background: rgb(1 4 8 / 74%);\n  backdrop-filter: blur(4px);\n}\n\n.dialog-card {\n  display: flex;\n  flex-direction: column;\n  max-height: calc(100vh - 50px);\n}\n\n.dialog-heading,\n.dialog-actions {\n  padding: 17px 18px;\n  border-bottom: 1px solid var(--line);\n}\n\n.dialog-actions {\n  display: flex;\n  justify-content: flex-end;\n  gap: 8px;\n  border-top: 1px solid var(--line);\n  border-bottom: 0;\n}\n\n.dialog-body {\n  min-height: 0;\n  overflow: auto;\n  padding: 18px;\n}\n\n.form-stack {\n  display: flex;\n  flex-direction: column;\n  gap: 13px;\n}\n\n.unit-dialog-card {\n  width: min(980px, calc(100vw - 48px));\n}\n\n#unit-dialog {\n  width: min(980px, calc(100vw - 48px));\n}\n\n.unit-grid {\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 8px;\n}\n\n.unit-card {\n  min-width: 0;\n  height: auto;\n  display: grid;\n  grid-template-columns: 64px 1fr;\n  gap: 9px;\n  padding: 8px;\n  text-align: left;\n}\n\n.unit-card .unit-thumb,\n.unit-card .unit-placeholder {\n  width: 64px;\n  height: 64px;\n}\n\n.unit-card-copy {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  justify-content: center;\n}\n\n.unit-card-copy strong,\n.unit-card-copy small {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.unit-card-copy small {\n  margin-top: 5px;\n  color: var(--muted);\n}\n\n.result-content {\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n  color: #c8d7e3;\n  font-family: \"Cascadia Mono\", \"Microsoft YaHei UI\", monospace;\n  font-size: 12px;\n  line-height: 1.65;\n}\n\n.unit-choice { min-width: 0; display: flex; flex-direction: column; gap: 5px; }\n.unit-choice .unit-select-button { width: 100%; }\n.portrait-open { align-self: flex-start; padding: 4px 8px; font-size: 11px; color: #8ae6e8; }\n.portrait-dialog-card { width: 100%; }\n#portrait-dialog { width: min(1160px, calc(100vw - 48px)); max-width: 98vw; }\n#portrait-dialog .dialog-heading, #portrait-dialog .dialog-actions { flex-shrink: 0; }\n.portrait-toolbar { display: flex; gap: 16px; align-items: flex-end; margin: 16px 0; flex-wrap: wrap; }\n.portrait-toolbar label { display: flex; gap: 8px; align-items: center; }\n.portrait-upload-label input { width: 240px; }\n.portrait-workspace { display: grid; grid-template-columns: minmax(360px, 1fr) 366px; gap: 24px; }\n#portrait-canvas { display: block; width: 100%; height: auto; border: 1px solid #405264; border-radius: 7px; cursor: move; touch-action: none; }\n.portrait-zoom-label { display: flex; align-items: center; gap: 12px; margin-top: 12px; font-size: 13px; }\n#portrait-zoom { flex: 1; }\n#portrait-zoom-value { min-width: 50px; }\n.portrait-preview-panel h3 { margin-top: 0; font-size: 14px; }\n#portrait-preview { width: 366px; height: 214px; max-width: 100%; object-fit: contain; image-rendering: auto; background: #17232c; }\n.portrait-preview-panel .inline-check { margin-top: 20px; }\n#portrait-error { margin-top: 14px; color: #ffbdb5; border-color: #a64f43; }\n@media (max-width: 900px) {\n  .portrait-workspace { grid-template-columns: 1fr; }\n  #portrait-dialog { width: 94vw; }\n}\n\n.toast {\n  position: fixed;\n  right: 20px;\n  bottom: 76px;\n  z-index: 100;\n  max-width: 430px;\n  border: 1px solid rgb(70 219 232 / 45%);\n  border-radius: 9px;\n  padding: 12px 15px;\n  color: #dffcff;\n  background: #10232a;\n  box-shadow: var(--shadow);\n}\n\n@media (max-width: 1180px) {\n  .form-grid {\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n  }\n\n  .rules-grid {\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n  }\n\n  .entry-row {\n    grid-template-columns: 34px 52px minmax(160px, 1.4fr) minmax(140px, .8fr) minmax(118px, .7fr) 36px;\n  }\n\n  .unit-grid {\n    grid-template-columns: repeat(3, minmax(0, 1fr));\n  }\n}\n\n:host { display:block; } .topbar { display:none; }\n/* Inside the Manager: the list and the editor scroll on their own within one screen, the editor's\n   heading and actions stay at its top, and the footer (save state, export and apply) stays in view. */\n.workspace { height: calc(100vh - var(--mm-sticky-top, 150px) - 220px); min-height: 420px; border: 1px solid var(--line); }\n.main-panel { padding-top: 0; }\n.editor-heading { position: sticky; top: 0; z-index: 5; margin: 0 -24px 16px; padding: 16px 24px 12px; background: rgb(10 15 22 / 97%); border-bottom: 1px solid var(--line); }\n.empty-state { padding-top: 20px; }\n.footerbar { position: sticky; bottom: 0; z-index: 6; height: auto; min-height: 58px; margin-top: 18px; padding: 8px 18px; border: 1px solid var(--line); }\n.footer-status { display: flex; flex-direction: column; gap: 3px; min-width: 0; }\n.footer-status > div { display: flex; align-items: center; gap: 10px; min-width: 0; }\n.footer-hint { color: var(--muted); font-size: 12px; }\n#save-state { flex: none; white-space: nowrap; }\n"+"</style>"+"<span id=\"revision\" hidden></span>\n\n  <section class=\"panel\" style=\"margin:0 0 14px;padding:14px 18px\">\n    <strong style=\"display:block;margin-bottom:6px;color:var(--cyan)\">扭蛋机工作区说明（共 3 类扭蛋机）</strong>\n    <p style=\"margin:0 0 6px;color:var(--text);font-size:13px;line-height:1.6\">① <strong>固定扭蛋机（6 格 GP）</strong>：每台固定 6 个机体槽位，权重合计 1000，使用 GP 抽取；② <strong>自定义扭蛋机</strong>：支持 6 个基础格与 2 个扩展格及候选池保底参数；③ <strong>独立活动扭蛋机（10000 格）</strong>：在下方「扩展工作区」展开配置，支持独立海报与万分比奖池。</p>\n    <p style=\"margin:0;color:var(--muted);font-size:12px\">统一流程：编辑后点击「保存配置」写入工作区目录 → 确认无误后点击底部「导入到游戏」同时写入客户端与服务端（操作前请先关闭游戏客户端），或点击「导出客户端 / 服务端配置」生成目录包。</p>\n  </section>\n\n  <div class=\"workspace\">\n    <aside class=\"sidebar\">\n      <div class=\"sidebar-actions\">\n        <button id=\"new-machine\" class=\"primary\">＋ 新建机台</button>\n        <button id=\"import-button\">导入配置</button>\n        <input id=\"import-file\" type=\"file\" accept=\"application/json,.json\" hidden>\n        <a class=\"button-link\" href=\"/api/catalog/download\">下载目录 JSON</a>\n      </div>\n\n      <div class=\"tabs\" role=\"tablist\" aria-label=\"机台类型\">\n        <button class=\"tab active\" data-kind=\"fixed_machines\" role=\"tab\">固定扭蛋</button>\n        <button class=\"tab\" data-kind=\"custom_machines\" role=\"tab\">自定义扭蛋</button>\n      </div>\n\n      <label class=\"search-box\">\n        <span>搜索</span>\n        <input id=\"machine-search\" type=\"search\" placeholder=\"名称或 Machine ID\">\n      </label>\n\n      <div class=\"filter-row\">\n        <label><input type=\"radio\" name=\"machine-filter\" value=\"all\" checked> 全部</label>\n        <label><input type=\"radio\" name=\"machine-filter\" value=\"enabled\"> 启用</label>\n        <label><input type=\"radio\" name=\"machine-filter\" value=\"retired\"> 下架</label>\n      </div>\n\n      <div id=\"machine-count\" class=\"list-caption\">正在读取…</div>\n      <nav id=\"machine-list\" class=\"machine-list\" aria-label=\"机台列表\"></nav>\n    </aside>\n\n    <main class=\"main-panel\">\n      <section id=\"empty-state\" class=\"empty-state\">\n        <div class=\"empty-mark\">◉</div>\n        <h2>选择一台扭蛋机</h2>\n        <p>可以修改价格、机体、权重与显示位置，也可以从原版权重模板或现有机台复制新建。</p>\n      </section>\n\n      <form id=\"editor\" class=\"editor hidden\">\n        <div class=\"editor-heading\">\n          <div>\n            <div class=\"editor-badges\">\n              <span id=\"editor-kind\" class=\"badge\"></span>\n              <span id=\"editor-location\" class=\"badge accent\"></span>\n              <span id=\"editor-owner\" class=\"badge\"></span>\n            </div>\n            <h2 id=\"editor-title\">机台</h2>\n            <p id=\"editor-subtitle\" class=\"muted\"></p>\n          </div>\n          <div class=\"editor-actions\">\n            <button id=\"restore-machine\" type=\"button\" class=\"success hidden\">恢复上架</button>\n            <button id=\"retire-machine\" type=\"button\" class=\"danger\">下架并保留 ID</button>\n            <button id=\"save-machine\" type=\"submit\" class=\"primary\">保存配置</button>\n          </div>\n        </div>\n\n        <div id=\"editor-error\" class=\"notice error hidden\" role=\"alert\"></div>\n\n        <section class=\"panel\">\n          <div class=\"form-grid\">\n            <label>\n              <span>Machine ID</span>\n              <input id=\"field-id\" type=\"number\" min=\"1\" required>\n            </label>\n            <label>\n              <span>配置顺序</span>\n              <input id=\"field-position\" type=\"number\" min=\"1\" required>\n              <small id=\"position-help\">固定机在游戏中倒序显示；上方显示实际页码和格位。</small>\n            </label>\n            <label class=\"span-2\">\n              <span>显示名称</span>\n              <input id=\"field-name\" type=\"text\" maxlength=\"100\" required>\n            </label>\n            <label>\n              <span>价格</span>\n              <input id=\"field-price\" type=\"number\" min=\"0\" required>\n            </label>\n            <label>\n              <span>货币</span>\n              <select id=\"field-currency\"></select>\n            </label>\n            <div class=\"read-only-field\">\n              <span>来源</span>\n              <strong id=\"field-owner-label\">—</strong>\n            </div>\n            <div class=\"read-only-field\">\n              <span>抽取方式</span>\n              <strong id=\"field-policy-label\">—</strong>\n            </div>\n            <label class=\"check-field\">\n              <input id=\"field-enabled\" type=\"checkbox\">\n              <span>启用机台</span>\n            </label>\n          </div>\n        </section>\n\n        <section id=\"fixed-editor\" class=\"panel\">\n          <div class=\"section-heading\">\n            <div>\n              <p class=\"eyebrow\">固定扭蛋机</p>\n              <h3>六格机体与权重</h3>\n            </div>\n            <div id=\"weight-total\" class=\"weight-total\">合计 0 / 1000</div>\n          </div>\n          <p class=\"section-note\">固定机当前运行时仅支持 GP。Machine ID 与显示位置分开保存；每页 8 台。</p>\n          <div id=\"fixed-slots\" class=\"entry-table\"></div>\n        </section>\n\n        <section id=\"custom-editor\" class=\"panel hidden\">\n          <div class=\"section-heading\">\n            <div>\n              <p class=\"eyebrow\">自定义扭蛋机</p>\n              <h3>候选机体</h3>\n            </div>\n            <button id=\"add-candidate\" type=\"button\">＋ 添加候选</button>\n          </div>\n          <p class=\"section-note\">原生规则是 6 个基础格与 2 个扩展格。候选 SR 数量不等于槽位数量；每个候选保留自己的权重、累积、加价和重置参数。</p>\n          <p class=\"section-note\">保留原生基础候选。新增候选只允许 SR，或完全没有设计图的 SS；有设计图的 SS 不加入自定义池。</p>\n          <div id=\"custom-candidates\" class=\"entry-table\"></div>\n\n          <div class=\"section-heading rules-heading\">\n            <div>\n              <p class=\"eyebrow\">槽位限制</p>\n              <h3>八格选择限制</h3>\n            </div>\n          </div>\n          <div id=\"slot-rules\" class=\"rules-grid\"></div>\n        </section>\n      </form>\n    </main>\n  </div>\n\n  <section id=\"secondary-sections\" style=\"margin-top:18px;display:grid;gap:14px\">\n    <div class=\"panel\" style=\"margin:0;padding:14px 18px\">\n      <h2 style=\"margin:0 0 4px;font-size:16px\">扩展工作区：独立活动扭蛋机与机体导入素材库</h2>\n      <p class=\"muted\" style=\"margin:0;font-size:12px\">独立活动扭蛋机（10000 格概率池）和从「机体导入」同步来的素材项目可在此展开配置，配置完成后同样使用页面底部的「导入到游戏」生效。</p>\n    </div>\n  </section>\n\n  <footer class=\"footerbar\">\n    <div class=\"footer-status\">\n      <div><span id=\"save-state\" class=\"status-pill clean\">已同步</span><span class=\"footer-hint\">「保存配置」只保存到目录；「导入到游戏」才写入客户端和服务端（先关闭游戏）。导出、编译只生成文件，不安装。</span></div>\n      <span id=\"catalog-path\" class=\"mono muted\"></span>\n    </div>\n    <div class=\"footer-actions\">\n      <button id=\"initialize-button\">初始化缺失取得路线</button>\n      <button id=\"compile-button\">编译客户端更新包</button>\n      <button id=\"export-button\" class=\"primary\">导出客户端 / 服务端配置</button>\n      <button id=\"apply-button\" class=\"success\">导入到游戏</button>\n    </div>\n  </footer>\n\n  <dialog id=\"new-dialog\">\n    <div class=\"dialog-card\">\n      <div class=\"dialog-heading\">\n        <div>\n          <p class=\"eyebrow\">新建机台</p>\n          <h2>从模板新建机台</h2>\n        </div>\n        <button class=\"icon-button\" type=\"button\" data-close-dialog=\"new-dialog\" aria-label=\"关闭\">×</button>\n      </div>\n      <div class=\"dialog-body form-stack\">\n        <label>\n          <span>创建方式</span>\n          <select id=\"new-method\"></select>\n        </label>\n        <label>\n          <span>预设模板 / 来源机台</span>\n          <select id=\"new-template\"></select>\n        </label>\n        <div id=\"new-template-note\" class=\"notice\"></div>\n        <div class=\"form-grid\">\n          <label>\n            <span>新 Machine ID</span>\n            <input id=\"new-id\" type=\"number\" min=\"1\" required>\n          </label>\n          <label>\n            <span>插入位置</span>\n            <input id=\"new-position\" type=\"number\" min=\"1\" required>\n          </label>\n          <label class=\"span-2\">\n            <span>显示名称</span>\n            <input id=\"new-name\" type=\"text\" maxlength=\"100\" required>\n          </label>\n        </div>\n      </div>\n      <div class=\"dialog-actions\">\n        <button type=\"button\" data-close-dialog=\"new-dialog\">取消</button>\n        <button id=\"create-draft\" type=\"button\" class=\"primary\">打开新机台草稿</button>\n      </div>\n    </div>\n  </dialog>\n\n  <dialog id=\"unit-dialog\">\n    <div class=\"dialog-card unit-dialog-card\">\n      <div class=\"dialog-heading\">\n        <div>\n          <p class=\"eyebrow\">选择机体</p>\n          <h2>选择机体</h2>\n        </div>\n        <button class=\"icon-button\" type=\"button\" data-close-dialog=\"unit-dialog\" aria-label=\"关闭\">×</button>\n      </div>\n      <div class=\"dialog-body\">\n        <label class=\"search-box large\">\n          <span>搜索机体</span>\n          <input id=\"unit-search\" type=\"search\" placeholder=\"机体名称、ID 或等级\">\n        </label>\n        <div id=\"unit-result-count\" class=\"list-caption\"></div>\n        <div id=\"unit-grid\" class=\"unit-grid\"></div>\n      </div>\n    </div>\n  </dialog>\n\n  <dialog id=\"portrait-dialog\">\n    <div class=\"dialog-card portrait-dialog-card\">\n      <div class=\"dialog-heading\">\n        <div><p class=\"eyebrow\">头像取景</p><h2 id=\"portrait-title\">头像 PNG 与取景</h2></div>\n        <button id=\"portrait-close\" class=\"icon-button\" type=\"button\" aria-label=\"关闭\">×</button>\n      </div>\n      <div class=\"dialog-body\">\n        <p class=\"notice\">上传处理好的 PNG，拖动取景框并调整缩放。原生边框、等级条和稀有剪影自动合成；保存后此机体在所有机台同步使用。</p>\n        <div class=\"portrait-toolbar\">\n          <label>图片姿态 <select id=\"portrait-variant\"><option value=\"0\">姿态 1</option><option value=\"1\">姿态 2</option></select></label>\n          <label class=\"portrait-upload-label\">上传 PNG <input id=\"portrait-file\" type=\"file\" accept=\"image/png,.png\"></label>\n          <button id=\"portrait-fit\" type=\"button\">重置取景</button>\n        </div>\n        <div class=\"portrait-workspace\">\n          <div>\n            <canvas id=\"portrait-canvas\" width=\"720\" height=\"440\" aria-label=\"拖动头像取景框\"></canvas>\n            <label class=\"portrait-zoom-label\">放大取景 <input id=\"portrait-zoom\" type=\"range\" min=\"100\" max=\"800\" step=\"1\" value=\"100\"><output id=\"portrait-zoom-value\">1.00×</output></label>\n            <p id=\"portrait-source-info\" class=\"list-caption\">选择 PNG 后开始取景</p>\n          </div>\n          <aside class=\"portrait-preview-panel\">\n            <h3>游戏内卡片预览</h3>\n            <img id=\"portrait-preview\" alt=\"原生扭蛋卡预览\" width=\"366\" height=\"214\" class=\"hidden\">\n            <p id=\"portrait-preview-status\" class=\"list-caption\">配置客户端素材后可预览完整原生卡片。</p>\n            <label class=\"inline-check\"><input id=\"portrait-both\" type=\"checkbox\"> 两个姿态使用此 PNG 和取景</label>\n            <p class=\"list-caption\">仅替换机体图片，价格和抽取概率不变。恢复原图只作用于当前姿态。</p>\n          </aside>\n        </div>\n        <div id=\"portrait-error\" class=\"notice error hidden\" role=\"alert\"></div>\n      </div>\n      <div class=\"dialog-actions\">\n        <button id=\"portrait-reset\" type=\"button\">恢复原图</button>\n        <button id=\"portrait-save\" type=\"button\" class=\"primary\">保存头像与取景</button>\n      </div>\n    </div>\n  </dialog>\n\n  <dialog id=\"result-dialog\">\n    <div class=\"dialog-card result-card\">\n      <div class=\"dialog-heading\">\n        <div>\n          <p class=\"eyebrow\">操作结果</p>\n          <h2 id=\"result-title\">操作完成</h2>\n        </div>\n        <button class=\"icon-button\" type=\"button\" data-close-dialog=\"result-dialog\" aria-label=\"关闭\">×</button>\n      </div>\n      <div id=\"result-content\" class=\"dialog-body result-content\"></div>\n      <div class=\"dialog-actions\">\n        <button type=\"button\" class=\"primary\" data-close-dialog=\"result-dialog\">知道了</button>\n      </div>\n    </div>\n  </dialog>\n\n  <div id=\"toast\" class=\"toast hidden\" role=\"status\"></div>";
 "use strict";
 
 const $ = (selector, root = shadow) => root.querySelector(selector);
@@ -60,7 +60,7 @@ function policyLabel(policy) {
 
 function currencyLabel(kind, value) {
   if (kind === "fixed_machines") return "GP";
-  return Number(value) === 1 ? "Coin" : "GP";
+  return Number(value) === 1 ? "代币" : "GP";
 }
 
 function locationText(kind, locationOrPosition) {
@@ -142,24 +142,24 @@ async function loadBootstrap(selectAfter = null) {
   state.bootstrap = data;
   state.revision = data.catalog_revision;
   state.unitMap = new Map(data.units.map((unit) => [unit.id, unit]));
-  $("#revision").textContent = `revision ${data.catalog_revision.slice(0, 12)}`;
+  $("#revision").textContent = `配置版本 ${data.catalog_revision.slice(0, 12)}`;
   $("#catalog-path").textContent = data.catalog_path;
   $("#catalog-path").title = data.catalog_path;
   const initializeButton = $("#initialize-button");
   initializeButton.disabled = !data.capabilities.initialize;
   initializeButton.title = data.capabilities.initialize
     ? "根据已配置的快照和客户端补齐取得路线"
-    : "启动 UI 时同时提供 --snapshot 与 --client 后开放";
+    : "在管理面板配置好「客户端目录」和「原生定义快照目录」后可用";
   const compileButton = $("#compile-button");
   compileButton.disabled = !data.capabilities.compile;
   compileButton.title = data.capabilities.compile
-    ? "生成独立版本化客户端 Overlay；不会自动安装"
-    : "选择配套客户端目录后开放；默认模板自带资源引用";
+    ? "生成独立的客户端扭蛋更新包；不会自动安装到游戏"
+    : "在管理面板配置「客户端目录」后可用";
   const applyButton = $("#apply-button");
   applyButton.disabled = !data.capabilities.apply;
   applyButton.title = data.capabilities.apply
-    ? "将当前 revision 导入启动 UI 时预配置的客户端和服务端"
-    : "启动 UI 时预配置安装客户端与框架目录后开放";
+    ? "将当前配置版本导入管理面板中指定的客户端和服务端"
+    : "在管理面板配置好「客户端目录」和「服务端 INI」后可用";
   const presetNote = $("#default-preset-note");
   if (presetNote) presetNote.textContent = data.default_preset?.status === "initialized"
     ? "已载入默认补齐模板：原有 78 台＋新增 35 台。可直接修改并配套导入两端。"
@@ -205,14 +205,14 @@ function renderMachineList() {
     const status = machine.retired || !machine.enabled ? "已下架" : "启用";
     const nativeLocation = machine.native_location ?? machine.location;
     const fixedLocation = nativeLocation
-      ? `P${nativeLocation.page ?? "?"}-${nativeLocation.slot ?? "?"}`
-      : "OFF";
+      ? `第${nativeLocation.page ?? "?"}页-${nativeLocation.slot ?? "?"}`
+      : "停用";
     return `
       <button class="machine-card ${active ? "active" : ""} ${status === "已下架" ? "retired" : ""}"
               type="button" data-machine-id="${machine.id}">
         <span class="machine-position">
           ${machine.position}
-          <small>${state.kind === "fixed_machines" ? fixedLocation : "POSITION"}</small>
+          <small>${state.kind === "fixed_machines" ? fixedLocation : "排序"}</small>
         </span>
         <span class="machine-copy">
           <strong>${escapeHtml(machine.name)}</strong>
@@ -311,19 +311,19 @@ function renderCustomCandidates(machine) {
         <div class="entry-index">${index + 1}</div>
         ${unitVisual(unit)}
         ${unitButton(unit, "candidate", index)}
-        <label class="mini-field">basic weight
+        <label class="mini-field">基础权重
           <input class="candidate-weight" type="number" min="1" step="1"
                  value="${candidate.basic_weight}" required>
         </label>
-        <label class="mini-field">mileage
+        <label class="mini-field">保底累积值
           <input class="candidate-mileage" type="number" min="0" step="any"
                  value="${candidate.mileage}" required>
         </label>
-        <label class="mini-field">extra price
+        <label class="mini-field">附加价格
           <input class="candidate-extra" type="number" min="0" step="1"
                  value="${candidate.extra_price}" required>
         </label>
-        <label class="mini-field">unit id
+        <label class="mini-field">机体编号
           <input type="text" value="${candidate.unit_id}" disabled>
         </label>
         <label class="mini-field">重置累积
@@ -338,11 +338,11 @@ function renderSlotRules(machine) {
   $("#slot-rules").innerHTML = machine.slot_rules.map((rule, index) => `
     <div class="rule-card" data-rule-index="${index}">
       <h4>槽位 ${rule.slot}</h4>
-      <label>最高 Rank
+      <label>最高大等级（1=C, 2=B, 3=A, 4=S）
         <input class="rule-rank" type="number" min="1" max="4" step="1"
                value="${rule.rank_max}" required>
       </label>
-      <label>允许 Subgrade（逗号分隔）
+      <label>允许细分等级（如 2=普通, 3=S, 4=R, 5=U，逗号分隔）
         <input class="rule-subgrades" type="text"
                value="${escapeHtml((rule.subgrades || []).join(","))}" required>
       </label>
@@ -388,7 +388,7 @@ function renderEditor() {
     currency.value = "GP";
     currency.disabled = true;
   } else {
-    currency.innerHTML = '<option value="0">0 · GP</option><option value="1">1 · Coin</option>';
+    currency.innerHTML = '<option value="0">0 · GP</option><option value="1">1 · 代币</option>';
     currency.value = String(machine.currency_type ?? 0);
     currency.disabled = false;
   }
@@ -466,10 +466,10 @@ function readMachineFromForm() {
         .split(",")
         .map((value) => Number(value.trim()))
         .filter((value) => Number.isInteger(value));
-      if (!subgrades.length) throw new Error(`槽位 ${index + 1} 至少需要一个 Subgrade`);
+      if (!subgrades.length) throw new Error(`槽位 ${index + 1} 至少需要一个细分等级`);
       return {
         slot: index + 1,
-        rank_max: readInt($(".rule-rank", card), `槽位 ${index + 1} Rank`, 1),
+        rank_max: readInt($(".rule-rank", card), `槽位 ${index + 1} 最高大等级`, 1),
         subgrades,
         extension: $(".rule-extension", card).checked,
       };
@@ -570,12 +570,12 @@ function populateNewDialog() {
   const kind = state.kind;
   const method = $("#new-method");
   method.innerHTML = kind === "fixed_machines"
-    ? '<option value="pattern">使用原生 Pattern</option><option value="clone">复制现有机台</option>'
+    ? '<option value="pattern">使用原版权重模板</option><option value="clone">复制现有机台</option>'
     : '<option value="clone">复制现有自定义机</option>';
   $("#new-id").value = nextMachineId(kind);
   $("#new-position").value = state.bootstrap.machines[kind].length + 1;
   $("#new-position").max = state.bootstrap.machines[kind].length + 1;
-  $("#new-name").value = kind === "fixed_machines" ? "New Capsule" : "New Custom Capsule";
+  $("#new-name").value = kind === "fixed_machines" ? "新建固定扭蛋" : "新建自定义扭蛋";
   refreshNewTemplates();
   $("#new-dialog").showModal();
 }
@@ -695,7 +695,7 @@ async function saveMachine(event) {
     showResult("机台已保存", [
       `${kindLabel(saved.kind)} #${saved.id}`,
       `显示位置：${location}`,
-      `revision：${result.catalog_revision}`,
+      `配置版本：${result.catalog_revision}`,
       `备份：${result.backup_path}`,
     ]);
   } catch (error) {
@@ -727,7 +727,7 @@ async function retireOrRestore(action) {
         detail.kind,
         result.machine.native_location ?? result.machine.location
       )}`,
-      `revision：${result.catalog_revision}`,
+      `配置版本：${result.catalog_revision}`,
       `备份：${result.backup_path}`,
     ]);
   } catch (error) {
@@ -763,7 +763,7 @@ async function importCatalog(file) {
     showResult("配置已导入", [
       `固定机：${result.counts.fixed_machines} 台`,
       `自定义机：${result.counts.custom_machines} 台`,
-      `revision：${result.catalog_revision}`,
+      `配置版本：${result.catalog_revision}`,
       `备份：${result.backup_path}`,
       moved.length
         ? `新增或移动位置 ${moved.length} 项：\n${positionLines.join("\n")}${moved.length > 12 ? "\n…" : ""}`
@@ -791,7 +791,7 @@ async function exportBundle() {
     setSaveState("clean", "已同步");
     const lines = [
       `目录：${result.bundle_path}`,
-      `revision：${result.catalog_revision}`,
+      `配置版本：${result.catalog_revision}`,
       `文件：${result.files.join("、")}`,
     ];
     if (result.selected_position) {
@@ -802,7 +802,7 @@ async function exportBundle() {
         )}`
       );
     }
-    lines.push("客户端与服务端 JSON 使用同一个 catalog revision。");
+    lines.push("客户端与服务端 JSON 使用同一个配置版本。");
     showResult("配置包已导出", lines);
   } catch (error) {
     setSaveState("error", "导出失败");
@@ -812,11 +812,11 @@ async function exportBundle() {
 
 async function compileOverlay() {
   if (state.dirty) {
-    showToast("请先保存当前修改，再编译客户端 Overlay");
+    showToast("请先保存当前修改，再编译客户端更新包");
     return;
   }
   try {
-    setSaveState("saving", "正在编译 Overlay");
+    setSaveState("saving", "正在编译更新包");
     const result = await apiPost("/api/providers/capsules/api/compile", {
       expected_revision: state.revision,
       selected: state.selected,
@@ -825,24 +825,24 @@ async function compileOverlay() {
     const counts = result.counts || {};
     const lines = [
       `输出：${result.output}`,
-      `revision：${result.catalog_revision}`,
-      `固定机：${counts.fixed ?? "?"} · Coin 变体：${counts.coin ?? "?"}`,
+      `配置版本：${result.catalog_revision}`,
+      `固定机：${counts.fixed ?? "?"} · 代币变体：${counts.coin ?? "?"}`,
       `自定义机：${counts.custom ?? "?"} · 候选：${counts.candidates ?? "?"}`,
       result.reused
-        ? "结果：已校验并复用相同 revision 的现有编译包。"
+        ? "结果：已校验并复用相同配置版本的现有编译包。"
         : `结果：完成新编译${result.generated_cards == null ? "" : `，生成 ${result.generated_cards} 张卡片资源`}。`,
-      `placements：${result.placements_path}`,
-      "此动作只生成 Overlay 包，不会安装到游戏客户端。",
+      `机台位置清单：${result.placements_path}`,
+      "此动作只生成客户端更新包，不会自动安装到游戏客户端。",
     ];
     if (result.selected_placement) {
       const placement = result.selected_placement;
       lines.splice(5, 0,
-        `当前机台：#${placement.id} · 第 ${placement.position} 位 · 第 ${placement.page} 页第 ${placement.page_slot} 格 · grid ${placement.grid_id}`);
+        `当前机台：#${placement.id} · 第 ${placement.position} 位 · 第 ${placement.page} 页第 ${placement.page_slot} 格 · 编号 ${placement.grid_id}`);
     }
-    showResult("客户端 Overlay 已编译", lines);
+    showResult("客户端更新包已编译", lines);
   } catch (error) {
     setSaveState("error", "编译失败");
-    showResult("客户端 Overlay 编译失败", error.message);
+    showResult("客户端更新包编译失败", error.message);
   }
 }
 
@@ -850,12 +850,12 @@ function applyResultLines(result) {
   const lines = [
     result.message || (
       result.applied === true
-        ? "客户端与服务端配置已按启动时预配置的目标导入。"
+        ? "客户端与服务端配置已按管理面板配置的目标导入。"
         : "部署器没有确认导入完成。"
     ),
-    `revision：${result.catalog_revision}`,
-    `运行时：${result.runtime_output}`,
-    `placements：${result.placements_path}`,
+    `配置版本：${result.catalog_revision}`,
+    `运行时目录：${result.runtime_output}`,
+    `机台位置清单：${result.placements_path}`,
   ];
   const optional = [
     ["客户端", result.client_target],
@@ -892,7 +892,7 @@ async function applyToGame() {
     return;
   }
   if (!window.confirm(
-    "把当前 revision 导入启动 UI 时预配置的客户端与服务端？请先关闭目标游戏客户端。"
+    "把当前配置导入到已指定的客户端与服务端？请先关闭目标游戏客户端。"
   )) return;
   try {
     setSaveState("saving", "正在导入到游戏");
@@ -952,10 +952,10 @@ async function initializeRoutes() {
       positions.length > 20 ? "…" : "",
       `新增自定义候选：${result.report.custom_candidate_additions.length} 项`,
       `本次补入获得入口：${result.report.seeds.length} 个`,
-      `未自动配置的根：${(result.report.unconfigured_seeds || []).length} 个`,
+      `未自动配置获取途径的根机体：${(result.report.unconfigured_seeds || []).length} 个`,
       `仍待补足获得路线：${result.report.remaining.length} 台（详见报告中的原因）`,
       `报告：${result.report_path}`,
-      `revision：${result.catalog_revision}`,
+      `配置版本：${result.catalog_revision}`,
     ].filter(Boolean));
   } catch (error) {
     setSaveState("error", "初始化失败");
@@ -1163,7 +1163,7 @@ async function savePortrait(reset = false) {
     const result = await apiPost(`/api/providers/capsules/api/portraits/${reset ? 'reset' : 'save'}`, payload);
     state.revision = result.catalog_revision;
     state.bootstrap.catalog_revision = result.catalog_revision;
-    $("#revision").textContent = `revision ${result.catalog_revision.slice(0,12)}`;
+    $("#revision").textContent = `配置版本 ${result.catalog_revision.slice(0,12)}`;
     p.dirty = false;
     await loadPortraitVariant();
     showToast(reset ? "已恢复当前姿态原图" : "头像与取景已保存，导入游戏后生效");
@@ -1345,9 +1345,9 @@ async function init() {
 
 function initializeProjectLibrary(){
   const panel=document.createElement('details');panel.className='panel';panel.id='unit-project-library';
-  const title=document.createElement('summary');title.textContent='机体资料与素材库';
+  const title=document.createElement('summary');title.textContent='机体导入素材库';
   const note=document.createElement('p');note.className='note';
-  note.textContent='在机体资料面板先导入简介、别名和图片，再将素材复制到扭蛋制作项目。导入素材不会登记机体、发奖品或改变奖池。';
+  note.textContent='在「机体导入」面板先导入简介、别名和图片，再将素材复制到扭蛋制作项目。导入素材不会登记机体、发奖品或改变奖池。';
   const controls=document.createElement('div');controls.className='actions';
   const search=document.createElement('input');search.type='search';search.placeholder='搜索机体名称、别名或作品';
   search.setAttribute('aria-label','搜索项目素材');
@@ -1367,7 +1367,7 @@ function initializeProjectLibrary(){
       const heading=document.createElement('h3');heading.textContent=project.name;
       const description=document.createElement('p');description.textContent=project.metadata?.description||'尚未填写机体简介';
       const examples=document.createElement('p');examples.className='note';
-      examples.textContent='搜索示例：'+((project.metadata?.search_examples||[]).join(' / ')||'可在机体资料面板填写');
+      examples.textContent='搜索示例：'+((project.metadata?.search_examples||[]).join(' / ')||'可在「机体导入」面板填写');
       card.append(heading,description,examples);
       for(const [role,media] of Object.entries(project.media||{})){
         const box=document.createElement('div');box.className='panel';
@@ -1385,7 +1385,7 @@ function initializeProjectLibrary(){
               source_revision:project.revision,expected_revision:state.revision});
             state.revision=result.catalog_revision;
             if(state.bootstrap)state.bootstrap.catalog_revision=result.catalog_revision;
-            $('#revision').textContent='revision '+result.catalog_revision.slice(0,12);
+            $('#revision').textContent='配置版本 '+result.catalog_revision.slice(0,12);
             status.textContent=result.message;showToast(result.message);
           }catch(error){status.textContent=error.message;showToast(error.message);}
           finally{use.disabled=false;}
@@ -1403,10 +1403,10 @@ function initializeProjectLibrary(){
               const result=await apiPost('/api/providers/capsules/api/projects/activity-draft',{
                 project_id:project.project_id,source_revision:project.revision,expected_revision:state.revision,pattern_id:pattern.value});
               state.revision=result.catalog_revision;if(state.bootstrap)state.bootstrap.catalog_revision=result.catalog_revision;
-              $('#revision').textContent='revision '+result.catalog_revision.slice(0,12);
+              $('#revision').textContent='配置版本 '+result.catalog_revision.slice(0,12);
               const draft=result.activity_draft;
               const target=draft.pool.find(row=>row.category_id===draft.unit_category_id);
-              status.textContent=result.message+'；价格 '+draft.price+'，目标奖励配置频率 '+(target.entries/100).toFixed(2)+'%。';
+              status.textContent=result.message+'；价格 '+draft.price+'，目标奖励占格权重 '+(target.entries/100).toFixed(2)+'%。';
               await state.reloadActivity?.();
               showToast('已保存活动机草稿；原机台和玩家资产保持不变。');
             }catch(error){status.textContent=error.message;showToast(error.message);}
@@ -1418,7 +1418,7 @@ function initializeProjectLibrary(){
       }
       results.append(card);
     }
-    if(!selected.length){const empty=document.createElement('p');empty.textContent='没有匹配的项目；可先到机体资料面板新建或导入制作项目。';results.append(empty);}
+    if(!selected.length){const empty=document.createElement('p');empty.textContent='没有匹配的项目；可先到「机体导入」面板新建或导入制作项目。';results.append(empty);}
   }
   refresh.onclick=async()=>{
     refresh.disabled=true;status.textContent='正在读取机体项目…';
@@ -1427,7 +1427,7 @@ function initializeProjectLibrary(){
     finally{refresh.disabled=false;}
   };
   search.addEventListener('input',render);controls.append(search,refresh);
-  panel.append(title,note,controls,status,results);shadow.prepend(panel);
+  panel.append(title,note,controls,status,results);$("#secondary-sections").append(panel);
 }
 
 function initializeActivityEditor(){
@@ -1453,7 +1453,7 @@ function initializeActivityEditor(){
   `;panel.append(style);
   const heading=document.createElement('summary');heading.textContent='独立活动扭蛋机';
   const note=document.createElement('p');note.className='note';
-  note.textContent='选择机体项目的独立活动机草稿，搭配机体、设计图和原生消耗品。频率总计须为 100%，单项最多 50%。保存后使用页面上的“编译”和“应用”同时安装客户端与服务端。原生抽取的连续重复规避和限额规则继续生效。';
+  note.textContent='选择机体项目的独立活动机草稿，搭配机体、设计图和原生消耗品。频率总计须为 100%，单项最多 50%。点击「保存活动机台配置」后使用页面底部的「导入到游戏」（或「编译客户端更新包」）同时安装客户端与服务端。原生抽取的连续重复规避和限额规则继续生效。';
   const refresh=document.createElement('button');refresh.type='button';refresh.textContent='读取活动机台';
   const list=document.createElement('div');const editor=document.createElement('div');
   const defaults=document.createElement('details');defaults.className='activity-default-settings';
@@ -1498,7 +1498,7 @@ function initializeActivityEditor(){
         const result=await apiPost('/api/providers/capsules/api/projects/activity-preferences',{
           expected_revision:state.revision,preferences:{schema_version:1,patterns}});
         state.revision=result.catalog_revision;if(state.bootstrap)state.bootstrap.catalog_revision=state.revision;
-        $('#revision').textContent='revision '+state.revision.slice(0,12);snapshot.preferences=result.preferences;status.textContent=result.message;
+        $('#revision').textContent='配置版本 '+state.revision.slice(0,12);snapshot.preferences=result.preferences;status.textContent=result.message;
       }catch(error){status.textContent=error.message;}finally{save.disabled=false;}
     };defaults.append(table,save);
   }
@@ -1520,7 +1520,7 @@ function initializeActivityEditor(){
         const result=await apiPost('/api/providers/capsules/api/projects/activity-poster',{
           expected_revision:state.revision,id:machine.id,filename:file.name,data:String(dataUrl).split(',')[1]});
         state.revision=result.catalog_revision;if(state.bootstrap)state.bootstrap.catalog_revision=state.revision;
-        $('#revision').textContent='revision '+state.revision.slice(0,12);status.textContent=result.message;await load();
+        $('#revision').textContent='配置版本 '+state.revision.slice(0,12);status.textContent=result.message;await load();
       }catch(error){status.textContent=error.message;}finally{posterButton.disabled=false;posterFile.value='';}};
     header.append(posterButton,posterFile);
     const fields=el('div');fields.className='activity-fields';
@@ -1539,7 +1539,7 @@ function initializeActivityEditor(){
       try{const result=await apiPost('/api/providers/capsules/api/projects/activity-number',{
         expected_revision:state.revision,id:machine.id,number:Number(number.value)});
         state.revision=result.catalog_revision;if(state.bootstrap)state.bootstrap.catalog_revision=state.revision;
-        $('#revision').textContent='revision '+state.revision.slice(0,12);selected=result.machine;
+        $('#revision').textContent='配置版本 '+state.revision.slice(0,12);selected=result.machine;
         status.textContent=result.message;await load();
       }catch(error){status.textContent=error.message;}finally{renumber.disabled=false;}
     };
@@ -1564,7 +1564,7 @@ function initializeActivityEditor(){
     function drawRows(){
       rewards.replaceChildren();
       const tableHead=el('thead');const headings=el('tr');
-      for(const title of ['奖励','数量','配置频率 %','操作'])headings.append(el('th',title));tableHead.append(headings);
+      for(const title of ['奖励','数量','占格权重 %','操作'])headings.append(el('th',title));tableHead.append(headings);
       const tableBody=el('tbody');rewards.append(tableHead,tableBody);
       for(const [index,row] of rows.entries()){
         const line=el('tr');if(row.category_id===machine.unit_category_id)line.className='activity-featured';
@@ -1572,7 +1572,7 @@ function initializeActivityEditor(){
         const amount=el('input');amount.type='number';amount.min='1';amount.step='1';amount.value=row.amount;
         amount.setAttribute('aria-label','奖励 '+(index+1)+' 数量');
         const percent=el('input');percent.type='number';percent.min='0.01';percent.max='50';percent.step='0.01';percent.value=(row.entries/100).toFixed(2);
-        percent.setAttribute('aria-label','奖励 '+(index+1)+' 配置频率百分比');
+        percent.setAttribute('aria-label','奖励 '+(index+1)+' 占格权重百分比');
         amount.oninput=()=>{row.amount=Number(amount.value);changed();};
         percent.oninput=()=>{row.entries=Number(percent.value)*100;changed();summarize();};
         const remove=el('button','移除');remove.type='button';remove.onclick=()=>{rows.splice(index,1);changed();drawRows();};
@@ -1605,21 +1605,21 @@ function initializeActivityEditor(){
         describe();
         currency.value=machine.currency_type;price.value=machine.price;
         for(const [identity,name] of Object.entries(result.reward_names||{}))choices.set(Number(identity),{name});
-        changed();drawRows();status.textContent='模板价格与奖池已预填；表格显示每项实际配置频率。'+
+        changed();drawRows();status.textContent='模板价格与奖池已预填；表格显示每项实际占格权重。'+
           (machine.target_entries!==machine.requested_target_entries?' S 级合计优先，目标机体已按参考比例调整。':'')+
-          ' 审核并保存后再编译应用。';
+          ' 请点击「保存活动机台配置」后使用页面底部的「导入到游戏」（或「编译客户端更新包」）。';
       }catch(error){status.textContent=error.message;}finally{usePattern.disabled=false;}
     };
     save.onclick=async()=>{
       const pool=rows.map(row=>({...row,entries:Math.round(row.entries)}));
       if(pool.some((row,index)=>Math.abs(row.entries-rows[index].entries)>0.000001)||pool.reduce((sum,row)=>sum+row.entries,0)!==10000){
-        status.textContent='配置频率须保留最多两位小数，合计 100%。';return;}
+        status.textContent='占格权重须保留最多两位小数，合计 100%。';return;}
       save.disabled=true;
       try{const result=await apiPost('/api/providers/capsules/api/projects/activity',{
         expected_revision:state.revision,id:machine.id,name:name.value,pattern_id:machine.pattern_id||'gp_rare',currency_type:Number(currency.value),price:Number(price.value),
         template_machine_id:machine.template_machine_id||machine.balance?.source_machine_ids?.[0],pool});
         state.revision=result.catalog_revision;if(state.bootstrap)state.bootstrap.catalog_revision=state.revision;
-        $('#revision').textContent='revision '+state.revision.slice(0,12);setDirty(false);status.textContent=result.message;await load();
+        $('#revision').textContent='配置版本 '+state.revision.slice(0,12);setDirty(false);status.textContent=result.message;await load();
       }catch(error){status.textContent=error.message;}finally{save.disabled=false;}
     };
     const presets=el('div');presets.className='activity-presets';presets.append(labeled('价格与奖池模板',pattern),usePattern);
@@ -1633,7 +1633,7 @@ function initializeActivityEditor(){
       for(const row of snapshot.machines||[])machines.set(row.id,row);
       for(const row of machines.values()){const button=el('button',row.name+(row.status==='draft'?' · 草稿':' · 已配置'));
         button.type='button';button.onclick=()=>open(row);list.append(button);}
-      if(!machines.size)list.append(el('p','请先在机体资料与素材库中生成独立活动机草稿。'));
+      if(!machines.size)list.append(el('p','请先在「机体导入素材库」中生成独立活动机草稿。'));
       if(selected&&machines.has(selected.id))open(machines.get(selected.id));
       await loadBatch();
     }catch(error){status.textContent=error.message;}finally{refresh.disabled=false;}
@@ -1650,13 +1650,13 @@ function initializeActivityEditor(){
         try{const created=await apiPost('/api/providers/capsules/api/projects/activity-draft',{
           family_key:item.family_key,source_revision:item.source_revision,expected_revision:state.revision,pattern_id:'gp_rare'});
           state.revision=created.catalog_revision;if(state.bootstrap)state.bootstrap.catalog_revision=state.revision;
-          $('#revision').textContent='revision '+state.revision.slice(0,12);status.textContent=created.message;
+          $('#revision').textContent='配置版本 '+state.revision.slice(0,12);status.textContent=created.message;
           selected=created.activity_draft;await load();
         }catch(error){status.textContent=error.message;button.disabled=false;}};
       batch.append(button);}
   }
   refresh.onclick=load;state.reloadActivity=load;
-  panel.append(heading,note,refresh,status,defaults,list,batch,editor);shadow.prepend(panel);
+  panel.append(heading,note,refresh,status,defaults,list,batch,editor);$("#secondary-sections").append(panel);
 }
 
 initializeActivityEditor();

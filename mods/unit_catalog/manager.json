@@ -2,8 +2,8 @@
   "schema_version": 1,
   "distribution": "public",
   "id": "unit_catalog",
-  "title": "机体内容导入",
-  "description": "解析机体包、补齐定义，并在独立客户端的原生商城机体视图及扭蛋 unitview 中核对后导入。登记不自动送机体或上架。",
+  "title": "机体导入",
+  "description": "在管理面板解析并核对机体包，生成客户端更新包后导入游戏；仅登记机体目录，不会自动赠送机体或上架商城。",
   "hosts": [
     "client"
   ],

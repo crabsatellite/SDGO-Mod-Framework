@@ -2,7 +2,7 @@
   "schema_version": 1,
   "distribution": "public",
   "id": "battle_ai_server",
-  "title": "战斗 AI 资源规则",
+  "title": "战斗 AI 资源规则 · 对战服务端",
   "category": "gameplay",
   "hosts": [
     "battle"
@@ -21,5 +21,5 @@
     }
   ],
   "presentation": "configurable",
-  "description": "让对战 AI 按玩家规则使用 SP、部件和道具（对战服务器）。"
+  "description": "让对战 AI 按玩家规则使用 SP、部件和道具（对战服务端）。"
 }

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "distribution": "public",
   "id": "room_titles_server",
-  "title": "长房名 · 对战服",
+  "title": "长房名 · 对战服务端",
   "category": "gameplay",
   "hosts": [
     "battle"
