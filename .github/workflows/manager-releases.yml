@@ -130,7 +130,7 @@ jobs:
       - name: Mission profile configuration and native contracts
         shell: pwsh
         run: |
-          python -m unittest tests.test_mission_behavior_profile_codec tests.test_mission_behavior_manager tests.test_game_test_mission_behavior_plan tests.test_game_test_server_report -q
+          python -m unittest tests.test_mission_behavior_profile_codec tests.test_mission_behavior_manager tests.test_game_test_mission_behavior_plan tests.test_game_test_server_report tests.test_mission_lives -q
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build --config Release --target mission_behavior_client_policy_test mission_behavior_client_runtime_test mission_behavior_server_test --parallel 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

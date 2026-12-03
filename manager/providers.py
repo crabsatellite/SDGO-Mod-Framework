@@ -354,6 +354,7 @@ def attach(workspace):
     from .ai_catalog import AiCatalog
     from .collection_capsule import CollectionCapsule
     from .mission_behavior import MissionBehavior
+    from .mission_lives import MissionLives
     from .units import Units
     from .hangar import Hangar
     from .calendar_gifts import CalendarGifts
@@ -363,7 +364,7 @@ def attach(workspace):
     from .maps import Maps
     from .newcomer_protection import NewcomerProtection
     from .engines.stickers import Stickers
-    for cls in (Rewards, Operators, Capsules, Shop, Frp, AiCatalog, MissionBehavior,
+    for cls in (Rewards, Operators, Capsules, Shop, Frp, AiCatalog, MissionBehavior, MissionLives,
                 CollectionCapsule, Hangar, Units, CalendarGifts, Announcements,
                 LoginShowcase, AiDialogue, Maps, NewcomerProtection, Stickers):
         provider = cls(workspace)

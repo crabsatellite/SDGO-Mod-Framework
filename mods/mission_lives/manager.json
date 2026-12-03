@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "distribution": "public",
+  "id": "mission_lives",
+  "title": "原任务生命次数",
+  "category": "gameplay",
+  "hosts": ["battle"],
+  "presentation": "configurable",
+  "provider": "mission_lives",
+  "runtime_enabled_setting": "enabled",
+  "configuration_files": ["config.ini"],
+  "description": "按任务和难度设置每局生命次数，重启所选 Battle 服务后生效。",
+  "mechanism": "在原生任务表装入 Battle 进程时替换指定 GameModeID 的 GameLife，保留数据库和原生扣命、复活及任务失败流程。",
+  "settings": [
+    {"id":"enabled","key":"Enabled","label":"启用生命次数覆盖","type":"boolean","default":false,"file":"config.ini","section":"settings","audience":"user","activation":"restart_required"},
+    {"id":"rules","key":"Rules","label":"按任务难度编号的覆盖","type":"string","default":"","max_length":2046,"file":"config.ini","section":"settings","audience":"developer","activation":"restart_required"}
+  ]
+}
