@@ -22,7 +22,7 @@ Requires matching `pvp_ai` (server) and `match_ai` (client) components from the 
 | **Role** | Original stock AI | Skilled player (unit Lv12) | Expert player (unit EX13) |
 | **Attack pacing** | Stock AI script cadence | Continuous decisions; **600 ms** minimum between fresh ordinary attack starts by default | Continuous requests whenever native rules allow |
 | **Aim & target focus** | Stock AI aim | Accurate aim, projectile lead, and low-HP target focus | Same accurate aim and low-HP focus, plus shared teammate sight |
-| **Movement & defense** | Stock pathing | Ground strafing with move-and-fire guns; defensive repositioning (radius `480`) facing threats | Air strafing, peeking, flanking, orbwalking, swing cancels, weapon weaving, shield posture; repositioning radius `1200` |
+| **Movement & defense** | Stock pathing | Ground strafing with move-and-fire guns; defensive repositioning (radius `480`) facing threats; respects true melee strike/combo bounds | Air strafing, peeking, flanking, orbwalking, close-range swing cancels, weapon weaving, full melee combo completion, shield posture; repositioning radius `1200` |
 | **Auto form selection** | Stock behavior | Switches forms for range/ammo automatically (when **`自动选择战斗形态`** is on) | Same automatic form selection |
 | **Specials (SP)** | Stock rules | Defensive use to escape grabs or clear heavy pressure | Defensive use plus offensive specials on confirmed stunned/melee openings |
 | **Parts & battle items** | Stock NPC rules | None added | One legal player part (New-type awakening or martial arts) + one limited item (Teleport or Mirage, 50/45 s native cooldown) |

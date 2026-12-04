@@ -2531,8 +2531,8 @@ int __cdecl Observe(lua_State* L) {
         TransportMotorReserved(trip,GetTickCount64()));
     const bool recovering=observedActor.recoveryControlled&&GetTickCount64()-observedActor.recoveryAt<250;
     Number(L,"movementRecovery",recovering);
-    Number(L,"defenceMoving",!recovering&&((observedActor.defenceMoveOwned&&!observedActor.path.empty())||
-        (observedActor.defence.movement.relocate&&!o.hurt&&!o.caps.meleeBusy&&!o.caps.specialBusy)));
+    Number(L,"defenceMoving",!recovering&&!o.caps.meleeBusy&&!o.caps.specialBusy&&((observedActor.defenceMoveOwned&&!observedActor.path.empty())||
+        (observedActor.defence.movement.relocate&&!o.hurt)));
     Number(L,"hurt",o.hurt);
     Number(L,"boostFraction",o.caps.boostFraction);
     auto movementFsm=*reinterpret_cast<uint8_t**>(g_current+0x9C8);
@@ -3681,7 +3681,11 @@ void __fastcall AttackIntent(uint8_t* unit,void*) {
     bool controlled=WantsGeneric(unit)&&found!=g_actors.end()&&found->second.ownsIntent;
     auto fsm=*reinterpret_cast<uint8_t**>(unit+0x9CC);
     bool neutral=battle_ai::native::detail::Neutral(fsm);
-    if(controlled && neutral) {
+    const bool meleeCombo=fsm&&!fsm[0x9B1]&&
+        (battle_ai::native::detail::InState(fsm,0x5C)||
+         battle_ai::native::detail::InState(fsm,0x70)||
+         battle_ai::native::detail::InState(fsm,0x84));
+    if(controlled && (neutral || meleeCombo)) {
         // Remove the NPC's extra script-profile wait; the weapon FSM retains its
         // actual ammo, reload, animation and cooldown checks.
         *reinterpret_cast<int*>(unit+0x31F4)=0;
@@ -4087,7 +4091,7 @@ bool QuickSwingSafe(uint8_t* fsm,uint8_t* owner) {
     battle_ai::native::Capabilities caps={};
     if(!battle_ai::native::ReadCapabilities(owner,caps)) return false;
     for(const auto& w:caps.weapons) if(w.valid&&w.slot==caps.selectedSlot&&w.kind==battle_ai::native::WeaponKind::Melee)
-        return battle_ai::Length(Position(target)-Position(owner))<=w.range;
+        return battle_ai::Length(Position(target)-Position(owner))<=(w.strikeRange>0.0f?w.strikeRange:w.range);
     return false;
 }
 void __fastcall TrackingEntry(uint8_t* fsm,void*,void* event) {
@@ -4151,7 +4155,27 @@ void __fastcall TrackingUpdate(uint8_t* fsm,void*,void* event) {
             }
         } __except(EXCEPTION_EXECUTE_HANDLER) {}
     }
-    if(GetCurrentThreadId()!=g_gameThread||!TryQuickSwing(fsm)) g_trackingUpdate(fsm,event);
+    if(GetCurrentThreadId()!=g_gameThread) {g_trackingUpdate(fsm,event);return;}
+    if(TryQuickSwing(fsm)) return;
+    bool maskTrackingAbort=false;
+    __try {
+        auto owner=*reinterpret_cast<uint8_t**>(fsm+0xB2C);
+        if(WantsGeneric(owner)&&*reinterpret_cast<uint8_t**>(fsm+4)==fsm+0x48&&
+           !*reinterpret_cast<uint8_t**>(fsm+8)&&!fsm[0x9B1]&&event&&owner[0xD84]==0) {
+            auto target=FindObject(*reinterpret_cast<uint32_t*>(fsm+0x200));
+            battle_ai::native::Capabilities caps={};
+            if(target&&!Destroyable(target)&&battle_ai::native::ReadCapabilities(owner,caps)) {
+                for(const auto& w:caps.weapons) if(w.valid&&w.slot==caps.selectedSlot&&w.kind==battle_ai::native::WeaponKind::Melee) {
+                    const float strike=w.strikeRange>0.0f?w.strikeRange:w.range;
+                    if(battle_ai::Length(Position(target)-Position(owner))>strike) maskTrackingAbort=true;
+                    break;
+                }
+            }
+        }
+    } __except(EXCEPTION_EXECUTE_HANDLER) {}
+    if(!maskTrackingAbort) {g_trackingUpdate(fsm,event);return;}
+    auto input=static_cast<uint8_t*>(event);uint8_t saved=input[0xD];input[0xD]=0;
+    __try {g_trackingUpdate(fsm,event);} __finally {input[0xD]=saved;}
 }
 void __fastcall SwingEntry(uint8_t* fsm,void*,void* event) {
     if(GetCurrentThreadId()==g_gameThread) {
@@ -4506,15 +4530,20 @@ void Prepare() {
     Register(L,"SDGO_BattleAI_RequestTransform",RequestTransform);
     RuntimeSettings next;
     next.generic=true;
-    if (Run(L, ConfigChunk(next,roomDifficulty) + script + "\n" + universal)) {
+    const std::string configCode = ConfigChunk(next,roomDifficulty);
+    const RuntimeSettings previous=g_runtime;
+    const bool difficultyChanged=next.difficulty!=previous.difficulty;
+    g_runtime=next;
+    if (Run(L, configCode + script + "\n" + universal)) {
         g_policyReady=true;
-        if(next.difficulty!=g_runtime.difficulty)
+        if(difficultyChanged)
             Run(L,"if SDGO_BattleAI_Universal then SDGO_BattleAI_Universal.states={} end");
-        g_runtime=next;
         g_shapeBounds.SetAudit(next.geometryBoundsAudit);
         g_appliedRoomDifficulty=roomDifficulty;
         g_quickSwingPercent=next.quickSwing;
         g_api->Log(g_mod, SDGO_LOG_INFO, "policies loaded (config.ini); difficulty %d, generic %d",next.difficulty,next.generic?1:0);
+    } else {
+        g_runtime=previous;
     }
 }
 void GuardedPrepare() {

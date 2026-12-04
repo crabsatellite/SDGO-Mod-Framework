@@ -51,7 +51,8 @@ inline Ray3 lastObbRay{},lastTerrainRay{};
 inline int lastWait=0;
 inline int trackEntries=0,trackUpdates=0,swingEntries=0,rotations=0,faces=0;
 inline uint8_t* volatile lastCallbackSelf=nullptr;
-inline int swingInput=-1;
+inline int swingInput=-1,trackInput=-1;
+inline bool enforceNpcWaitTimer=false;
 inline int attackAdmissions=0;
 inline bool acceptOrdinaryAdmission=false;
 inline int phaseHideCalls=0,phaseUnhideCalls=0;
@@ -173,7 +174,10 @@ struct Callbacks {
         return *reinterpret_cast<int*>(owner+0xBC8)>29999;
     }
     __declspec(noinline) void TrackingEntry(void*) {lastCallbackSelf=reinterpret_cast<uint8_t*>(this);++trackEntries;}
-    __declspec(noinline) void TrackingUpdate(void*) {lastCallbackSelf=reinterpret_cast<uint8_t*>(this);++trackUpdates;}
+    __declspec(noinline) void TrackingUpdate(void* event) {
+        lastCallbackSelf=reinterpret_cast<uint8_t*>(this);++trackUpdates;
+        trackInput=event?static_cast<uint8_t*>(event)[0xD]:-1;
+    }
     __declspec(noinline) void SwingEntry(void*) {lastCallbackSelf=reinterpret_cast<uint8_t*>(this);++swingEntries;}
     __declspec(noinline) void SwingUpdate(void* event) {lastCallbackSelf=reinterpret_cast<uint8_t*>(this);swingInput=static_cast<uint8_t*>(event)[0xD];}
     __declspec(noinline) bool Message(uint32_t id,void*,uint32_t) {return id==1||id==2||id==20;}
@@ -224,7 +228,8 @@ struct Callbacks {
     __declspec(noinline) void Intent() {
         auto unit=reinterpret_cast<uint8_t*>(this);
         lastWait=*reinterpret_cast<int*>(unit+0x31F4);
-        unit[0xDCD]=unit[0x312A]?1:0;
+        if(enforceNpcWaitTimer&&lastWait>0) unit[0xDCD]=0;
+        else unit[0xDCD]=unit[0x312A]?1:0;
         Put(unit,0x3204,0.5f);Put(unit,0x31F4,60);
     }
     __declspec(noinline) Ray3* Ray(Ray3* out) {
@@ -360,6 +365,39 @@ __declspec(naked) inline int __cdecl InvokeSpecialCompletionGate(uint8_t*) {
         mov ebp,3456789Ah
         cmp dword ptr [ecx+10h],ebx
         jmp SpecialCompletionGateSite
+    }
+}
+__declspec(naked) inline void __cdecl OperatorLineStartSite() {
+    __asm {
+        mov eax, 1
+        xor edx, edx
+        nop
+        nop
+        nop
+        nop
+        ret
+    }
+}
+__declspec(naked) inline void __cdecl OperatorLineHitSite() {
+    __asm {
+        mov eax, 2
+        xor edx, edx
+        nop
+        nop
+        nop
+        nop
+        ret
+    }
+}
+__declspec(naked) inline void __cdecl OperatorLineEndSite() {
+    __asm {
+        mov eax, 3
+        xor edx, edx
+        nop
+        nop
+        nop
+        nop
+        ret
     }
 }
 __declspec(noinline) inline void __cdecl Free(void* p) {
@@ -571,6 +609,9 @@ inline void Symbols(FILE* f,void(*symbol)(FILE*,const char*,void*,bool)) {
     };
     site("combat.special_melee_completion_layout",reinterpret_cast<void*>(&InvokeSpecialCompletionGate));
     site("combat.special_melee_completion_gate",reinterpret_cast<void*>(&SpecialCompletionGateSite));
+    site("combat.operator_line_special_start",reinterpret_cast<void*>(&OperatorLineStartSite));
+    site("combat.operator_line_special_hit",reinterpret_cast<void*>(&OperatorLineHitSite));
+    site("combat.operator_line_special_end",reinterpret_cast<void*>(&OperatorLineEndSite));
     std::fprintf(f,"[game.document]\nkind=data\nrva=0x%08lX\n\n",static_cast<unsigned long>(reinterpret_cast<uintptr_t>(&documentPointer)-base));
 }
 }

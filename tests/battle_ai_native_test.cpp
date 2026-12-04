@@ -1398,6 +1398,34 @@ int wmain(int argc,wchar_t** argv) {
         auto movement=native_world::movements[0].data();native_world::Put(movement,4,movement+0xE8);
         beforeUpdates=native_world::trackUpdates;callbacks->TrackingEntry(input);callbacks->TrackingUpdate(input);unit.Think();
         Check(native_world::trackUpdates==beforeUpdates+1&&Eval("assert(sample.hurt==1)"),"pure MovementFSM hurt blocks quick swing without consuming CheckHurt latch");
+        // Distant target (> strikeRange) must NOT quick-swing and must mask tracking-abort input[0xD] while not in contact.
+        native_world::Put(fsm,4,fsm+0x48);native_world::Put(fsm,8,uint32_t(0));native_world::Put(fsm,0x968,int32_t(0));
+        native_world::Put(fsm,0x240,int32_t(0));native_world::Put(fsm,0x248,native_world::weapons[0].data());
+        native_world::Put(fsm,0x200,uint32_t(2));
+        native_world::Put(native_world::enemy2.data(),0x38,int32_t(100));native_world::Put(native_world::enemy2.data(),0xEC4,int32_t(1));
+        native_world::Put(native_world::enemy2.data(),0x9D8,int32_t(1));
+        native_world::Put(native_world::nodes[2].data(),0x88,native_world::Vec3{500,0,0});
+        unit.bytes[0xD84]=0;native_world::trackInput=-1;beforeUpdates=native_world::trackUpdates;
+        uint8_t distantTrackInput[0x20]={};distantTrackInput[0xD]=1;
+        callbacks->TrackingEntry(distantTrackInput);callbacks->TrackingUpdate(distantTrackInput);
+        Check(native_world::trackUpdates==beforeUpdates+1&&native_world::trackInput==0&&distantTrackInput[0xD]==1&&
+              *reinterpret_cast<uint8_t**>(fsm+8)==nullptr,
+              "tracking outside strikeRange skips distant quick-swing and masks frame-15 abort input before contact");
+        unit.bytes[0xD84]=1;native_world::trackInput=-1;
+        callbacks->TrackingUpdate(distantTrackInput);
+        Check(native_world::trackInput==1,"tracking contact flag restores native input[0xD] during melee tracking");
+        unit.bytes[0xD84]=0;
+        // Mid-combo NPC wait timer (0x31F4=60) is cleared during 0x5C/0x70/0x84 so all combo links keep pulsing unit[0xDCD].
+        native_world::enforceNpcWaitTimer=true;
+        unit.bytes[0x312A]=1;
+        native_world::Put(fsm,4,fsm+0x5C);native_world::Put(fsm,8,uint32_t(0));
+        native_world::Put(unit.bytes,0x31F4,int32_t(60));
+        unit.Think();
+        Check(native_world::lastWait==0&&unit.bytes[0xDCD]==1,
+              "active melee combo state clears NPC script wait timer so follow-up combo hits keep firing");
+        native_world::enforceNpcWaitTimer=false;
+        native_world::Put(fsm,4,fsm+0x20);
+
         native_world::Put(movement,4,movement+0x20);native_world::Put(fsm,4,fsm+0x20);
         native_world::Put(native_world::enemy1.data(),0x38,int32_t(0));
         native_world::Put(native_world::enemy1.data(),0xEC4,int32_t(0));
