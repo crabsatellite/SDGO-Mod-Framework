@@ -257,6 +257,7 @@ class AiCatalogTests(unittest.TestCase):
             self.assertEqual(struct.unpack_from("<II", native), (npc, unit_id))
             self.assertEqual(struct.unpack_from("<I", client_record, 0x69)[0], unit_id)
             self.assertEqual(struct.unpack_from("<I", native, 8)[0], struct.unpack_from("<I", client_record, 0xE5)[0])
+            self.assertEqual(struct.unpack_from("<I", client_record, 0xF1)[0], prefix[0x0B])
             self.assertEqual(preferred, 2)
             self.assertEqual(struct.unpack_from("<h", prefix, 0x2D)[0], -8)
             self.assertEqual(fingerprint, catalog.fnv(client["units"][unit_id], 64))

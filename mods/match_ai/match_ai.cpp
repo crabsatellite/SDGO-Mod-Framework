@@ -3347,6 +3347,57 @@ namespace
         return cost;
     }
 
+    // In Tag Match (mode 7), native PT_NTF_DEAD_UNIT overwrites unitData[+0x139]
+    // with npcData[+0xF1] for AI bots, and divides 1000 / tagCost even when
+    // initial score was tagCost * 100 or rounding leaves residual bar points.
+    // Native PT_NTF_MAP_DAMAGE passes raw npc/unit points without scaling.
+    int AiTagDeathCost(uint8_t* unit, uint8_t* playerSlot, int defaultCost)
+    {
+        uint8_t* mode = CurrentPvpMode();
+        if (!unit || !playerSlot || !mode)
+            return defaultCost;
+        const int classIndex = ModeClassIndex(mode);
+        if (classIndex != 4)
+            return defaultCost;
+        const Bot* bot = nullptr;
+        for (const Bot& entry : g_botTable) {
+            if (entry.unit == unit) {
+                bot = &entry;
+                break;
+            }
+        }
+        const uint8_t* data = *reinterpret_cast<uint8_t* const*>(unit + kUnitData);
+        const int unitPoints = data ? static_cast<int>(data[0x139]) : 0;
+        if (unitPoints <= 0 || unitPoints > 10)
+            return defaultCost;
+        const uint8_t* record = *reinterpret_cast<uint8_t* const*>(playerSlot + kSlotRecordCopy);
+        const int tagCost = record ? *reinterpret_cast<const int32_t*>(record + kRecordTagCost) : 0;
+        const int currentScore = *reinterpret_cast<const int32_t*>(playerSlot + kSlotScore);
+        if (tagCost <= 0 || currentScore <= 0)
+            return defaultCost;
+        int deduction = tagCost <= 10 ? unitPoints * 100 : (1000 * unitPoints) / tagCost;
+        if (bot) {
+            if (bot->form + 1 >= bot->units)
+                deduction = currentScore;
+            else if (currentScore > 1 && deduction >= currentScore)
+                deduction = currentScore - 1;
+        }
+        return deduction;
+    }
+
+    int AiMapDeathCost(uint8_t* unit, uint8_t* playerSlot, int defaultCost)
+    {
+        uint8_t* mode = CurrentPvpMode();
+        if (!unit || !mode)
+            return defaultCost;
+        const int classIndex = ModeClassIndex(mode);
+        if (classIndex == 1)
+            return AiDeathCost(unit, defaultCost);
+        if (classIndex == 4)
+            return AiTagDeathCost(unit, playerSlot, defaultCost);
+        return defaultCost;
+    }
+
     int g_deckFaults = 0;
 
     void GuardedSwitchDecks()
@@ -4115,6 +4166,8 @@ static void* g_deckSkip = nullptr;
 // PT_NTF_DEAD_UNIT's death match branch, after it loaded the life cost into ecx (esi = the
 // dead unit): an AI player's cost is replaced in the saved ecx (pushad frame +0x18).
 static void* g_deathCostResume = nullptr;
+static void* g_tagDeathCostResume = nullptr;
+static void* g_mapDeathCostResume = nullptr;
 
 static int __stdcall AiDeathCostThunk(uint8_t* unit, int cost)
 {
@@ -4131,6 +4184,70 @@ static __declspec(naked) void DeathCostDetour()
         mov [esp + 0x18], eax
         popad
         jmp dword ptr [g_deathCostResume]
+    }
+}
+
+static int __stdcall AiTagDeathCostThunk(uint8_t* unit, uint8_t* playerSlot, int cost)
+{
+    alignas(16) unsigned char fp[512];
+    _fxsave(fp);
+    const DWORD error = GetLastError();
+    int result = cost;
+    __try {
+        result = AiTagDeathCost(unit, playerSlot, cost);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        result = cost;
+    }
+    SetLastError(error);
+    _fxrstor(fp);
+    return result;
+}
+
+static __declspec(naked) void TagDeathCostDetour()
+{
+    __asm {
+        pushfd
+        pushad
+        push eax
+        push edi
+        push esi
+        call AiTagDeathCostThunk
+        mov [esp + 0x1C], eax
+        popad
+        popfd
+        jmp dword ptr [g_tagDeathCostResume]
+    }
+}
+
+static int __stdcall AiMapDeathCostThunk(uint8_t* unit, uint8_t* playerSlot, int cost)
+{
+    alignas(16) unsigned char fp[512];
+    _fxsave(fp);
+    const DWORD error = GetLastError();
+    int result = cost;
+    __try {
+        result = AiMapDeathCost(unit, playerSlot, cost);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        result = cost;
+    }
+    SetLastError(error);
+    _fxrstor(fp);
+    return result;
+}
+
+static __declspec(naked) void MapDeathCostDetour()
+{
+    __asm {
+        pushfd
+        pushad
+        push ecx
+        push ebx
+        push edi
+        call AiMapDeathCostThunk
+        mov [esp + 0x18], eax
+        popad
+        popfd
+        jmp dword ptr [g_mapDeathCostResume]
     }
 }
 
@@ -4366,6 +4483,10 @@ SDGO_MOD_ENTRY
         return 0;
     if (!api->HookCode(mod, "game.dead_unit_life_cost", reinterpret_cast<void*>(&DeathCostDetour), &g_deathCostResume))
         api->Log(mod, SDGO_LOG_WARN, "death match life cost not hooked; the HUD bar counts an AI player's NPC cost");
+    if (!api->HookCode(mod, "game.dead_unit_tag_cost", reinterpret_cast<void*>(&TagDeathCostDetour), &g_tagDeathCostResume))
+        api->Log(mod, SDGO_LOG_WARN, "tag match death cost not hooked; the HUD bar may desync with remaining deck units");
+    if (!api->HookCode(mod, "game.map_damage_tag_cost", reinterpret_cast<void*>(&MapDeathCostDetour), &g_mapDeathCostResume))
+        api->Log(mod, SDGO_LOG_WARN, "map damage death cost not hooked; hazard deaths may desync the HUD bar");
     if (!api->HookCode(mod, "camera.tracking_update", reinterpret_cast<void*>(&TrackingUpdate),
                        reinterpret_cast<void**>(&g_originalTrackingUpdate)))
         api->Log(mod, SDGO_LOG_WARN, "tracking camera not hooked; the dead view takes an AI player's aim");

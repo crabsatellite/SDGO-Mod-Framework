@@ -331,9 +331,10 @@ def generate_catalog(tables, client, report, rules=None, previous=None):
         struct.pack_into("<I", client_record, 0, npc_id)
         struct.pack_into("<I", client_record, 0x69, number)
         struct.pack_into("<I", client_record, 0xE5, unit["HP"])
+        prefix = native_unit_prefix(unit)
+        struct.pack_into("<I", client_record, 0xF1, prefix[0x0B])
         client_record[5:105] = client["units"][number][5:105]
         npc_record = native_npc(bot, npc_id, number, unit["HP"])
-        prefix = native_unit_prefix(unit)
         payload.append((npc_id, RECORD.pack(npc_id, number, row["level"], template_id, preferred,
                         fnv(client["units"][number], 64), prefix, npc_record, bytes(client_record))))
         generated.append(dict(unit_id=number, npc_id=npc_id, level=row["level"], template_npc_id=template_id,

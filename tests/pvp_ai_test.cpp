@@ -910,6 +910,56 @@ int wmain(int argc,wchar_t** argv) {
     }
     CHECK(laterUnits.count(101) && laterUnits.count(102) && laterUnits.count(103));
 
+    SCENARIO("exact 10-point AI battleship decks across mixed ranks and single-tier pools");
+    {
+        auto savedNpcs = npcIds;
+        auto savedPts = points;
+        npcIds = {201, 202, 203, 204, 205, 206};
+        points = {2, 2, 3, 3, 4, 5};
+        for (unsigned seed = 1; seed <= 32; ++seed) {
+            for (uint32_t lead : {201u, 203u, 205u, 206u}) {
+                Reset(7); g_random = seed;
+                CHECK(AddAiPilot(room.data(), 6, lead, 2, 2));
+                BuildDeck(room.data(), 6, lead, npcIds, points);
+                CHECK(Pilot(6)[kPilotTagCost] == 10);
+                CHECK(Pilot(6)[kPilotTagUnits] >= 2 && Pilot(6)[kPilotTagUnits] <= 4);
+            }
+        }
+        // Single-tier LV1 (all 2pt) + LV2 (all 3pt) combines across tiers to reach 10 cleanly.
+        for (int lv : {1, 2, 3, 4}) {
+            Reset(7);
+            Human(0, 1);
+            Put<uint32_t>(room.data(), kRoomPlayers, 1);
+            char titleBuf[32];
+            sprintf_s(titleBuf, "!ai e1 a0 lv%d", lv);
+            Title(titleBuf);
+            npcIds = {301, 302, 303, 304, 305, 306, 307, 308};
+            points = {2, 2, 3, 3, 4, 4, 5, 5};
+            g_settings.levels[1] = {301, 302};
+            g_settings.levels[2] = {303, 304};
+            g_settings.levels[3] = {305, 306};
+            g_settings.levels[4] = {307, 308};
+            struct Node { uint32_t* data; void* reserved; Node* next; };
+            alignas(4) uint8_t list[0x30]{};
+            auto* lock = reinterpret_cast<CRITICAL_SECTION*>(list + 0x18);
+            InitializeCriticalSection(lock);
+            std::vector<Node> nodes(npcIds.size() + 2);
+            for (size_t i = 0; i + 1 < nodes.size(); ++i) nodes[i].next = &nodes[i + 1];
+            for (size_t i = 0; i < npcIds.size(); ++i) nodes[i + 1].data = &npcIds[i];
+            Put(list, 4, nodes.data()); Put(list, 8, &nodes.back());
+            Put<int>(list, 0xC, static_cast<int>(npcIds.size()));
+            uint8_t* nativeList = list;
+            g_aiNpcList = &nativeList;
+            CHECK(AddPvpAi(room.data()));
+            g_aiNpcList = nullptr;
+            DeleteCriticalSection(lock);
+            CHECK(Pilot(6)[kPilotTagCost] == 10);
+            CHECK(Pilot(6)[kPilotTagUnits] >= 2 && Pilot(6)[kPilotTagUnits] <= 4);
+            npcIds = savedNpcs;
+            points = savedPts;
+        }
+    }
+
     SCENARIO("native storage capacity is separate from team identity and preserves humans");
     Reset(); for (int i = 0; i < 5; ++i) Human(i, 1);
     auto before = std::vector<uint8_t>(Pilot(0), Pilot(0) + kPilotStride);

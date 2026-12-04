@@ -95,7 +95,7 @@ To add your server's own playable units to `lv1`–`lv5`, use **`AI 机体清单
 ### In battle
 
 - **Normal start & TAB roster:** AI activate on the same countdown frame as human players, never early. Hold `TAB` to view AI names, kills, assists, points, and death-match remaining lives.
-- **Units, modes & MVP:** Each battle draws non-duplicate units for AI within the mode's point/unit limits, supporting Grid/Tag decks, spectator follow, map hazards, destructible gates, and map propulsion pads (with [Battle AI](battle-ai.md) enabled). AI can earn MVP, but the remaining human host keeps Start permission for the next round.
+- **Units, modes & MVP:** Each battle draws non-duplicate units for AI within the mode's point/unit limits, supporting Grid/Tag decks (combining lower/base tiers with `lvN` when needed so 4-slot decks reach 10 points cleanly, and keeping the Tag Match top bar synchronized with real unit deck points), spectator follow, map hazards, destructible gates, and map propulsion pads (with [Battle AI](battle-ai.md) enabled). AI can earn MVP, but the remaining human host keeps Start permission for the next round.
 - **Post-match cleanup:** After settlement, AI leave every client's waiting room cleanly so humans can ready up and start again immediately.
 
 ## Manager configuration
