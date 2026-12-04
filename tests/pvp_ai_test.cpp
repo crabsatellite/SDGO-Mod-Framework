@@ -912,13 +912,15 @@ int wmain(int argc,wchar_t** argv) {
 
     SCENARIO("exact 10-point AI battleship decks across mixed ranks and single-tier pools");
     {
-        const std::vector<uint32_t> mixedNpcs = {201, 202, 203, 204, 205, 206};
-        const std::vector<uint8_t> mixedPts = {2, 2, 3, 3, 4, 5};
+        auto savedNpcs = npcIds;
+        auto savedPts = points;
+        npcIds = {201, 202, 203, 204, 205, 206};
+        points = {2, 2, 3, 3, 4, 5};
         for (unsigned seed = 1; seed <= 32; ++seed) {
             for (uint32_t lead : {201u, 203u, 205u, 206u}) {
                 Reset(7); g_random = seed;
                 CHECK(AddAiPilot(room.data(), 6, lead, 2, 2));
-                BuildDeck(room.data(), 6, lead, mixedNpcs, mixedPts);
+                BuildDeck(room.data(), 6, lead, npcIds, points);
                 CHECK(Pilot(6)[kPilotTagCost] == 10);
                 CHECK(Pilot(6)[kPilotTagUnits] >= 2 && Pilot(6)[kPilotTagUnits] <= 4);
             }
@@ -931,8 +933,6 @@ int wmain(int argc,wchar_t** argv) {
             char titleBuf[32];
             sprintf_s(titleBuf, "!ai e1 a0 lv%d", lv);
             Title(titleBuf);
-            auto savedNpcs = npcIds;
-            auto savedPts = points;
             npcIds = {301, 302, 303, 304, 305, 306, 307, 308};
             points = {2, 2, 3, 3, 4, 4, 5, 5};
             g_settings.levels[1] = {301, 302};
