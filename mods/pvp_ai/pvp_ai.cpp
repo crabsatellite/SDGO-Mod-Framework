@@ -1653,6 +1653,68 @@ namespace
         return points;
     }
 
+    struct DeckCandidate
+    {
+        uint32_t npc = 0;
+        uint8_t points = 0;
+        bool primary = false;
+    };
+
+    void ShuffleCandidates(std::vector<DeckCandidate>& items)
+    {
+        for (size_t i = items.size(); i > 1; --i) {
+            const size_t j = NextRandom() % i;
+            if (j != i - 1)
+                std::swap(items[i - 1], items[j]);
+        }
+    }
+
+    std::vector<std::array<uint16_t, kDeckUnits + 1>> BuildDeckReachability(
+        const std::vector<DeckCandidate>& items)
+    {
+        std::vector<std::array<uint16_t, kDeckUnits + 1>> suffix(items.size() + 1);
+        for (auto& row : suffix)
+            row.fill(0);
+        suffix[items.size()][0] = 1u;
+        constexpr uint16_t kSumMask = (1u << (kDeckPoints + 1)) - 1u;
+        for (size_t i = items.size(); i-- > 0;) {
+            suffix[i] = suffix[i + 1];
+            const int p = items[i].points;
+            if (p <= 0 || p > kDeckPoints)
+                continue;
+            for (int k = 1; k <= kDeckUnits; ++k)
+                suffix[i][k] |= static_cast<uint16_t>((suffix[i + 1][k - 1] << p) & kSumMask);
+        }
+        return suffix;
+    }
+
+    bool CanReachTarget(const std::vector<std::array<uint16_t, kDeckUnits + 1>>& suffix,
+                        size_t startIndex, int maxSlots, int target)
+    {
+        if (target == 0)
+            return true;
+        if (target < 0 || target > kDeckPoints || maxSlots <= 0 || startIndex >= suffix.size())
+            return false;
+        const uint16_t bit = static_cast<uint16_t>(1u << target);
+        const int limit = (std::min)(maxSlots, kDeckUnits);
+        for (int k = 1; k <= limit; ++k)
+            if (suffix[startIndex][k] & bit)
+                return true;
+        return false;
+    }
+
+    int BestAchievableTarget(const std::vector<std::array<uint16_t, kDeckUnits + 1>>& suffix,
+                             int maxSlots, int remainingPoints)
+    {
+        if (remainingPoints <= 0 || maxSlots <= 0)
+            return 0;
+        const int cap = (std::min)(remainingPoints, kDeckPoints);
+        for (int sum = cap; sum >= 1; --sum)
+            if (CanReachTarget(suffix, 0, maxSlots, sum))
+                return sum;
+        return 0;
+    }
+
     void BuildDeck(uint8_t* room, int slot, uint32_t firstNpc, const std::vector<uint32_t>& pool,
                    const std::vector<uint8_t>& poolPoints)
     {
@@ -1661,43 +1723,47 @@ namespace
         uint8_t* first = pilot + kPilotUnits;
         int points = first[kUnitPoints];
         int units = 1;
-        std::vector<uint32_t> candidates;
-        std::vector<uint8_t> candidatePoints;
+        std::vector<DeckCandidate> candidates;
+        std::vector<uint32_t> seenNpc;
         for (size_t i = 0; i < pool.size() && i < poolPoints.size(); ++i) {
             uint32_t npc = pool[i];
-            if (npc == firstNpc || poolPoints[i] == 0 || Contains(candidates, npc))
+            uint8_t p = poolPoints[i];
+            if (npc == firstNpc || p == 0 || p > kDeckPoints || Contains(seenNpc, npc))
                 continue;
-            candidates.push_back(npc);
-            candidatePoints.push_back(poolPoints[i]);
+            seenNpc.push_back(npc);
+            candidates.push_back({npc, p, false});
         }
         char deck[96];
         int length = sprintf_s(deck, "%lu (%d)", static_cast<unsigned long>(firstNpc), points);
         auto savedPower = *reinterpret_cast<uint16_t*>(pilot + kPilotPower);
         auto savedLifeCost = *reinterpret_cast<uint16_t*>(pilot + kPilotLifeCost);
-        while (units < kDeckUnits && !candidates.empty()) {
-            int left = kDeckPoints - points;
-            int best = -1;
-            unsigned eligible = 0;
-            for (size_t i = 0; i < candidates.size(); ++i) {
-                int p = candidatePoints[i];
-                if (p > left)
-                    continue;
-                // Reservoir sampling avoids preferring the same highest-cost
-                // units when a level grows to include many grade variants.
-                ++eligible;
-                if (NextRandom() % eligible == 0)
-                    best = static_cast<int>(i);
-            }
-            if (best < 0)
+        while (units < kDeckUnits && points < kDeckPoints && !candidates.empty()) {
+            ShuffleCandidates(candidates);
+            const auto suffix = BuildDeckReachability(candidates);
+            const int slotsLeft = kDeckUnits - units;
+            const int left = kDeckPoints - points;
+            const int target = BestAchievableTarget(suffix, slotsLeft, left);
+            if (target <= 0)
                 break;
-            uint32_t npc = candidates[best];
+            int chosen = -1;
+            for (size_t i = 0; i < candidates.size(); ++i) {
+                const int p = candidates[i].points;
+                if (p > target)
+                    continue;
+                if (p == target || CanReachTarget(suffix, i + 1, slotsLeft - 1, target - p)) {
+                    chosen = static_cast<int>(i);
+                    break;
+                }
+            }
+            if (chosen < 0)
+                break;
+            uint32_t npc = candidates[chosen].npc;
+            candidates.erase(candidates.begin() + chosen);
             uint8_t* unit = pilot + kPilotUnits + units * kUnitStride;
             int p = BuildNpcUnit(room, npc, unit);
             pilot[kPilotForm] = static_cast<uint8_t>(units);
             bool ok = p > 0 && p <= left && g_setupAiPilot(g_waitRoomProc, info, pilot, room[kRoomType], room[kRoomMode]);
             pilot[kPilotForm] = 0;
-            candidates.erase(candidates.begin() + best);
-            candidatePoints.erase(candidatePoints.begin() + best);
             if (!ok) {
                 memset(unit, 0, kUnitStride);
                 continue;
@@ -1716,15 +1782,53 @@ namespace
     int AddTeam(uint8_t* room, uint8_t team, int wanted,
                 const std::vector<uint32_t>& pool,
                 const std::vector<uint8_t>& poolPoints,
-                bool deckAceCatalogComplete = true)
+                bool deckAceCatalogComplete = true,
+                size_t primaryCount = SIZE_MAX)
     {
+        std::vector<uint32_t> exactChoices;
+        std::vector<uint32_t> primaryExactChoices;
+        std::vector<uint32_t> primaryDeckChoices;
         std::vector<uint32_t> deckCandidates;
         const std::vector<uint32_t>* choices = &pool;
         if (PlaysDeck(room[kRoomMode])) {
-            for (size_t i = 0; i < pool.size() && i < poolPoints.size(); ++i)
-                if (poolPoints[i] > 0 && poolPoints[i] <= kDeckPoints && !Contains(deckCandidates, pool[i]))
+            const size_t n = (std::min)(pool.size(), poolPoints.size());
+            std::vector<DeckCandidate> valid;
+            for (size_t i = 0; i < n; ++i) {
+                if (poolPoints[i] > 0 && poolPoints[i] <= kDeckPoints && !Contains(deckCandidates, pool[i])) {
                     deckCandidates.push_back(pool[i]);
-            choices = &deckCandidates;
+                    valid.push_back({pool[i], poolPoints[i], i < primaryCount});
+                }
+            }
+            for (size_t i = 0; i < valid.size(); ++i) {
+                if (valid[i].points == kDeckPoints) {
+                    exactChoices.push_back(valid[i].npc);
+                    if (valid[i].primary)
+                        primaryExactChoices.push_back(valid[i].npc);
+                    continue;
+                }
+                std::vector<DeckCandidate> rest;
+                rest.reserve(valid.size() > 0 ? valid.size() - 1 : 0);
+                for (size_t j = 0; j < valid.size(); ++j)
+                    if (j != i)
+                        rest.push_back(valid[j]);
+                const auto suffix = BuildDeckReachability(rest);
+                if (CanReachTarget(suffix, 0, kDeckUnits - 1, kDeckPoints - valid[i].points)) {
+                    exactChoices.push_back(valid[i].npc);
+                    if (valid[i].primary)
+                        primaryExactChoices.push_back(valid[i].npc);
+                }
+            }
+            for (const auto& entry : valid)
+                if (entry.primary)
+                    primaryDeckChoices.push_back(entry.npc);
+            if (!primaryExactChoices.empty())
+                choices = &primaryExactChoices;
+            else if (!exactChoices.empty())
+                choices = &exactChoices;
+            else if (!primaryDeckChoices.empty())
+                choices = &primaryDeckChoices;
+            else
+                choices = &deckCandidates;
         }
         if (choices->empty())
             return 0;
@@ -1868,6 +1972,29 @@ namespace
                        plan.level, static_cast<unsigned>(available.size()));
             return false;
         }
+        const size_t primaryCount = pool.size();
+        if (PlaysDeck(room[kRoomMode])) {
+            // Single-rank pools cannot sum to 10 (e.g. four 2-pt C units = 8,
+            // three 3-pt B units = 9, two 4-pt A units = 8). Add mixed tiers
+            // up to max(2, plan.level) so exact-10 four-slot decks exist while
+            // keeping plan.level units preferred for each pilot's lead machine.
+            const int maxSupportLevel = plan.level < 2 ? 2 : plan.level;
+            for (int level = maxSupportLevel; level >= 1; --level) {
+                if (level == plan.level)
+                    continue;
+                std::vector<uint32_t> extra;
+                if (catalog) {
+                    sdgo::AiCatalogPool(g_api, g_mod, level, extra);
+                } else {
+                    for (uint32_t id : g_settings.levels[level])
+                        if (Contains(available, id))
+                            extra.push_back(id);
+                }
+                for (uint32_t id : extra)
+                    if (!Contains(pool, id))
+                        pool.push_back(id);
+            }
+        }
         if (!PrepareRoomItems(room, plan.difficulty))
             g_api->Log(g_mod, SDGO_LOG_WARN,
                        "room %lu: no item lifecycle slot; AI players will join without Hard battle items",
@@ -1879,11 +2006,11 @@ namespace
             poolPoints = PoolPoints(room, pool, &deckAceCatalogComplete);
         int addedAllies = allies > 0
             ? AddTeam(room, allyTeam, allies, pool, poolPoints,
-                      deckAceCatalogComplete)
+                      deckAceCatalogComplete, primaryCount)
             : 0;
         int addedEnemies = enemies > 0
             ? AddTeam(room, enemyTeam, enemies, pool, poolPoints,
-                      deckAceCatalogComplete)
+                      deckAceCatalogComplete, primaryCount)
             : 0;
         const char* difficulty =
             plan.difficulty == battle_ai::Difficulty::Hard ? "Hard"

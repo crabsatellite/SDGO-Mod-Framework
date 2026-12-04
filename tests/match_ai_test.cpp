@@ -1279,6 +1279,47 @@ int main() {
     InitAiSlot(4, slots[0].data(), units[0].data());
     CHECK(Get<int32_t>(slots[0].data(), kSlotScore) == 1000);
 
+    SCENARIO("tag match death and map hazard costs use real unit points and prevent early empty bars");
+    {
+        Spawn(4, 7);
+        Bot& tagBot = g_botTable[0];
+        tagBot.units = 4;
+        tagBot.form = 0;
+        std::array<uint8_t, 0x200> unitData{};
+        Put(tagBot.unit, kUnitData, unitData.data());
+        Put(slots[1].data(), kSlotRecordCopy, ais.data());
+        // Deck = 2 + 2 + 3 + 3 = 10; stale npcData[+0xF1] == 4 must not over-deduct.
+        Put<int32_t>(npcs[0].data(), kNpcPoints, 4);
+        Put<int32_t>(ais.data(), kRecordTagCost, 10);
+        Put<int32_t>(slots[1].data(), kSlotScore, 1000);
+
+        unitData[0x139] = 2;
+        CHECK(AiTagDeathCost(tagBot.unit, slots[1].data(), 400) == 200);
+        CHECK(AiMapDeathCost(tagBot.unit, slots[1].data(), 4) == 200);
+
+        // Simulated penultimate death never zeros the bar while next form remains.
+        tagBot.form = 2;
+        unitData[0x139] = 3;
+        Put<int32_t>(slots[1].data(), kSlotScore, 250);
+        CHECK(AiTagDeathCost(tagBot.unit, slots[1].data(), 400) == 249);
+
+        // Final unit death clears any residual score cleanly.
+        tagBot.form = 3;
+        Put<int32_t>(slots[1].data(), kSlotScore, 300);
+        CHECK(AiTagDeathCost(tagBot.unit, slots[1].data(), 100) == 300);
+
+        // Partial <10-pt human deck (initial 700 = 5 + 2): 5pt first death deducts 500, not 710.
+        Put<int32_t>(ais.data(), kRecordTagCost, 7);
+        Put(slots[2].data(), kSlotRecordCopy, ais.data());
+        Put<int32_t>(slots[2].data(), kSlotScore, 700);
+        std::array<uint8_t, 0x1000> humanUnit{};
+        std::array<uint8_t, 0x200> humanUnitData{};
+        humanUnitData[0x139] = 5;
+        Put(humanUnit.data(), kUnitData, humanUnitData.data());
+        CHECK(AiTagDeathCost(humanUnit.data(), slots[2].data(), 710) == 500);
+        CHECK(AiMapDeathCost(humanUnit.data(), slots[2].data(), 5) == 500);
+    }
+
     SCENARIO("battle start packet replaces prior decks and catches unreadable input");
     Reset(); StartEntry(2, kAiPilotBit | 100, 3, {100, 101, 102}); ReadStartDecks(packet.data());
     const StartDeck* deck = FindStartDeck(kAiPilotBit | 100);
