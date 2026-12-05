@@ -275,10 +275,10 @@ def ini_parser() -> configparser.ConfigParser:
     return parser
 
 
-def read_ini(path: Path) -> configparser.ConfigParser:
+def read_ini(path: Path, *, reader=None) -> configparser.ConfigParser:
     parser = ini_parser()
     try:
-        raw=path.read_bytes()
+        raw=reader(path) if reader is not None else path.read_bytes()
         if raw.startswith((b'\xff\xfe',b'\xfe\xff')):
             decoded=raw.decode('utf-16')
         else:
@@ -1017,13 +1017,13 @@ class QuietRuntime:
     def verify(self,pid: int) -> dict | None:
         marker=Path(self.metadata['client']['root'])/'sdgo/gametest/quiet-sockets.ini'
         try:
-            guard=read_ini(marker) if marker.is_file() else None
+            guard=read_ini(marker, reader=self.process.read_replaceable_receipt)
         except GameTestError as error:
             cause=error.__cause__
             # Native atomic replacement can briefly put the old file into
             # Windows delete-pending state. Retry only this I/O condition;
             # malformed content and policy failures remain hard failures.
-            if not isinstance(cause,PermissionError) and getattr(cause,'winerror',None) not in (32,33):raise
+            if not isinstance(cause,(FileNotFoundError,PermissionError)) and getattr(cause,'winerror',None) not in (32,33):raise
             guard=None
             self.receipt['guard_read_retries']=self.receipt.get('guard_read_retries',0)+1
         matching=guard is not None and guard.get('run','id',fallback='')==self.metadata['run_id'] and guard.getint('policy','pid',fallback=0)==pid

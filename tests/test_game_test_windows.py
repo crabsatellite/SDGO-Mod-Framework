@@ -575,6 +575,45 @@ class TerminationSignalTests(unittest.TestCase):
 
 @unittest.skipUnless(os.name == "nt", "real private desktops require Windows")
 class BackgroundProcessWin32Tests(unittest.TestCase):
+    def test_quiet_receipt_retains_complete_snapshot_during_replacement(self):
+        class RenameInfo(ctypes.Structure):
+            _fields_ = [("flags", wintypes.DWORD), ("root", wintypes.HANDLE),
+                        ("name_bytes", wintypes.DWORD), ("name", wintypes.WCHAR * 1)]
+
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "quiet-sockets.ini"
+            temporary = path.with_suffix(".tmp")
+            path.write_bytes(b"previous-receipt")
+            temporary.write_bytes(b"next-receipt")
+            api = game_test_windows._Win32Api()
+            kernel = api.kernel
+            kernel.SetFileInformationByHandle.argtypes = [
+                wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+            ]
+            kernel.SetFileInformationByHandle.restype = wintypes.BOOL
+            original_open = os.fdopen
+
+            def replace_while_open(fd, *args, **kwargs):
+                name = str(path).encode("utf-16-le")
+                buffer = ctypes.create_string_buffer(ctypes.sizeof(RenameInfo) + len(name))
+                info = RenameInfo.from_buffer(buffer)
+                info.flags = 0x1 | 0x2  # Replace an existing file with POSIX handle semantics.
+                info.name_bytes = len(name)
+                ctypes.memmove(ctypes.addressof(buffer) + RenameInfo.name.offset, name, len(name))
+                handle = kernel.CreateFileW(str(temporary), 0x10000, 7, None, 3, 0, None)
+                self.assertTrue(api._valid_handle(handle))
+                try:
+                    # The Win32 FileRenameInfoEx information class.
+                    self.assertTrue(kernel.SetFileInformationByHandle(handle, 22, buffer, len(buffer)),
+                                    ctypes.get_last_error())
+                finally:
+                    api.close_handle(handle)
+                return original_open(fd, *args, **kwargs)
+
+            with mock.patch.object(os, "fdopen", side_effect=replace_while_open):
+                self.assertEqual(api.read_replaceable_receipt(path), b"previous-receipt")
+            self.assertEqual(api.read_replaceable_receipt(path), b"next-receipt")
+
     def test_real_child_window_stays_on_background_desktop(self):
         with tempfile.TemporaryDirectory(prefix="sdgo-bg-probe-") as temporary:
             environment = os.environ.copy()

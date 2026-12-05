@@ -1620,6 +1620,14 @@ bool ObserveLiveBattle(const SdgoGameTestContextV1* context,const SdgoPvpAiClien
     const auto result=battleCombat.Observe(live,{activeBattleStartSequence,authenticatedPilot,RequestedMode(),title.c_str()});
     if(result==BattleCombatActions::kInvalidExpectation || result==BattleCombatActions::kInvalidSnapshot ||
        result==BattleCombatActions::kForeignBattle || result==BattleCombatActions::kLuaError) {
+        const auto evidence = battleCombat.State();
+        char message[240];
+        sprintf_s(message,
+            "native battle observation rejected: reason=%s start=%u/%u app=%u expectedTitleUnits=%zu observedTitleUnits=%u bots=%u luaAvailable=%u luaErrors=%u observedFrames=%u",
+            BattleCombatActions::ResultName(result), live.received_battle_start_count, activeBattleStartSequence,
+            live.native_app_state, title.size(), live.room_title_length, live.bot_count,
+            live.lua_error_observer_available, live.lua_error_count, evidence.validated_frame_count);
+        context->Observe(message);
         context->Assert(0,"whole-battle target/HP observations must retain the genuine battle identity and error-free native snapshot");
         return false;
     }
@@ -7248,6 +7256,30 @@ int WINAPI QuietMessageBoxA(HWND owner,LPCSTR text,LPCSTR caption,UINT type) {
     sdgo_test::Fail(text ? text:"native Windows dialog during quiet test");
     return IDCANCEL;
 }
+bool ReplaceQuietSocketReceipt(const std::wstring& temporary, const std::wstring& path) {
+#if defined(FILE_RENAME_FLAG_POSIX_SEMANTICS) && NTDDI_VERSION >= NTDDI_WIN10_RS1
+    // The launcher keeps a share-delete read handle to the previous complete
+    // receipt. POSIX rename keeps that snapshot readable during publication.
+    const HANDLE file = CreateFileW(temporary.c_str(), DELETE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+        OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (file != INVALID_HANDLE_VALUE) {
+        const auto nameBytes = static_cast<DWORD>(path.size() * sizeof(wchar_t));
+        std::vector<std::uint8_t> bytes(sizeof(FILE_RENAME_INFO) + nameBytes);
+        auto* rename = reinterpret_cast<FILE_RENAME_INFO*>(bytes.data());
+        rename->Flags = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
+        rename->FileNameLength = nameBytes;
+        std::memcpy(rename->FileName, path.data(), nameBytes);
+        const bool ok = SetFileInformationByHandle(file, FileRenameInfoEx, rename,
+                                                  static_cast<DWORD>(bytes.size())) != FALSE;
+        CloseHandle(file);
+        if (ok) return true;
+    }
+#endif
+    return MoveFileExW(temporary.c_str(), path.c_str(),
+                       MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+}
+
 void PublishQuietSocketReceipt(bool force) {
     if (!verifyQuietRuntime) return;
     const auto observed=quietSockets.State();
@@ -7304,7 +7336,7 @@ void PublishQuietSocketReceipt(bool force) {
         graphics.last_render_target_format,graphics.last_render_target_usage,static_cast<long>(graphics.last_render_target_hresult),
         static_cast<unsigned long>(graphics.last_render_target_return_address));
     fclose(file);
-    if (MoveFileExW(temporary.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)) {
+    if (ReplaceQuietSocketReceipt(temporary, path)) {
         previous=observed;previousAudio=audio;previousGraphics=graphics;written=true;lastWritten=now;
     }
 }

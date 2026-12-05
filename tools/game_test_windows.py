@@ -49,6 +49,7 @@ GENERIC_READ = 0x80000000
 GENERIC_WRITE = 0x40000000
 FILE_SHARE_READ = 0x00000001
 FILE_SHARE_WRITE = 0x00000002
+FILE_SHARE_DELETE = 0x00000004
 OPEN_EXISTING = 3
 FILE_ATTRIBUTE_NORMAL = 0x00000080
 HANDLE_FLAG_INHERIT = 0x00000001
@@ -387,6 +388,25 @@ class _Win32Api:
         if not self._valid_handle(handle):
             raise self._error("opening NUL failed")
         return int(handle)
+
+    def read_replaceable_receipt(self, path: Path) -> bytes:
+        # The engine replaces this file atomically. Keep a readable snapshot
+        # while allowing the publisher to rename the next snapshot over it.
+        handle = self.kernel.CreateFileW(str(path), GENERIC_READ,
+                                        FILE_SHARE_READ | FILE_SHARE_DELETE, None,
+                                        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, None)
+        if not self._valid_handle(handle):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            fd = msvcrt.open_osfhandle(int(handle), os.O_RDONLY | os.O_BINARY)
+        except OSError:
+            self.close_handle(int(handle))
+            raise
+        with os.fdopen(fd, "rb") as stream:
+            raw = stream.read(64 * 1024 + 1)
+        if len(raw) > 64 * 1024:
+            raise OSError("native receipt exceeds its byte budget")
+        return raw
 
     def _inherited_standard_handle(self, standard: int, access: int) -> int:
         handle = self.kernel.GetStdHandle(standard)
@@ -830,6 +850,9 @@ class WindowsBackgroundProcess:
         if self._process_handle is None:
             raise RuntimeError("process handle is closed")
         self._api.terminate(self._process_handle)
+
+    def read_replaceable_receipt(self, path: Path) -> bytes:
+        return self._api.read_replaceable_receipt(path)
 
     def verify_background(self, target_pid: int | None = None, *, allowed_input_windows: tuple[int, ...] = ()) -> dict:
         """Return JSON-safe evidence that target_pid has a window only off-screen."""
