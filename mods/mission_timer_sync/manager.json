@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "distribution": "public",
+  "id": "mission_timer_sync",
+  "title": "任务界面计时同步",
+  "category": "fixes",
+  "hosts": ["client"],
+  "description": "修复任务右上角时钟因游戏更新不足而落后于中央红字倒计时的问题。",
+  "settings": [],
+  "presentation": "automatic_fix",
+  "mechanism": "用中央红字的原生任务截止时间更新右上角时钟显示。"
+}
