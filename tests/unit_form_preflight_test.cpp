@@ -12,19 +12,25 @@ public:
     std::string revision(const std::string&)const override{return std::string(64,'a');}
     bool entry(const std::string&,std::uint32_t id)const override{return id==15001;}
     bool unit(const std::string&,const GraphNode&)const override{return true;}
+    bool routes(const std::string&,const FamilyRoutes&)const override{return true;}
 };
 struct Fixture:UnitDefinitionLookup {
     std::shared_ptr<const GraphBindings> graphs;
     std::map<std::uint32_t,BattleDefinition> expected,actual;
     NativeTransformContext context{};HumanUnitCaptureSnapshot snapshot;
     std::uint32_t bad=0;
-    Fixture(){
+    explicit Fixture(bool conditional = false){
         GraphOwner owner{"Example",std::string(64,'a'),{15001},{}};
         for(unsigned id:{15001,15002,15003}){
             const unsigned target=id==15002?15003:15002;
             owner.nodes.push_back({id,target,NodeOrigin::owned,std::string(64,'b'),std::string(64,'c')});
             BattleDefinition data{};Put(data,0,id);Put(data,0xc,target);Put(data,0x45,1);expected[id]=actual[id]=data;
         }
+        if (conditional) owner.families = {{15001, {
+            {15001, 15002, {FormEventKind::manual}},
+            {15002, 15003, {FormEventKind::skill_active, 81}},
+            {15003, 15001, {FormEventKind::skill_inactive, 81}},
+        }}};
         Authority authority;std::string error;graphs=GraphBindings::Build({owner},authority,error);assert(graphs);
         context.room=reinterpret_cast<void*>(0x10000);context.source=reinterpret_cast<void*>(0x20000);
         context.player=reinterpret_cast<void*>(0x30000);context.slot=reinterpret_cast<void*>(0x40000);
@@ -39,7 +45,7 @@ struct Fixture:UnitDefinitionLookup {
     const void* find(std::uint32_t id)const override{
         if(id==bad)return reinterpret_cast<void*>(1);const auto p=actual.find(id);return p==actual.end()?nullptr:p->second.data();
     }
-    PreflightResult check(){return CheckUnitForm(*graphs,expected,context,snapshot,*this);}
+    PreflightResult check(FormEvent event = {}){return CheckUnitForm(*graphs,expected,context,snapshot,*this,event);}
 };
 }
 int main(){
@@ -61,4 +67,15 @@ int main(){
     Put(f.expected[15001],0x45,0);const auto normalized=f.check();assert(normalized.decision==PreflightDecision::native_uncached&&normalized.normalizations>0);
     f.expected[15001]=f.actual[15001];f.context.owner=0x80000007u;assert(f.check().decision==PreflightDecision::unmanaged);
     f.context.owner=7;f.context.root=16000;assert(f.check().decision==PreflightDecision::unmanaged);
+
+    Fixture conditional(true);
+    conditional.context.active=1;
+    conditional.context.current=15002;
+    conditional.context.target=15003;
+    assert(conditional.check().decision==PreflightDecision::rejected);
+    assert(conditional.check({FormEventKind::skill_inactive,81}).decision==PreflightDecision::rejected);
+    assert(conditional.check({FormEventKind::skill_active,82}).decision==PreflightDecision::rejected);
+    assert(conditional.check({FormEventKind::skill_active,81}).decision==PreflightDecision::native_uncached);
+    conditional.snapshot.unit.serial^=0x100000000ull;
+    assert(conditional.check({FormEventKind::skill_active,81}).decision==PreflightDecision::rejected);
 }
