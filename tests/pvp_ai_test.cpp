@@ -1221,6 +1221,62 @@ int wmain(int argc,wchar_t** argv) {
     CHECK(AcceptedDamage(room.data(), nullptr, 103, 6, Pilot(6), aceWeapon,
                          0, 10, 201, 0, 0, 0, 0, 0) == 201);
     CHECK(nativeDamageCalls == 2);
+    SCENARIO("balanced random-team fill distributes 3 humans + 5 AI near natural 1/7, 2/7, and 4/7 odds without touching legacy random tables");
+    {
+        int solo = 0, pair = 0, trio = 0;
+        for (int trial = 0; trial < 7000; ++trial) {
+            Reset();
+            Title("!ai !rand");
+            room[8] = 1;
+            room[kTeamColour1] = 2; room[kTeamColour1 + 1] = 1;
+            Human(0, 0, 0); Human(6, 0, 0); Human(11, 0, 0);
+            Put<uint32_t>(room.data(), kRoomPlayers, 3);
+            Put<uint32_t>(room.data(), kLastRandomHumanCount, 5);
+            std::memset(room.data() + kRandomPattern, 0xA5, kSlots);
+            const auto initialRoom = room;
+            nativeAssignDuringSetup = true;
+            CHECK(AddUsingNativePoolFixture(true) == 0);
+            const auto view = ViewRoom(room.data());
+            CHECK(view.validTeams && (view.hostTeam == 1 || view.hostTeam == 2));
+            CHECK(view.humans[1] + view.ai[1] == 4 && view.humans[2] + view.ai[2] == 4);
+            CHECK(nativeTeamCalls == 1 && nativeRandomSeen == 0 && room[8] == 1);
+            CHECK(Get<uint32_t>(room.data(), kLastRandomHumanCount) == 5 &&
+                  std::memcmp(room.data() + kRandomPattern, initialRoom.data() + kRandomPattern, kSlots) == 0);
+            const int hostSideHumans = view.humans[view.hostTeam];
+            if (hostSideHumans == 1) ++solo;
+            else if (hostSideHumans == 2) ++pair;
+            else if (hostSideHumans == 3) ++trio;
+            else CHECK(false);
+        }
+        CHECK(solo > 1700 && solo < 2300);
+        CHECK(pair > 3700 && pair < 4300);
+        CHECK(trio > 750 && trio < 1250);
+    }
+    SCENARIO("balanced random-team fill restores original human sides on native or AI failure and rejects malformed preflight");
+    for (int bad = 0; bad < 4; ++bad) {
+        Reset(); Title("!ai fill"); room[8] = 1;
+        Human(0, 0, 0); Human(6, 0, 0); Human(11, 0, 0);
+        Put<uint32_t>(room.data(), kRoomPlayers, 3); nativeAssignDuringSetup = true;
+        if (bad == 0) room[kRoomType] = 1;
+        if (bad == 1) SlotPilotId(room.data(), 6) = SlotPilotId(room.data(), 0);
+        if (bad == 2) room[kTeamColour1] = 0;
+        if (bad == 3) Put<uint32_t>(room.data(), kRoomHost, 9999);
+        const auto invalidRoom = room;
+        CHECK(AddUsingNativePoolFixture(true) == 0x0FBE && room == invalidRoom && nativeHumanCalls == 0 && nativeTeamCalls == 0);
+    }
+    {
+        Reset(); Title("!ai"); room[8] = 1;
+        Human(0, 0, 0); Human(6, 0, 0); Human(11, 0, 0);
+        Put<uint32_t>(room.data(), kRoomPlayers, 3); nativeAssignDuringSetup = true; nativeHumanError = 0x0FBA;
+        auto rollbackRoom = room;
+        CHECK(AddUsingNativePoolFixture(true) == 0x0FBA && room == rollbackRoom && nativeRandomSeen == 0);
+        nativeHumanError = 0; failBuild = 100;
+        const auto savedPool = npcIds; npcIds = {100, 101}; rollbackRoom = room;
+        CHECK(AddUsingNativePoolFixture(true) == 0x0FBE && SlotTeam(room.data(), 0) == 0 &&
+              SlotTeam(room.data(), 6) == 0 && SlotTeam(room.data(), 11) == 0 &&
+              room[kSlotInfo + 0 * kSlotInfoStride + kSlotInfoColour] == 0);
+        npcIds = savedPool; failBuild = 0;
+    }
     DeleteCriticalSection(&g_itemsLock);
     return ai_test::Finish();
 }

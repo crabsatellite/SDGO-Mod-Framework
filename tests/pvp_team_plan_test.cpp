@@ -62,5 +62,56 @@ int main() {
             Check(both.error==Error::None && first+second+both.allies+both.enemies==capacity,
                 "automatic room fill uses all vacancies even when humans chose an uneven layout");
       }
+    const std::pair<int, int> uniformCases[] = {{1, 70}, {2, 70}, {3, 70}, {4, 70}, {5, 70}, {8, 70}};
+    for (const auto& [humanCount, expectedTotal] : uniformCases) {
+        std::array<int, 200> hostGroupCounts{}; // key = hostTeamCount (humans on host's side)
+        int balanced4v4Masks = 0;
+        std::array<bool, 256> seenMasks{};
+        for (uint64_t idx = 0; idx < static_cast<uint64_t>(expectedTotal); ++idx) {
+            const uint64_t threshold = ((~static_cast<uint64_t>(expectedTotal)) + 1u) % static_cast<uint64_t>(expectedTotal);
+            std::array<uint8_t, kStorageSlots> out{};
+            int draws = 0;
+            const bool ok = SampleRandomHumanTeams(
+                {kFillSide, kFillSide}, 8, 8, humanCount, 0,
+                [&](uint64_t& word) {
+                    if (draws++ == 0 && threshold > 0) { word = threshold - 1; return true; }
+                    word = threshold + idx;
+                    return true;
+                },
+                out);
+            Check(ok, "SampleRandomHumanTeams must succeed for valid balanced random fill");
+            int onHostSide = 0;
+            uint32_t mask = 0;
+            for (int i = 0; i < humanCount; ++i) {
+                if (out[i] == out[0]) ++onHostSide;
+                if (out[i] == 2) mask |= (1u << i);
+            }
+            ++hostGroupCounts[onHostSide];
+            if (humanCount == 8 && onHostSide == 4) {
+                if (!seenMasks[mask]) ++balanced4v4Masks;
+                seenMasks[mask] = true;
+            }
+        }
+        if (humanCount == 1) Check(hostGroupCounts[1] == 70, "H=1 sums to 70 (35 team1 + 35 team2)");
+        if (humanCount == 2) Check(hostGroupCounts[2] == 30 && hostGroupCounts[1] == 40, "H=2 yields 30 together / 40 split");
+        if (humanCount == 3) Check(hostGroupCounts[1] == 20 && hostGroupCounts[2] == 40 && hostGroupCounts[3] == 10,
+                                   "H=3 yields exact 20 solo / 40 pair / 10 all-together");
+        if (humanCount == 8) Check(hostGroupCounts[4] == 70 && balanced4v4Masks == 70,
+                                   "H=8 yields exact 1/70 across all 70 balanced 4v4 masks");
+    }
+    {
+        std::array<uint8_t, kStorageSlots> out{};
+        int t1 = 0, t2 = 0;
+        for (uint64_t idx = 0; idx < 70; ++idx) {
+            const uint64_t threshold = ((~uint64_t{70}) + 1u) % 70u;
+            Check(SampleRandomHumanTeams({kFillSide, kFillSide}, 8, 8, 1, 0,
+                                         [&](uint64_t& w) { w = threshold + idx; return true; }, out),
+                  "H=1 sampling succeeds");
+            if (out[0] == 1) ++t1; else ++t2;
+        }
+        Check(t1 == 35 && t2 == 35, "H=1 exact 35/70 team 1 and 35/70 team 2");
+        Check(!SampleRandomHumanTeams({kFillSide, kFillSide}, 8, 8, 9, 0, [](uint64_t&) { return true; }, out),
+              "humanCount exceeding capacity is rejected");
+    }
     std::printf("Native AI population policy: %d failures\n",failures);return failures?1:0;
 }

@@ -26,6 +26,7 @@
 // The title is read from the room itself (+0x79 length, +0x7A text).
 
 #include <windows.h>
+#include <bcrypt.h>
 
 #include <array>
 #include <cstddef>
@@ -632,6 +633,23 @@ namespace
         const auto plan=ParseTitle(ViewRoom(room).title);
         return plan.enabled && plan.valid && (plan.allies!=0 || plan.enemies!=0);
     }
+    bool IsBalancedRandomFill(const uint8_t* room,const Plan& plan) {
+        return room && IsPvpMode(room[kRoomMode]) && room[8]!=0 && plan.enabled && plan.valid &&
+               !plan.cooperative && plan.allies==kFill && plan.enemies==kFill;
+    }
+    bool RandomFillPreflight(const uint8_t* room,const Plan& plan,const RoomView& view,int* outCapacity=nullptr) {
+        if(!plan.valid || !view.validTeams || (view.hostTeam!=1 && view.hostTeam!=2) ||
+           room[kRoomType]==1 || view.ai[1] || view.ai[2])return false;
+        const int humans=view.humans[1]+view.humans[2];
+        const int capacity=room[kRoomCapacity];
+        const int effective=capacity>=2 && capacity<=kSlots ? (std::min)(capacity,kSupportedPlayers):0;
+        if(effective<2 || humans<1 || humans>effective ||
+           static_cast<uint32_t>(humans)!=*reinterpret_cast<const uint32_t*>(room+kRoomPlayers))return false;
+        const uint8_t first=room[kTeamColour1],second=room[kTeamColour1+1];
+        if((first!=1 && first!=2) || second!=3-first)return false;
+        if(outCapacity)*outCapacity=effective;
+        return true;
+    }
     int __fastcall AssignHumanTeams(void* proc,void*,uint8_t* room) {
         if(room && IsPvpMode(room[kRoomMode])) {
             const auto plan=ParseTitle(ViewRoom(room).title);
@@ -643,6 +661,38 @@ namespace
                     const auto id=SlotPilotId(room,slot);
                     if(!id || (id&kAiPilotBit))continue;
                     room[kSlotInfo+slot*kSlotInfoStride+kSlotInfoTeamA]=view.hostTeam;
+                    room[kSlotInfo+slot*kSlotInfoStride+kSlotInfoColour]=colour;
+                }
+                return AssignManualHumanTeams(proc,room);
+            }
+            if(IsBalancedRandomFill(room,plan)) {
+                const auto view=CooperativeRoomView(room);
+                int effectiveCapacity=0;
+                if(!RandomFillPreflight(room,plan,view,&effectiveCapacity))return 0;
+                const auto host=*reinterpret_cast<const uint32_t*>(room+kRoomHost);
+                std::array<int,kSlots> occupied{};
+                int humanCount=0,hostIndex=-1;
+                for(int slot=0;slot<kSlots;++slot) {
+                    const auto id=SlotPilotId(room,slot);
+                    if(!id || (id&kAiPilotBit))continue;
+                    if(id==host)hostIndex=humanCount;
+                    occupied[humanCount++]=slot;
+                }
+                std::array<uint8_t,kSlots> teams{};
+                const bool sampled=sdgo::pvp_teams::SampleRandomHumanTeams(
+                    {sdgo::pvp_teams::kFillSide,sdgo::pvp_teams::kFillSide},
+                    effectiveCapacity,effectiveCapacity,humanCount,hostIndex,
+                    [](uint64_t& word) {
+                        return BCryptGenRandom(nullptr,reinterpret_cast<PUCHAR>(&word),sizeof(word),
+                                               BCRYPT_USE_SYSTEM_PREFERRED_RNG)>=0;
+                    },
+                    teams);
+                if(!sampled)return 0;
+                for(int i=0;i<humanCount;++i) {
+                    const uint8_t team=teams[i];
+                    const uint8_t colour=room[kTeamColour1+team-1];
+                    const int slot=occupied[i];
+                    room[kSlotInfo+slot*kSlotInfoStride+kSlotInfoTeamA]=team;
                     room[kSlotInfo+slot*kSlotInfoStride+kSlotInfoColour]=colour;
                 }
                 return AssignManualHumanTeams(proc,room);
@@ -2040,21 +2090,25 @@ namespace
         uint32_t humanIds[kSlots]{};
         uint8_t humanTeams[kSlots]{},humanColours[kSlots]{};
         bool cooperative=false;
+        bool restoreHumanTeamsSnapshot=false;
         if(room && IsPvpMode(room[kRoomMode])) {
             const auto requested=ParseTitle(ViewRoom(room).title);
             cooperative=requested.enabled && requested.cooperative;
-            const auto view=cooperative ? CooperativeRoomView(room):ViewRoom(room);
-            const bool singleRandom=!cooperative && SingleRandomAiRoom(room);
+            const bool randomFill=IsBalancedRandomFill(room,requested);
+            const auto view=cooperative || randomFill ? CooperativeRoomView(room):ViewRoom(room);
+            const bool singleRandom=!cooperative && !randomFill && SingleRandomAiRoom(room);
             const int humanSlot=singleRandom ? SingleRandomHumanSlot(room):-1;
-            if(requested.enabled && (!requested.valid || (cooperative && !CoopPreflight(room,requested,view)) || (singleRandom &&
-                (humanSlot<0 || (room[kTeamColour1]!=1 && room[kTeamColour1]!=2))))) {
+            if(requested.enabled && (!requested.valid || (cooperative && !CoopPreflight(room,requested,view)) ||
+                (randomFill && !RandomFillPreflight(room,requested,view)) ||
+                (singleRandom && (humanSlot<0 || (room[kTeamColour1]!=1 && room[kTeamColour1]!=2))))) {
                 g_api->Log(g_mod,SDGO_LOG_ERROR,
                     "AI room preflight rejected: valid=%u singleRandom=%u humanSlot=%d humans=%lu host=%lu colours=%u/%u capacity=%u",
                     requested.valid,singleRandom,humanSlot,*reinterpret_cast<const uint32_t*>(room+kRoomPlayers),
                     *reinterpret_cast<const uint32_t*>(room+kRoomHost),room[kTeamColour1],room[kTeamColour1+1],room[kRoomCapacity]);
                 return 0x0FBE;
             }
-            if(cooperative)for(int slot=0;slot<kSlots;++slot) {
+            restoreHumanTeamsSnapshot=cooperative || randomFill;
+            if(restoreHumanTeamsSnapshot)for(int slot=0;slot<kSlots;++slot) {
                 const auto id=SlotPilotId(room,slot);
                 if(!id || (id&kAiPilotBit))continue;
                 humanIds[slot]=id;
@@ -2064,7 +2118,7 @@ namespace
         }
         int result = g_setupHumans(proc, room, a, b, c);
         const auto restoreHumanTeams=[&]() {
-            if(cooperative)for(int slot=0;slot<kSlots;++slot) {
+            if(restoreHumanTeamsSnapshot)for(int slot=0;slot<kSlots;++slot) {
                 if(!humanIds[slot] || SlotPilotId(room,slot)!=humanIds[slot])continue;
                 room[kSlotInfo+slot*kSlotInfoStride+kSlotInfoTeamA]=humanTeams[slot];
                 room[kSlotInfo+slot*kSlotInfoStride+kSlotInfoColour]=humanColours[slot];
