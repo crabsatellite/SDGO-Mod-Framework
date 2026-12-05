@@ -45,6 +45,9 @@ void* g_informationContinue = nullptr;
 void* g_deferredContinue = nullptr;
 void* g_deferredTrampoline = nullptr;
 void* g_completionTrampoline = nullptr;
+void* g_primaryWeaponMaskContinue = nullptr;
+void* g_alternateWeaponMaskContinue = nullptr;
+void* g_weaponMaskFinish = nullptr;
 std::array<uintptr_t, 2> g_nameCallers{};
 volatile LONG g_missingNames = 0, g_missingTransforms = 0, g_missingInformation = 0;
 volatile LONG g_preservedExceptions = 0;
@@ -55,6 +58,31 @@ volatile LONG g_deferredMessageCompletions = 0, g_outstandingDeferredMessages = 
 bool g_boundsCorrected = false;
 const DWORD g_defaultMxcsr = 0x1F80;
 const uint8_t g_missingInformationRecord[0x40]{};
+
+// The native panel initializes the mask before walking the current unit's
+// weapons. A missing current definition leaves it empty. A missing alternate
+// leaves the completed primary bits intact. Both take the stock epilogue.
+__declspec(naked) void PrimaryWeaponMaskSite() {
+    __asm { pushfd }
+    __asm { test ebx, ebx }
+    __asm { jz missing }
+    __asm { popfd }
+    __asm { jmp dword ptr [g_primaryWeaponMaskContinue] }
+missing:
+    __asm { popfd }
+    __asm { jmp dword ptr [g_weaponMaskFinish] }
+}
+
+__declspec(naked) void AlternateWeaponMaskSite() {
+    __asm { pushfd }
+    __asm { test ebx, ebx }
+    __asm { jz missing }
+    __asm { popfd }
+    __asm { jmp dword ptr [g_alternateWeaponMaskContinue] }
+missing:
+    __asm { popfd }
+    __asm { jmp dword ptr [g_weaponMaskFinish] }
+}
 
 struct ExceptionFrame {
     CONTEXT original{};
@@ -595,13 +623,14 @@ SDGO_MOD_ENTRY {
     auto* information = static_cast<uint8_t*>(symbol("native_data_guard.information_denominator"));
     auto* bounds = static_cast<uint8_t*>(symbol("native_data_guard.funnel_bounds"));
     g_deferredContinue = symbol("native_data_guard.unit_indexing_defer_continue");
+    g_weaponMaskFinish = symbol("native_data_guard.weapon_mask_finish");
     for (size_t i = 0; i < g_nameCallers.size(); ++i) {
         const auto address = reinterpret_cast<uintptr_t>(symbol(i ?
             "native_data_guard.name_call_bracketed" : "native_data_guard.name_call_plain"));
         if (!address) return 0;
         g_nameCallers[i] = address + 5;
     }
-    if (!g_grid || !g_find || !g_unitSkip || !information || !bounds || !g_deferredContinue ||
+    if (!g_grid || !g_find || !g_unitSkip || !information || !bounds || !g_deferredContinue || !g_weaponMaskFinish ||
         !symbol("native_data_guard.exception_writer") ||
         !symbol("native_data_guard.information_refresh") ||
         !symbol("native_data_guard.beam_target_loop") ||
@@ -617,6 +646,10 @@ SDGO_MOD_ENTRY {
                        &g_unitContinue) ||
         !api->HookSite(mod, "native_data_guard.information_denominator",
                        reinterpret_cast<void*>(&InformationReadSite), &g_informationContinue) ||
+        !api->HookSite(mod, "native_data_guard.weapon_mask_primary",
+                       reinterpret_cast<void*>(&PrimaryWeaponMaskSite), &g_primaryWeaponMaskContinue) ||
+        !api->HookSite(mod, "native_data_guard.weapon_mask_alternate",
+                       reinterpret_cast<void*>(&AlternateWeaponMaskSite), &g_alternateWeaponMaskContinue) ||
         !api->HookSite(mod, "native_data_guard.unit_indexing_defer",
                        reinterpret_cast<void*>(&UnitIndexingDeferredSite), &g_deferredTrampoline) ||
         !api->HookSite(mod, "native_data_guard.unit_indexing_complete",

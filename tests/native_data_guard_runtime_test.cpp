@@ -34,6 +34,8 @@ void* deferredHook = nullptr;
 void* completionHook = nullptr;
 void* unitIndexingCopyHook = nullptr;
 void* unitIndexingDestroyHook = nullptr;
+void* primaryWeaponMaskHook = nullptr;
+void* alternateWeaponMaskHook = nullptr;
 bool missingUnit = false, missingName = false, missingSymbol = false;
 bool missingGrid = false, nullUnitRecord = false;
 unsigned informationRefreshes = 0;
@@ -197,6 +199,21 @@ __declspec(naked) void OriginalInformationSite() {
     __asm { mov dword ptr [informationEax], eax }
     __asm { ret }
 }
+__declspec(naked) void FinishWeaponMask() {
+    __asm { ret }
+}
+__declspec(naked) void OriginalWeaponMaskSite() {
+    __asm { or eax, dword ptr [ebx+249h] }
+    __asm { ret }
+}
+__declspec(naked) unsigned __stdcall InvokeWeaponMaskSite(void*, const uint8_t*, unsigned) {
+    __asm { push ebx }
+    __asm { mov ebx, [esp+12] }
+    __asm { mov eax, [esp+16] }
+    __asm { call dword ptr [esp+8] }
+    __asm { pop ebx }
+    __asm { ret 12 }
+}
 __declspec(naked) void __stdcall InvokeUnitSite(const uint8_t*, const uint8_t*) {
     __asm { push ebp }
     __asm { mov ebp, esp }
@@ -268,6 +285,7 @@ void* Symbol(SdgoMod*, const char* key) {
     if (!std::strcmp(key, "native_data_guard.name_call_plain")) return code + 8;
     if (!std::strcmp(key, "native_data_guard.name_call_bracketed")) return code + 72;
     if (!std::strcmp(key, "native_data_guard.unit_finalize")) return reinterpret_cast<void*>(&FinalizeUnit);
+    if (!std::strcmp(key, "native_data_guard.weapon_mask_finish")) return reinterpret_cast<void*>(&FinishWeaponMask);
     if (!std::strcmp(key, "native_data_guard.information_denominator"))
         return reinterpret_cast<void*>(&OriginalInformationSite);
     if (!std::strcmp(key, "native_data_guard.information_refresh"))
@@ -328,6 +346,16 @@ int HookSite(SdgoMod*, const char* key, void* detour, void** original) {
         *original = reinterpret_cast<void*>(&OriginalInformationSite);
         return 1;
     }
+    if (!std::strcmp(key, "native_data_guard.weapon_mask_primary")) {
+        primaryWeaponMaskHook = detour;
+        *original = reinterpret_cast<void*>(&OriginalWeaponMaskSite);
+        return 1;
+    }
+    if (!std::strcmp(key, "native_data_guard.weapon_mask_alternate")) {
+        alternateWeaponMaskHook = detour;
+        *original = reinterpret_cast<void*>(&OriginalWeaponMaskSite);
+        return 1;
+    }
     Check(!std::strcmp(key, "native_data_guard.unit_indexing_defer") ||
           !std::strcmp(key, "native_data_guard.unit_indexing_complete"),
           "only verified unit-indexing lifecycle sites are additionally hooked");
@@ -382,7 +410,16 @@ void Run(SdgoModLoadFn entry, HMODULE dll) {
     missingSymbol = false;
     Check(entry(&api, nullptr) && lookupHook && unitHook && informationHook && informationRefreshHook &&
           deferredHook && completionHook && unitIndexingCopyHook && unitIndexingDestroyHook &&
+          primaryWeaponMaskHook && alternateWeaponMaskHook &&
           exceptionHook && stackWalkHook, "production DLL activates all verified guard paths");
+    Put(unit.data(), 0x249, 0x80u);
+    Check(InvokeWeaponMaskSite(primaryWeaponMaskHook, nullptr, 0) == 0,
+          "a missing primary definition returns an empty native mask");
+    Check(InvokeWeaponMaskSite(alternateWeaponMaskHook, nullptr, 5) == 5,
+          "a missing alternate definition preserves the completed primary bits");
+    Check(InvokeWeaponMaskSite(primaryWeaponMaskHook, unit.data(), 0) == 0x80 &&
+          InvokeWeaponMaskSite(alternateWeaponMaskHook, unit.data(), 5) == 0x85,
+          "present definitions use the original mask reads for both forms");
     MakeCaller(code); MakeCaller(code + 64);
     Check(VirtualProtect(code, 4096, PAGE_EXECUTE_READ, &ignored) != 0, "native call fixtures become executable read-only");
     FlushInstructionCache(GetCurrentProcess(), code, 4096);
