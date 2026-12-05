@@ -161,6 +161,7 @@ local function AnyInRange(o,t)
   return false
 end
 local function RangedResponse(o)
+  if Flag(o.meleeSwinging) then return false end
   if Flag(o.meleePressure) or Flag(o.defenceMoving) then
     for _,w in pairs(o.weapons or {}) do
       if Usable(w) and w.kind~='melee' then return true end

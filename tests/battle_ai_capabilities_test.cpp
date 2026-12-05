@@ -375,6 +375,37 @@ int main() {
                   battle_ai::native::WeaponKind::Other,
           "ordinary funnel remains a valid opaque native weapon");
 
+    Put(fixture.unit, 0xE34, std::uint8_t{0});
+    Put(fixture.fsm, 0x240, std::int32_t{0});
+    PutPointer(fixture.fsm, 0x248, fixture.weapons[0]);
+    Put(fixture.weapons[0], 0x7A, std::uint8_t{0});
+    Put(fixture.weapons[0], 0x94, 0.0f);
+    Put(fixture.weapons[0], 0x98, 0.0f);
+    Put(fixture.weapons[0], 0x9C, 0.0f);
+    Put(fixture.weapons[0], 0x459, std::uint16_t{0});
+    Put(fixture.weapons[0], 0x495, std::uint16_t{0});
+    Check(battle_ai::native::ReadCapabilities(fixture.unit, capabilities) &&
+              capabilities.weapons[0].hasTrackingDash &&
+              std::fabs(capabilities.weapons[0].range - 800.0f) < 0.01f &&
+              capabilities.weapons[0].strikeRange > 120.0f &&
+              capabilities.weapons[0].strikeRange < 250.0f,
+          "tracking melee preserves dash approach range while exposing local sphere strikeRange");
+    Put(fixture.weapons[0], 0x7A, std::uint8_t{1});
+    Put(fixture.weapons[0], 0x94, 60.0f);
+    Put(fixture.weapons[0], 0x9C, 90.0f);
+    Check(battle_ai::native::ReadCapabilities(fixture.unit, capabilities) &&
+              !capabilities.weapons[0].hasTrackingDash &&
+              std::fabs(capabilities.weapons[0].strikeRange - 205.0f) < 0.01f &&
+              std::fabs(capabilities.weapons[0].range - 205.0f) < 0.01f,
+          "no-tracking melee clamps weapon range to computed sphere reach");
+    Put(fixture.weapons[0], 0x495, std::uint16_t{'W'});
+    Check(battle_ai::native::ReadCapabilities(fixture.unit, capabilities) &&
+              std::fabs(capabilities.weapons[0].range - 800.0f) < 0.01f &&
+              std::fabs(capabilities.weapons[0].strikeRange - 800.0f) < 0.01f,
+          "whip or bone-hitbox melee keeps its configured extended weapon range");
+    Put(fixture.weapons[0], 0x495, std::uint16_t{0});
+    Put(fixture.weapons[0], 0x7A, std::uint8_t{0});
+
     Fixture mapSpecial;
     for(std::size_t state:{std::size_t(0xE8),std::size_t(0xFC)})
         for(std::size_t field:{std::size_t(4),std::size_t(8)}) {

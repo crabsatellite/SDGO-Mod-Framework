@@ -95,6 +95,10 @@ int __fastcall SubmitPublicGoal(uint8_t*,void*,const Vec3* goal,int mode) {
     CHECK(mode==1);submittedGoal=*goal;++goalSubmissions;return 1;
 }
 
+struct World;
+inline World* activeWorld = nullptr;
+uint8_t* __fastcall WorldLookup(uint8_t* document, void*, uint32_t id);
+
 struct World {
     Storage owner;
     std::array<Storage, 128> enemies;
@@ -169,13 +173,31 @@ struct World {
         Put(document.data(), 0x70, &head);
         Put(document.data(), 0x82C4, document.data());
         g_api = &ai_test::api; g_current = owner.unit.data(); g_document = &documentPointer;
+        activeWorld = this;
+        g_findObject = reinterpret_cast<FindObjectFn>(&WorldLookup);
         g_gameThread = GetCurrentThreadId(); g_runtime = RuntimeSettings{};
         g_ray = reinterpret_cast<RayFn>(&Ray);
         g_navigation = {reinterpret_cast<battle_ai::native::QueryFn>(&Query), &Segment,
                         reinterpret_cast<battle_ai::native::TerrainRayFn>(&TerrainRay), &ShapeRay, &ShapeRay};
         g_actors.clear(); g_generations.clear(); g_motion.clear(); g_incoming.clear();
     }
+    ~World() {
+        if (activeWorld == this) {
+            activeWorld = nullptr;
+            g_findObject = nullptr;
+        }
+    }
 };
+uint8_t* __fastcall WorldLookup(uint8_t* document, void*, uint32_t id) {
+    if (!activeWorld || document != activeWorld->document.data() || !id) return nullptr;
+    if (*reinterpret_cast<uint32_t*>(activeWorld->owner.unit.data() + 4) == id)
+        return activeWorld->owner.unit.data();
+    for (auto* node = activeWorld->head.next; node && node != &activeWorld->head; node = node->next) {
+        if (node->unit && *reinterpret_cast<uint32_t*>(node->unit + 4) == id)
+            return node->unit;
+    }
+    return nullptr;
+}
 uint64_t Digest(const Observation& o) {
     uint64_t value = 1469598103934665603ull;
     auto add = [&](uint64_t field) { value = (value ^ field) * 1099511628211ull; };

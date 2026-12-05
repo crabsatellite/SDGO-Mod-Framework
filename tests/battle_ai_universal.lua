@@ -1458,4 +1458,9 @@ local enumOk,enumError=pcall(dofile,'mods/battle_ai/universal_ai.lua')
 Check(not enumOk and string.find(tostring(enumError),'native locomotion enum mismatch'),
       'a mismatched native locomotion contract is rejected rather than silently issuing stop commands')
 UNIT_MOVE_EVENT_MOVE=2;UNIT_MOVE_EVENT_DASH=3
+Reset({ReactionMs=0});observation.targets={Target(2,100,100)};observation.selectedSlot=0
+observation.meleeBusy=1;observation.meleeSwinging=1;observation.meleePressure=1;observation.defenceMoving=1
+Tick(0)
+Check(calls.meleeGate==0 and calls.cancelTracking==0,
+      'meleePressure or defenceMoving never raises MeleeGate mid-swing when not weaving')
 print(string.format('ALL %d UNIVERSAL CONTROLLER CHECKS PASSED (Lua 5.0)',checks))

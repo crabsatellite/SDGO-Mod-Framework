@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -20,6 +21,8 @@ struct Weapon {
     bool movingShot;
     WeaponKind kind;
     float range;
+    float strikeRange;
+    bool hasTrackingDash;
     float damage;
     float cycleMs;
     float projectileSpeed;
@@ -63,6 +66,9 @@ constexpr std::size_t kSlotWeapon = 0x0C;
 constexpr std::size_t kUnitId = 0x000;
 constexpr std::size_t kOrdinaryWeaponCount = 0x247;
 constexpr std::size_t kWeaponIds = 0x249;
+constexpr std::size_t kUnitScale = 0x25B;
+constexpr std::size_t kUnitRadiusMultiplier = 0xCFC;
+constexpr std::size_t kFsmScale = 0x990;
 
 constexpr std::size_t kWeaponId = 0x00;
 constexpr std::size_t kAttackStyle = 0x69;
@@ -71,9 +77,15 @@ constexpr std::size_t kHitType = 0x6B;
 constexpr std::size_t kDamage = 0x6C;
 constexpr std::size_t kSpeedRate = 0x70;
 constexpr std::size_t kRangeSize = 0x72;
+constexpr std::size_t kNoTracking = 0x7A;
 constexpr std::size_t kMaxAmmo = 0x7C;
 constexpr std::size_t kConfiguredCooldown = 0x82;
 constexpr std::size_t kMovingShot = 0x8F;
+constexpr std::size_t kHitboxForward = 0x94;
+constexpr std::size_t kHitboxUp = 0x98;
+constexpr std::size_t kHitboxRadius = 0x9C;
+constexpr std::size_t kBoneHitboxName = 0x459;
+constexpr std::size_t kWhipNodeName = 0x495;
 // 0238.gdt is the active weapon table in this client.  It has the four-byte
 // layout insertion already consumed by the native record binding, so these are
 // the runtime offsets (the normalized 0012.gdt offsets are four bytes lower).
@@ -306,7 +318,7 @@ inline bool ReadOnce(std::uint8_t* unit, Capabilities& out, bool otherForm=false
     for (int slot = 0; slot < 4; ++slot) {
         value.weapons[slot] = Weapon{
             slot, false, false, false, false, WeaponKind::Other,
-            0.0f, 0.0f, 0.0f, 0.0f, 0, 0, 0, false
+            0.0f, 0.0f, false, 0.0f, 0.0f, 0.0f, 0, 0, 0, false
         };
     }
 
@@ -450,6 +462,38 @@ inline bool ReadOnce(std::uint8_t* unit, Capabilities& out, bool otherForm=false
             continue;
         weapon.damage = static_cast<float>(damage);
         weapon.range = static_cast<float>(range);
+        if (weapon.kind == WeaponKind::Melee) {
+            std::uint8_t noTracking = 0;
+            float hx = 0.0f, hy = 0.0f, hr = 0.0f;
+            std::uint16_t boneFirst = 0, whipFirst = 0;
+            if (!Read(record, kNoTracking, noTracking) ||
+                !Read(record, kHitboxForward, hx) ||
+                !Read(record, kHitboxUp, hy) ||
+                !Read(record, kHitboxRadius, hr) ||
+                !Read(record, kBoneHitboxName, boneFirst) ||
+                !Read(record, kWhipNodeName, whipFirst))
+                return false;
+            weapon.hasTrackingDash = (noTracking != 1);
+            const bool whipOrBone = (whipFirst != 0 || boneFirst != 0);
+            if (whipOrBone) {
+                weapon.strikeRange = weapon.range;
+            } else {
+                float unitScale = 6.0f, fsmScale = 1.0f, radiusMult = 1.0f;
+                float v = 0.0f;
+                if (Read(definition, kUnitScale, v) && std::isfinite(v) && v > 0.0f) unitScale = v;
+                if (Read(fsm, kFsmScale, v) && std::isfinite(v) && v > 0.0f) fsmScale = v;
+                if (Read(unit, kUnitRadiusMultiplier, v) && std::isfinite(v) && v > 0.0f) radiusMult = v;
+                const float sphereForward = (hx == 0.0f && hy == 0.0f && hr == 0.0f)
+                    ? (fsmScale * unitScale * (10.0f + (50.0f / 6.0f) * radiusMult))
+                    : (fsmScale * ((std::max)(0.0f, hx) + (std::max)(0.0f, hr) * radiusMult));
+                weapon.strikeRange = (std::min)(weapon.range, (std::max)(120.0f, sphereForward + 55.0f));
+                if (!weapon.hasTrackingDash)
+                    weapon.range = weapon.strikeRange;
+            }
+        } else {
+            weapon.strikeRange = weapon.range;
+            weapon.hasTrackingDash = false;
+        }
 
         // CoolTime is copied to the bank's int16 counter and decremented by the
         // native 60 Hz attack update (0x006B6570).  This is configured cooldown
