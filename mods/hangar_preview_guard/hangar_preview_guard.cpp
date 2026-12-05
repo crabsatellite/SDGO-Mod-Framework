@@ -51,6 +51,7 @@ void* vertex24_site=nullptr;void* vertex24_after_site=nullptr;
 void* vertex32_site=nullptr;void* vertex32_after_site=nullptr;
 void* index_site=nullptr;void* index_after_site=nullptr;
 void* model_result_site=nullptr;void* row_result_site=nullptr;
+void* row_definition_site=nullptr;void* row_finish=nullptr;
 void* vertex24_continue=nullptr;void* vertex32_continue=nullptr;
 void* model_cleanup=nullptr;void* row_thumbnail=nullptr;
 SdgoHangarPreviewGuardStatusV1 status{};
@@ -351,6 +352,20 @@ native_path:
     RESTORE_CONTEXT
     __asm jmp dword ptr [row_result_site]
 }
+
+// On a repopulating page the inventory slot can exist before its unit
+// definition. Both native row renderers dereference that definition. Finish
+// this row's native job before either renderer changes its state.
+__declspec(naked) void RowDefinitionGate() {
+    __asm { pushfd }
+    __asm { cmp dword ptr [edi+4], 0 }
+    __asm { je missing }
+    __asm { popfd }
+    __asm { jmp dword ptr [row_definition_site] }
+missing:
+    __asm { popfd }
+    __asm { jmp dword ptr [row_finish] }
+}
 template<class T>bool Bind(T& target,const char* name) {
     target=reinterpret_cast<T>(g_api->Symbol(g_mod,name));return target!=nullptr;
 }
@@ -385,7 +400,8 @@ SDGO_MOD_ENTRY {
        !Bind(leave_renderer,"preview_guard.leave_renderer")||
        !Bind(vertex24_continue,"preview_guard.vertex24_continue")||
        !Bind(vertex32_continue,"preview_guard.vertex32_continue")||
-       !Bind(model_cleanup,"preview_guard.model_cleanup")||!Bind(row_thumbnail,"preview_guard.row_thumbnail"))return 0;
+       !Bind(model_cleanup,"preview_guard.model_cleanup")||!Bind(row_thumbnail,"preview_guard.row_thumbnail")||
+       !Bind(row_finish,"preview_guard.row_finish"))return 0;
     if(!api->HookCode(mod,"preview_guard.row_apply",reinterpret_cast<void*>(&Row),reinterpret_cast<void**>(&original_row))||
        !api->HookCode(mod,"preview_guard.set_model",reinterpret_cast<void*>(&SetModel),reinterpret_cast<void**>(&original_set))||
        !api->HookCode(mod,"preview_guard.load_model",reinterpret_cast<void*>(&LoadModel),reinterpret_cast<void**>(&original_load))||
@@ -397,7 +413,8 @@ SDGO_MOD_ENTRY {
        !Site("preview_guard.index_before",reinterpret_cast<void*>(&IndexBefore),&index_site)||
        !Site("preview_guard.index_after",reinterpret_cast<void*>(&IndexAfter),&index_after_site)||
        !Site("preview_guard.model_result",reinterpret_cast<void*>(&ModelResultGate),&model_result_site)||
-       !Site("preview_guard.row_result",reinterpret_cast<void*>(&RowResultGate),&row_result_site))return 0;
+       !Site("preview_guard.row_result",reinterpret_cast<void*>(&RowResultGate),&row_result_site)||
+       !Site("preview_guard.row_definition",reinterpret_cast<void*>(&RowDefinitionGate),&row_definition_site))return 0;
     api->Log(mod,SDGO_LOG_INFO,"scoped preview failures release their native candidate; unit rows use native thumbnails and the main hangar keeps its original empty-model path");
     return 1;
 }

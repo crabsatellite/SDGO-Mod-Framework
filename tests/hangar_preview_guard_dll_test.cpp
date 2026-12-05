@@ -77,6 +77,7 @@ void* indexBeforeHook = nullptr;
 void* indexAfterHook = nullptr;
 void* modelResultHook = nullptr;
 void* rowResultHook = nullptr;
+void* rowDefinitionHook = nullptr;
 void* setterReturnAddress = nullptr;
 void* hangarSetterReturnAddress = nullptr;
 StatusHook statusHook = nullptr;
@@ -749,6 +750,8 @@ void* Symbol(SdgoMod*, const char* key) {
         return reinterpret_cast<void*>(&ModelCleanup);
     if (!std::strcmp(key, "preview_guard.row_thumbnail"))
         return reinterpret_cast<void*>(&RowThumbnail);
+    if (!std::strcmp(key, "preview_guard.row_finish"))
+        return reinterpret_cast<void*>(&RowThumbnail);
     return nullptr;
 }
 
@@ -814,6 +817,11 @@ int HookSite(SdgoMod*, const char* key, void* detour, void** original) {
     }
     if (!std::strcmp(key, "preview_guard.row_result")) {
         rowResultHook = detour;
+        *original = reinterpret_cast<void*>(&RowNative);
+        return 1;
+    }
+    if (!std::strcmp(key, "preview_guard.row_definition")) {
+        rowDefinitionHook = detour;
         *original = reinterpret_cast<void*>(&RowNative);
         return 1;
     }
@@ -1284,10 +1292,18 @@ void Run(SdgoModLoadFn entry, HMODULE dll) {
               vertex24BeforeHook && vertex24AfterHook &&
               vertex32BeforeHook && vertex32AfterHook &&
               indexBeforeHook && indexAfterHook &&
-              modelResultHook && rowResultHook,
+              modelResultHook && rowResultHook && rowDefinitionHook,
           "production DLL installs every captured code and site detour");
     Check(!entry(&api, mod), "production DLL refuses duplicate activation");
     Check(infos == 1, "successful activation emits its single informational log");
+
+    alignas(4) uint8_t pendingRow[8]{};
+    InvokeEdiSite(rowDefinitionHook, pendingRow, 0);
+    Check(rowThumbnail == 1 && rowNative == 0, "an unpopulated row exits through the native job cleanup");
+    Put(pendingRow, 4, static_cast<void*>(pendingRow));
+    InvokeEdiSite(rowDefinitionHook, pendingRow, 0);
+    Check(rowThumbnail == 1 && rowNative == 1, "a populated row still follows native rendering");
+    rowNative = rowThumbnail = 0;
 
     RunOutOfScopeCases();
     RunWrongReturnCase();
