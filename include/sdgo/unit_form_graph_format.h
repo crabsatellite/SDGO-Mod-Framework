@@ -2,6 +2,7 @@
 #include "sdgo/unit_form_graph.h"
 #include "sdgo/script_registration.h"
 #include "sdgo/unit_battle_definition.h"
+#include <algorithm>
 #include <cstring>
 #include <set>
 #include <stdexcept>
@@ -30,7 +31,7 @@ public:
         std::string result(reinterpret_cast<const char*>(bytes.data()+at), size);at += size;return result;
     }
     void magic(const char* value) { require(bytes.size() >= 8 && !std::memcmp(bytes.data(), value, 8), "unit form runtime magic");at = 8; }
-    std::vector<GraphOwner> owners(std::uint32_t count) {
+    std::vector<GraphOwner> owners(std::uint32_t count, bool conditional) {
         require(count && count <= 512, "unit form runtime owner count");
         std::vector<GraphOwner> result;std::size_t total = 0;
         for (std::uint32_t i = 0; i < count; ++i) {
@@ -46,6 +47,28 @@ public:
                 GraphNode node;node.id = word();node.target = word();node.origin = static_cast<NodeOrigin>(word());
                 require(node.id > previous, "unit form runtime node order");previous = node.id;
                 node.clientSha256 = hash();node.serverSha256 = hash();entry.nodes.push_back(std::move(node));
+            }
+            if (conditional) {
+                const auto families = word();
+                require(families <= entry.roots.size(), "unit form runtime conditional family count");
+                std::uint32_t previousRoot = 0;
+                for (std::uint32_t j = 0; j < families; ++j) {
+                    FamilyRoutes family;
+                    family.root = word();
+                    require(family.root > previousRoot, "unit form runtime conditional root order");
+                    previousRoot = family.root;
+                    const auto routes = word();
+                    require(routes && routes <= 256, "unit form runtime conditional route count");
+                    for (std::uint32_t k = 0; k < routes; ++k) {
+                        FormRoute route;
+                        route.from = word();
+                        route.to = word();
+                        route.event.kind = static_cast<FormEventKind>(word());
+                        route.event.value = word();
+                        family.routes.push_back(route);
+                    }
+                    entry.families.push_back(std::move(family));
+                }
             }
             result.push_back(std::move(entry));
         }
@@ -71,6 +94,19 @@ public:
                 allowed.clientSha256 == node.clientSha256 && allowed.serverSha256 == node.serverSha256;
         return false;
     }
+    bool routes(const std::string& owner, const FamilyRoutes& offered) const override {
+        const auto found = owners_.find(owner);
+        if (found == owners_.end()) return false;
+        for (const auto& family : found->second.families) {
+            if (family.root != offered.root || family.routes.size() != offered.routes.size()) continue;
+            return std::equal(family.routes.begin(), family.routes.end(), offered.routes.begin(),
+                [](const FormRoute& a, const FormRoute& b) {
+                    return a.from == b.from && a.to == b.to &&
+                           a.event.kind == b.event.kind && a.event.value == b.event.value;
+                });
+        }
+        return false;
+    }
 private:
     friend class GraphRuntimeInput;
     std::map<std::string, GraphOwner> owners_;
@@ -90,11 +126,13 @@ public:
         try {
             graph_format::Reader content(candidate), installation(trusted);
             content.require(candidate.size() >= 64 && candidate.size() <= 64+graph_format::kMaxBytes, "unit form candidate byte budget");
-            content.magic("SDGOUF1\0");content.require(content.word() == 1 && content.word() == 64, "unit form candidate version/header");
+            const bool conditional = !std::memcmp(candidate.data(), "SDGOUF2\0", 8);
+            content.magic(conditional ? "SDGOUF2\0" : "SDGOUF1\0");
+            content.require(content.word() == (conditional ? 2u : 1u) && content.word() == 64, "unit form candidate version/header");
             const auto count = content.word(), size = content.word();content.require(size == candidate.size()-64, "unit form candidate extent");
             const auto digest = content.hash();content.require(content.word() == 0 && content.word() == 0, "unit form candidate reserved bytes");
             content.require(scripts::Sha256(std::vector<std::uint8_t>(candidate.begin()+64, candidate.end())) == digest, "unit form payload SHA-256 differs");
-            auto requested = content.owners(count);content.require(content.at == candidate.size(), "unit form candidate trailing bytes");
+            auto requested = content.owners(count, conditional);content.require(content.at == candidate.size(), "unit form candidate trailing bytes");
             installation.require(trusted.size() >= 128 && trusted.size() <= graph_format::kMaxAuthorityBytes, "unit form authority byte budget");
             const bool native=!std::memcmp(trusted.data(),"SDGOUA2\0",8);const unsigned header=native?160u:128u;
             installation.magic(native?"SDGOUA2\0":"SDGOUA1\0");
@@ -111,7 +149,7 @@ public:
             installation.require(trusted.size()==header+size+nativeBytes,"unit form authority total extent");
             installation.require(candidateHash == scripts::Sha256(candidate), "unit form candidate differs from installed authority");
             installation.require(!std::memcmp(candidate.data()+64, trusted.data()+header, size), "unit form installed graph payload differs");
-            auto allowed = installation.owners(owners);installation.require(installation.at == header+size, "unit form authority graph extent differs");
+            auto allowed = installation.owners(owners, conditional);installation.require(installation.at == header+size, "unit form authority graph extent differs");
             InstalledGraphAuthority resolved;
             for (const auto& owner : allowed)
                 installation.require(resolved.owners_.emplace(owner.owner, owner).second, "unit form authority repeats owner");

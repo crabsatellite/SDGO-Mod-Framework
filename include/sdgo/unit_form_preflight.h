@@ -21,5 +21,5 @@ struct PreflightResult {
 // bank retirement, skill/weapon state migration or permission to mutate actors.
 PreflightResult CheckUnitForm(const GraphBindings&,const std::map<std::uint32_t,BattleDefinition>&,
                              const NativeTransformContext&,const HumanUnitCaptureSnapshot&,
-                             const UnitDefinitionLookup&);
+                             const UnitDefinitionLookup&, FormEvent observed = {});
 } // namespace sdgo::unit_forms

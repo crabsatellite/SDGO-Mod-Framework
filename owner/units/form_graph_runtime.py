@@ -17,6 +17,15 @@ from . import repository as repo
 from .codec import UNIT_FIELDS, patch_unit
 
 SCHEMA = 'sdgo.unit-form-graphs/1'
+EVENT_SCHEMA = 'sdgo.unit-form-graphs/2'
+EVENT_KINDS = {'manual': 1, 'skill_active': 2, 'skill_inactive': 3, 'weapon_use': 4, 'elapsed_in_form': 5}
+_EVENT_OPERANDS = {
+    'manual': ('', 0),
+    'skill_active': ('skill', 9999999),
+    'skill_inactive': ('skill', 9999999),
+    'weapon_use': ('slot', 3),
+    'elapsed_in_form': ('milliseconds', 600000),
+}
 HOST_SHA256 = 'f74d16037fc8f4fe49a8041488aabd1948df1b1a9f2d125de9dad4a2347b63a4'
 MAX_BYTES = 8 * 1024 * 1024
 MAX_OWNERS = 512
@@ -39,6 +48,72 @@ def _id(value, *, zero=False):
     if type(value) is not int or not ((zero and value == 0) or repo.UNIT_ID_FIRST <= value <= repo.UNIT_ID_LAST):
         raise ValueError('unit form ID is outside the native server domain')
     return value
+
+
+def event_routes(families, roots, nodes):
+    if not isinstance(families, list) or not 1 <= len(families) <= len(roots):
+        raise ValueError('conditional form route family count differs')
+    output = []
+    accounted = set()
+    roots = set(roots)
+    for family in families:
+        _exact(family, {'root', 'routes'}, 'conditional form family')
+        root = _id(family['root'])
+        routes = family['routes']
+        if root not in roots or root in accounted or not isinstance(routes, list) or not 1 <= len(routes) <= 256:
+            raise ValueError('conditional form family has invalid root or routes')
+        accounted.add(root)
+        edges = []
+        admitted = set()
+        for route in routes:
+            _exact(route, {'from', 'to', 'event'}, 'conditional form route')
+            origin, target = _id(route['from']), _id(route['to'])
+            if (origin == target or origin not in nodes or target not in nodes or
+                    (origin != root and origin in roots) or (target != root and target in roots)):
+                raise ValueError('conditional form route has invalid or foreign endpoints')
+            event = route['event']
+            kind = event.get('kind') if isinstance(event, dict) else None
+            if not isinstance(kind, str) or kind not in EVENT_KINDS:
+                raise ValueError('conditional form event kind differs')
+            field, limit = _EVENT_OPERANDS[kind]
+            _exact(event, {'kind', field} if field else {'kind'}, 'conditional form event')
+            value = event[field] if field else 0
+            if field and (type(value) is not int or not 1 <= value <= limit):
+                raise ValueError('conditional form event operand differs')
+            key = (origin, kind, 0 if kind == 'elapsed_in_form' else value)
+            if key in admitted:
+                raise ValueError('ambiguous conditional form route')
+            admitted.add(key)
+            edges.append({'from': origin, 'to': target, 'event': dict(event)})
+        reachable = {root}
+        while True:
+            expanded = reachable | {edge['to'] for edge in edges if edge['from'] in reachable}
+            if expanded == reachable:
+                break
+            reachable = expanded
+        if len(reachable) > 64 or any(edge['from'] not in reachable for edge in edges):
+            raise ValueError('unreachable conditional form edge or family exceeds 64 nodes')
+        output.append({'root': root, 'routes': sorted(edges, key=lambda edge: (
+            edge['from'], EVENT_KINDS[edge['event']['kind']],
+            edge['event'].get(_EVENT_OPERANDS[edge['event']['kind']][0], 0)))})
+    return sorted(output, key=lambda item: item['root'])
+
+
+def event_wire_value(event):
+    kind = event['kind']
+    field, _ = _EVENT_OPERANDS[kind]
+    return EVENT_KINDS[kind], event[field] if field else 0
+
+
+def event_from_wire(kind_number, value):
+    by_number = {number: kind for kind, number in EVENT_KINDS.items()}
+    kind = by_number.get(kind_number)
+    if kind is None:
+        raise ValueError('unknown compiled conditional form event')
+    field, limit = _EVENT_OPERANDS[kind]
+    if not (1 <= value <= limit if field else value == 0):
+        raise ValueError('invalid compiled conditional form event operand')
+    return {'kind': kind, field: value} if field else {'kind': kind}
 
 
 def _sha(raw):
@@ -146,12 +221,15 @@ def prepare(requests, client_records, *, server_rows, ownership, originals, item
     entries = {}
     grouped_families = set()
     for request in requests:
-        if not isinstance(request, dict) or 'families' not in request:
-            _exact(request, {'schema', 'owner', 'revision', 'roots', 'records'}, 'unit form request')
-        else:
-            _exact(request, {'schema', 'owner', 'revision', 'roots', 'records', 'families'}, 'unit form request')
+        fields = {'schema', 'owner', 'revision', 'roots', 'records'}
+        if isinstance(request, dict) and 'families' in request:
+            fields.add('families')
+        conditional = isinstance(request, dict) and request.get('schema') == EVENT_SCHEMA
+        if conditional:
+            fields.add('event_routes')
+        _exact(request, fields, 'unit form request')
         owner = request['owner'];revision = _revision(request['revision'])
-        if (request['schema'] != SCHEMA or not isinstance(owner, str) or
+        if (request['schema'] not in {SCHEMA, EVENT_SCHEMA} or not isinstance(owner, str) or
                 repo.FAMILY_KEY.fullmatch(owner) is None or owner in owners):
             raise ValueError('unit form schema/owner is invalid or repeated')
         owners.add(owner)
@@ -226,8 +304,11 @@ def prepare(requests, client_records, *, server_rows, ownership, originals, item
             raise ValueError('unit form directed record references are not closed')
         # Keep auxiliary/incoming forms as explicit nodes, without turning them
         # into inventory roots or inventing a reverse transform edge.
-        output.append({'owner': owner, 'revision_sha256': revision, 'roots': sorted(roots),
-                       'nodes': [nodes[n] for n in sorted(nodes)]})
+        prepared_owner = {'owner': owner, 'revision_sha256': revision, 'roots': sorted(roots),
+                          'nodes': [nodes[n] for n in sorted(nodes)]}
+        if conditional:
+            prepared_owner['event_routes'] = event_routes(request['event_routes'], roots, nodes)
+        output.append(prepared_owner)
     fingerprint = _sha(repo._canonical_json({'rows': [rows[n] for n in sorted(rows)],
         'ownership': [[n, semantic_units[n]] for n in sorted(semantic_units)],
         'item_ownership': [[n, semantic_items[n]] for n in sorted(semantic_items)],
@@ -246,9 +327,13 @@ def compile_files(prepared):
     owners = prepared['owners']
     if not isinstance(owners, list) or not 1 <= len(owners) <= MAX_OWNERS:
         raise ValueError('unit form runtime owner budget')
+    conditional = any(isinstance(owner, dict) and 'event_routes' in owner for owner in owners)
     payload = bytearray();names = set();owned = set();all_ids = set();total = 0;identities = {}
     for owner in owners:
-        _exact(owner, {'owner', 'revision_sha256', 'roots', 'nodes'}, 'prepared unit form owner')
+        fields = {'owner', 'revision_sha256', 'roots', 'nodes'}
+        if isinstance(owner, dict) and 'event_routes' in owner:
+            fields.add('event_routes')
+        _exact(owner, fields, 'prepared unit form owner')
         name = owner['owner']
         if not isinstance(name, str) or repo.FAMILY_KEY.fullmatch(name) is None or name in names:
             raise ValueError('unit form runtime owner is invalid or repeated')
@@ -281,9 +366,17 @@ def compile_files(prepared):
         if any(root not in ids or ids[root]['origin'] != 'owned' for root in roots) or any(
                 node['target'] and node['target'] not in ids for node in nodes):
             raise ValueError('unit form runtime root/reference closure differs')
+        if conditional:
+            families = event_routes(owner['event_routes'], roots, ids) if 'event_routes' in owner else []
+            payload.extend(struct.pack('<I', len(families)))
+            for family in families:
+                payload.extend(struct.pack('<II', family['root'], len(family['routes'])))
+                for edge in family['routes']:
+                    payload.extend(struct.pack('<4I', edge['from'], edge['to'], *event_wire_value(edge['event'])))
     if len(all_ids) > MAX_NODES or total > MAX_DECLARATIONS or len(payload) > MAX_BYTES:
         raise ValueError('unit form runtime aggregate budget')
-    candidate = (struct.pack('<8s4I', b'SDGOUF1\0', 1, 64, len(owners), len(payload)) +
+    magic, version = (b'SDGOUF2\0', 2) if conditional else (b'SDGOUF1\0', 1)
+    candidate = (struct.pack('<8s4I', magic, version, 64, len(owners), len(payload)) +
                  bytes.fromhex(_sha(payload)) + bytes(8) + payload)
     authority = (struct.pack('<8s4I', b'SDGOUA1\0', 1, 128, len(owners), len(payload)) +
                  bytes.fromhex(_sha(candidate)) + bytes.fromhex(_hash(prepared['server_fingerprint'])) +
@@ -296,8 +389,8 @@ def compile_native_files(prepared, installed_rows, grade_rows):
 
     Rows are the controller's locked SQL/ledger snapshot, not project fields.
     All graph nodes (including shared originals) must match their complete row
-    hashes before their native payload is compiled. Candidate content is still
-    v1; it cannot replace the separately installed host witness. This adds no
+    hashes before their native payload is compiled. Candidate content cannot
+    replace the separately installed host witness. This adds no
     actor/transition acceptance or publication capability.
     """
     from .native_battle_definition import PAYLOAD_BYTES, expected_payload, normalize_grades

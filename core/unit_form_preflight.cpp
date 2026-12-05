@@ -12,12 +12,12 @@ bool Read(const void* definition,std::uint32_t id,BattleDefinition* data) {
 }
 PreflightResult CheckUnitForm(const GraphBindings& graphs,const std::map<std::uint32_t,BattleDefinition>& expected,
                              const NativeTransformContext& context,const HumanUnitCaptureSnapshot& captured,
-                             const UnitDefinitionLookup& lookup) {
+                             const UnitDefinitionLookup& lookup, FormEvent observed) {
     if(!graphs.hasEntry(context.root)||(context.owner&0x80000000u))return {PreflightDecision::unmanaged,"",0};
     if(!MatchesCapture(context,captured))return {PreflightDecision::rejected,"captured unit identity differs",0};
     if(context.active>1||context.current!=context.forms[context.active]||!context.hp)
         return {PreflightDecision::rejected,"current native bank differs",0};
-    if(!graphs.resolveTarget(context.root,context.current,context.target))
+    if(!graphs.resolveTarget(context.root,context.current,context.target,observed))
         return {PreflightDecision::rejected,"requested directed edge is not allowed",0};
     const std::uint32_t ids[]={context.root,context.forms[0],context.forms[1],context.target};
     const void* pointers[4]{};std::uint32_t normalized=0;

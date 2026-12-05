@@ -1,5 +1,6 @@
 #include <windows.h>
 #include <intrin.h>
+#include <optional>
 #include "native_form_gate.h"
 #include "sdgo/native_unit_form_composition.h"
 #include "sdgo/native_unit_form_commit.h"
@@ -12,6 +13,7 @@ struct Frame {const void* room=nullptr;const void* slot=nullptr;std::uint32_t in
 std::shared_ptr<const GraphBindings> graphs;
 const std::map<std::uint32_t,BattleDefinition>* expected=nullptr;
 const HumanBuildCapture* capture=nullptr;
+const sdgo::skill_identity::Lookup* skills=nullptr;
 void* original=nullptr;void* rejected=nullptr;
 alignas(8) volatile LONG64 calls=0,unmanaged=0,cached=0,uncached=0,denied=0,stale=0,checks=0,normalized=0;
 alignas(8) volatile LONG64 rebindAttempts=0,rebound=0;
@@ -44,12 +46,58 @@ bool CopySlot(const void* address,Slot* output){
     __try{std::memcpy(output->data(),address,output->size());return true;}
     __except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
+enum class SkillObservation { unavailable, inactive, active };
+
+// The live deck slot owns four ordinary skill latches. The native skill
+// evaluator reads each definition at +0x48 and publishes its latch at +0x44.
+// The separate extra-skill definition is deliberately outside this reader.
+SkillObservation ObserveOrdinarySkill(const void* address, std::uint32_t skill) noexcept {
+    __try {
+        if (!address || !skill || !skills) return SkillObservation::unavailable;
+        const auto* registered = skills->find(skill);
+        if (!registered) return SkillObservation::unavailable;
+        const auto* slot = static_cast<const std::uint8_t*>(address);
+        auto observation = SkillObservation::unavailable;
+        unsigned matches = 0;
+        for (unsigned i = 0; i < 4; ++i) {
+            const auto* definition = reinterpret_cast<const std::uint8_t*>(Read32(slot + 0x48 + i * 4));
+            if (!definition || Read32(definition) != skill) continue;
+            const auto latch = slot[0x44 + i];
+            if (++matches != 1 || latch > 1 || definition != registered) return SkillObservation::unavailable;
+            observation = latch ? SkillObservation::active : SkillObservation::inactive;
+        }
+        return observation;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return SkillObservation::unavailable;
+    }
+}
+
+std::optional<FormEvent> ObserveRequest(const NativeTransformContext& context) {
+    const auto* routes = graphs->eventRoutes(context.root);
+    if (!routes || graphs->resolveTarget(context.root, context.current, context.target))
+        return FormEvent{};
+    std::optional<FormEvent> selected;
+    std::uint32_t destination = 0;
+    for (const auto& route : *routes) {
+        if (route.from != context.current) continue;
+        const auto kind = route.event.kind;
+        if (kind != FormEventKind::skill_active && kind != FormEventKind::skill_inactive) continue;
+        const auto observed = ObserveOrdinarySkill(context.slot, route.event.value);
+        const auto required = kind == FormEventKind::skill_active ? SkillObservation::active : SkillObservation::inactive;
+        if (observed != required) continue;
+        if (destination && destination != route.to) return {};
+        destination = route.to;
+        if (destination == context.target) selected = route.event;
+    }
+    return selected;
+}
+
 // A graph-allowed target absent from the cached native banks is composed as a
 // fresh bank and written over the inactive bank, replacing the retired form.
 // The original handler then accepts it as a cached transform. The retired
 // form's ammo/cooldown state is discarded; the active bank, HP, skills and
 // inventory identity are untouched.
-bool ComposeInactive(const NativeTransformContext& context,const HumanUnitCaptureSnapshot& snapshot){
+bool ComposeInactive(const NativeTransformContext& context,const HumanUnitCaptureSnapshot& snapshot, FormEvent event){
     // The native callbacks' cross-room reentrancy is not established. Refuse
     // a concurrent composition rather than wait while holding room locks.
     CompositionLease lease;
@@ -72,9 +120,12 @@ bool ComposeInactive(const NativeTransformContext& context,const HumanUnitCaptur
     InterlockedExchange(&lastStage,4);
     NativeTransformContext current;
     const auto index=(reinterpret_cast<std::uintptr_t>(context.player)-reinterpret_cast<std::uintptr_t>(context.room)-0x3ce4)/0x1f54;
-    if(!ReadNativeTransformContext(context.room,static_cast<std::uint32_t>(index),context.slot,context.target,current)||
-       CheckUnitForm(*graphs,*expected,current,snapshot,lookup).decision!=PreflightDecision::native_uncached||
-       !capture->Current(snapshot))return false;
+    if(!ReadNativeTransformContext(context.room,static_cast<std::uint32_t>(index),context.slot,context.target,current))
+        return false;
+    const auto observed = ObserveRequest(current);
+    if (!observed || observed->kind != event.kind || observed->value != event.value ||
+        CheckUnitForm(*graphs,*expected,current,snapshot,lookup,event).decision!=PreflightDecision::native_uncached ||
+        !capture->Current(snapshot)) return false;
     InterlockedExchange(&lastStage,5);
     // A matching record at a new address must not leave the freshly composed
     // target with an old borrowed pointer. The supported registry remains a
@@ -113,7 +164,11 @@ int __cdecl Evaluate(const Registers* registers) {
                 reason="captured unit lifecycle snapshot is unavailable";
                 HumanUnitCaptureSnapshot snapshot;
                 if(capture->Snapshot(context.room,context.player,context.deck,context.root,context.serial,snapshot)){
-                    InterlockedIncrement64(&checks);const auto policy=CheckUnitForm(*graphs,*expected,context,snapshot,lookup);
+                    InterlockedIncrement64(&checks);
+                    const auto observed = ObserveRequest(context);
+                    const auto policy = observed
+                        ? CheckUnitForm(*graphs, *expected, context, snapshot, lookup, *observed)
+                        : PreflightResult{PreflightDecision::rejected, "no observed conditional form event", 0};
                     reason=policy.reason;
                     InterlockedAdd64(&normalized,policy.normalizations);
                     if(policy.decision==PreflightDecision::native_cached||policy.decision==PreflightDecision::native_uncached){
@@ -122,7 +177,7 @@ int __cdecl Evaluate(const Registers* registers) {
                             // An uncached but allowed edge is composed into the inactive bank
                             // first; when that is not possible the original handler keeps
                             // its own uncached refusal, so nothing beyond the original happens.
-                            if(policy.decision==PreflightDecision::native_uncached&&composerReady)ComposeInactive(context,snapshot);
+                            if(policy.decision==PreflightDecision::native_uncached&&composerReady)ComposeInactive(context,snapshot,*observed);
                             result=0;
                         }else {reason="captured unit lifecycle snapshot expired";InterlockedIncrement64(&stale);}
                     }
@@ -170,8 +225,8 @@ std::uint64_t Counter(volatile LONG64* value){return static_cast<std::uint64_t>(
 }
 bool InstallFormGate(const SdgoApi* api,SdgoMod* mod,std::shared_ptr<const GraphBindings> bindings,
                      const std::map<std::uint32_t,BattleDefinition>* definitions,
-                     const HumanBuildCapture* lifecycle,std::string& error) {
-    error.clear();
+                     const HumanBuildCapture* lifecycle,const sdgo::skill_identity::Lookup& skillRegistry,std::string& error) {
+    error.clear();skills = &skillRegistry;
     if(installed||!api||api->version!=1||api->size<offsetof(SdgoApi,HookSite)+sizeof(api->HookSite)||!api->HookSite||
        !api->Symbol||!api->host_base||!api->host_key||std::strcmp(api->host_key,"BattleServer-548A891D-0046C000")||
        !bindings||!definitions||definitions->empty()||!lifecycle){error="native form gate prerequisites differ";return false;}

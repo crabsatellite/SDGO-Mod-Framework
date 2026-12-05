@@ -10,7 +10,7 @@ import unittest
 
 from owner.units import repository as repo
 from owner.units.codec import decode_unit
-from owner.units.form_graph_runtime import SCHEMA, prepare, compile_files, compile_native_files, _read_units
+from owner.units.form_graph_runtime import SCHEMA, EVENT_SCHEMA, prepare, compile_files, compile_native_files, _read_units
 from unit_import_support import unit
 
 
@@ -47,6 +47,37 @@ def grade_rows(rows):
 
 
 class UnitFormGraphRuntime(unittest.TestCase):
+    def test_conditional_graph_retains_versioned_routes_and_rejects_ambiguous_input(self):
+        from owner.units.graph_preservation import decode
+        value = fixture()
+        request = value[0][0]
+        request.update(schema=EVENT_SCHEMA, event_routes=[{'root': 15001, 'routes': [
+            {'from': 15001, 'to': 15002, 'event': {'kind': 'skill_active', 'skill': 100}},
+            {'from': 15002, 'to': 15003, 'event': {'kind': 'manual'}},
+            {'from': 15003, 'to': 15001, 'event': {'kind': 'skill_inactive', 'skill': 100}},
+        ]}])
+        result = prepared(value)
+        candidate, authority = compile_native_files(result, value[2], grade_rows(value[2]))
+        self.assertEqual(b'SDGOUF2\0', candidate[:8])
+        self.assertEqual(result['owners'], decode(candidate, authority))
+        incorrect = bytearray(candidate); incorrect[-4] ^= 1
+        with self.assertRaises(ValueError):
+            decode(incorrect, authority)
+
+        validator = os.environ.get('SDGO_FORM_GRAPH_VALIDATOR')
+        if validator:
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root/'candidate.bin').write_bytes(candidate)
+                (root/'authority.bin').write_bytes(authority)
+                subprocess.run([validator, str(root/'candidate.bin'), str(root/'authority.bin')],
+                               capture_output=True, check=True)
+        request['event_routes'][0]['routes'].append(
+            {'from': 15002, 'to': 15001, 'event': {'kind': 'manual'}})
+        with self.assertRaisesRegex(ValueError, 'ambiguous conditional form route'):
+            prepared(value)
+
+
     def test_family_group_lets_an_entry_root_owned_by_a_sibling_family_join_its_core_graph(self):
         # Core pair 15002 <-> 15003 owned by example.core; entry 15004 -> 15003 owned by example.entry.
         requests, records, rows, ownership, originals, items, item_ownership = fixture({15002: 15003, 15003: 15002, 15004: 15003})

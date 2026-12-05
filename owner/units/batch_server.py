@@ -211,6 +211,7 @@ def _validate_graphs(value: Any, plan: dict, records: dict[int, dict[int, bytes]
         raise ValueError('form-graph-requests.json 结构无效')
     if value['owner'] != plan['owner'] or value['revision'] != plan['revision']:
         raise ValueError('形态图请求与服务端计划不是同一次发布')
+    from .form_graph_runtime import EVENT_SCHEMA, event_routes
     requests = value['requests']
     if not isinstance(requests, list) or len(requests) > 512:
         raise ValueError('形态图请求数量无效')
@@ -235,6 +236,10 @@ def _validate_graphs(value: Any, plan: dict, records: dict[int, dict[int, bytes]
                 raise ValueError('形态图节点 %d 与客户端机体目录不一致' % identity)
         if not isinstance(request.get('roots'), list) or any(root not in roots for root in request['roots']):
             raise ValueError('形态图入口必须是请求机体族的根形态')
+        if request.get('schema') == EVENT_SCHEMA:
+            event_routes(request.get('event_routes'), request['roots'], {row['id'] for row in request['records']})
+        elif 'event_routes' in request:
+            raise ValueError('有条件转换的形态图必须声明对应协议版本')
     return requests
 
 
@@ -556,11 +561,15 @@ def verify_installed(folder,server_ini,baseline) -> bool:
     if review['problems'] or not readback(publication,server_ini)['complete']:return False
     retained=graph_preservation.read(server_ini,SimpleNamespace(graph_requests=[]),baseline)
     installed={row['owner']:row for row in retained['requests']}
+    from .form_graph_runtime import event_routes
     for desired in publication.graph_requests:
         actual=installed.get(desired['owner'])
+        expected_routes = (event_routes(desired['event_routes'], desired['roots'],
+                           {row['id'] for row in desired['records']}) if 'event_routes' in desired else [])
         if (not actual or actual['revision']!=desired['revision'] or
             set(actual['roots'])!=set(desired['roots']) or
             set(actual['families'])!=set(desired.get('families',[desired['owner']])) or
+            actual.get('event_routes', []) != expected_routes or
             {row['id']:row['client_sha256'] for row in actual['records']}!=
             {row['id']:row['client_sha256'] for row in desired['records']}):return False
     return True

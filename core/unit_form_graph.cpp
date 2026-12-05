@@ -1,4 +1,7 @@
 #include "sdgo/unit_form_graph.h"
+#include <algorithm>
+#include <set>
+#include <tuple>
 
 namespace sdgo::unit_forms {
 namespace {
@@ -16,6 +19,20 @@ bool OwnerName(const std::string& value) {
         if (!(letter || (i && (c == '.' || c == '_' || c == '-')))) return false;
     }
     return true;
+}
+bool ValidEvent(const FormEvent event) {
+    switch (event.kind) {
+    case FormEventKind::manual:
+        return event.value == 0;
+    case FormEventKind::skill_active:
+    case FormEventKind::skill_inactive:
+        return event.value > 0 && event.value <= 9999999;
+    case FormEventKind::weapon_use:
+        return event.value >= 1 && event.value <= 3;
+    case FormEventKind::elapsed_in_form:
+        return event.value > 0 && event.value <= 600000;
+    }
+    return false;
 }
 bool Same(const GraphNode& a, const GraphNode& b) {
     return a.id == b.id && a.target == b.target && a.origin == b.origin &&
@@ -59,6 +76,36 @@ std::shared_ptr<const GraphBindings> GraphBindings::Build(const std::vector<Grap
                 return reject("unit form inventory root is not authorized or repeats");
         }
         if (result->roots_.size() > 4096) return reject("unit form aggregate root budget");
+        for (const auto& family : candidate.families) {
+            if (std::find(candidate.roots.begin(), candidate.roots.end(), family.root) == candidate.roots.end() ||
+                family.routes.empty() || family.routes.size() > 256 || owner.families.count(family.root) ||
+                !authority.routes(candidate.owner, family))
+                return reject("conditional unit form family is not authorized or repeats");
+            std::set<std::tuple<std::uint32_t, FormEventKind, std::uint32_t>> inputs;
+            for (const auto& route : family.routes) {
+                const auto key = route.event.kind == FormEventKind::elapsed_in_form ? 0 : route.event.value;
+                if (route.from == route.to || !owner.nodes.count(route.from) || !owner.nodes.count(route.to) ||
+                    !ValidEvent(route.event) || !inputs.emplace(route.from, route.event.kind, key).second)
+                    return reject("conditional unit form edge is unbound or ambiguous");
+                const auto crossesRoot = [&](std::uint32_t node) {
+                    return node != family.root &&
+                           std::find(candidate.roots.begin(), candidate.roots.end(), node) != candidate.roots.end();
+                };
+                if (crossesRoot(route.from) || crossesRoot(route.to))
+                    return reject("conditional unit form edge crosses inventory roots");
+            }
+            std::set<std::uint32_t> reachable{family.root};
+            std::size_t previous = 0;
+            while (reachable.size() != previous) {
+                previous = reachable.size();
+                for (const auto& route : family.routes)
+                    if (reachable.count(route.from)) reachable.insert(route.to);
+            }
+            if (reachable.size() > 64 || std::any_of(family.routes.begin(), family.routes.end(),
+                    [&](const auto& route){ return !reachable.count(route.from); }))
+                return reject("conditional unit form edge is unreachable or exceeds the family budget");
+            owner.families.emplace(family.root, family.routes);
+        }
         result->owners_.emplace(candidate.owner, std::move(owner));
     }
     return result;
@@ -70,15 +117,38 @@ const GraphNode* GraphBindings::inspectNode(std::uint32_t root, std::uint32_t id
     const auto found = nodes.find(id);return found == nodes.end() ? nullptr : &found->second;
 }
 
-const GraphNode* GraphBindings::resolveTarget(std::uint32_t root, std::uint32_t current, std::uint32_t target) const {
-    return evaluate(root, current, target).resolution == EdgeResolution::allowed ? inspectNode(root, target) : nullptr;
+const GraphNode* GraphBindings::resolveTarget(std::uint32_t root, std::uint32_t current, std::uint32_t target,
+                                               FormEvent observed) const {
+    return evaluate(root, current, target, observed).resolution == EdgeResolution::allowed
+        ? inspectNode(root, target) : nullptr;
 }
 
-EdgeResult GraphBindings::evaluate(std::uint32_t root, std::uint32_t current, std::uint32_t target) const {
+const std::vector<FormRoute>* GraphBindings::eventRoutes(std::uint32_t root) const {
+    const auto entry = roots_.find(root);
+    if (entry == roots_.end()) return nullptr;
+    const auto& families = owners_.at(entry->second).families;
+    const auto found = families.find(root);
+    return found == families.end() ? nullptr : &found->second;
+}
+
+EdgeResult GraphBindings::evaluate(std::uint32_t root, std::uint32_t current, std::uint32_t target,
+                                   FormEvent observed) const {
     const auto entry = roots_.find(root);
     if (entry == roots_.end()) return {EdgeResolution::unmanaged_root, ""};
     if (!Id(current) || !Id(target)) return {EdgeResolution::rejected, "unit form requested ID is outside the native domain"};
-    const auto& nodes = owners_.at(entry->second).nodes;
+    const auto& owner = owners_.at(entry->second);
+    if (const auto family = owner.families.find(root); family != owner.families.end()) {
+        for (const auto& route : family->second) {
+            if (route.from != current || route.to != target || route.event.kind != observed.kind) continue;
+            const bool matches = observed.kind == FormEventKind::elapsed_in_form
+                ? observed.value >= route.event.value : observed.value == route.event.value;
+            if (matches) return {EdgeResolution::allowed, ""};
+        }
+        return {EdgeResolution::rejected, "conditional unit form event does not authorize the requested edge"};
+    }
+    if (observed.kind != FormEventKind::manual || observed.value != 0)
+        return {EdgeResolution::rejected, "unit form graph has no conditional routes"};
+    const auto& nodes = owner.nodes;
     auto cursor = root;
     // A deterministic closed graph either terminates or repeats within its
     // node count. Keep the packet-time query bounded and allocation-free.
