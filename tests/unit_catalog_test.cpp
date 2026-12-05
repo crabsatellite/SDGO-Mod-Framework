@@ -1098,6 +1098,38 @@ int ParserFixture() {
 
 int main(int argc, char** argv) {
     if (argc == 1) return ParserFixture();
+    if (argc == 9 && !std::strcmp(argv[1], "--client-form-graph")) {
+        const auto dll = fs::absolute(fs::path(argv[2]));
+        const auto fixture = fs::absolute(fs::path(argv[3]));
+        g_modDirectory = fixture.wstring();
+        g_diagnosticPath = fixture / "client-form-graph.log";
+        const auto module = LoadLibraryW(dll.c_str());
+        Check(module != nullptr, "production unit catalog DLL loaded for form graph check");
+        const auto load = reinterpret_cast<SdgoModLoadFn>(GetProcAddress(module, "SdgoModLoad"));
+        using Declared = int(__cdecl*)(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t);
+        const auto declared = reinterpret_cast<Declared>(GetProcAddress(module, "SdgoClientFormRouteDeclaredV1"));
+        Check(load && declared, "conditional graph entry points are available");
+        const auto root = static_cast<std::uint32_t>(std::stoul(argv[4]));
+        const auto from = static_cast<std::uint32_t>(std::stoul(argv[5]));
+        const auto to = static_cast<std::uint32_t>(std::stoul(argv[6]));
+        const auto kind = static_cast<std::uint32_t>(std::stoul(argv[7]));
+        const auto value = static_cast<std::uint32_t>(std::stoul(argv[8]));
+        Check(!declared(root, from, to, kind, value), "no route declaration before Mod initialization");
+        SdgoApi api{};
+        api.size = sizeof(api);
+        api.version = SDGO_API_VERSION;
+        api.Log = &Log;
+        api.Symbol = &Symbol;
+        api.HookCode = &HookCode;
+        api.SettingInt = &SettingInt;
+        api.ModDirectory = &ModDirectory;
+        Check(load(&api, reinterpret_cast<SdgoMod*>(1)) != 0, "unit catalog accepted the paired client input");
+        Check(declared(root, from, to, kind, value) == 1, "exact conditional route bound by actual DLL");
+        Check(!declared(root, from, to, 0, value) && !declared(0, from, to, kind, value),
+              "an undeclared event or inventory root cannot match client content");
+        std::printf("unit_catalog_client_form_graph: %d checks passed\n", g_checks);
+        return 0;
+    }
     if (argc == 3 && !std::strcmp(argv[1], "--parse")) {
         Catalog catalog;
         std::string error;
@@ -1129,6 +1161,7 @@ int main(int argc, char** argv) {
     }
     std::fprintf(stderr,
                  "usage: unit_catalog_test [--parse <catalog.bin> | "
+                 "--client-form-graph <dll> <dir> <root> <from> <to> <kind> <value> | "
                  "<production-unit_catalog.dll> "
                   "<success|conflict|missing_reference|partial_failure|"
                   "blueprint_output_missing|blueprint_material_missing|"

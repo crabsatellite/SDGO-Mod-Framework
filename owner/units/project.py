@@ -143,6 +143,8 @@ def export_project(workspace,draft):
         'units':[r['server'] for r in draft.get('forms',[])],
         'weapons':[r['server'] for r in draft.get('weapons',[])],
         'blueprints':draft.get('blueprints',[])}
+    if draft.get('form_routes'):
+        definitions['form_routes'] = draft['form_routes']
     from .model import item_text
     text=item_text(draft.get('item_text'))
     # Written only when authored, so projects without item text stay readable by earlier Managers.

@@ -75,6 +75,31 @@ public:
         return result;
     }
 };
+
+struct Candidate {
+    bool conditional;
+    std::uint32_t payloadBytes;
+    std::vector<GraphOwner> owners;
+};
+
+inline Candidate ReadCandidate(const std::vector<std::uint8_t>& bytes) {
+    Reader reader(bytes);
+    reader.require(bytes.size() >= 64 && bytes.size() <= 64 + kMaxBytes,
+                   "unit form candidate byte budget");
+    const bool conditional = !std::memcmp(bytes.data(), "SDGOUF2\0", 8);
+    reader.magic(conditional ? "SDGOUF2\0" : "SDGOUF1\0");
+    reader.require(reader.word() == (conditional ? 2u : 1u) && reader.word() == 64,
+                   "unit form candidate version/header");
+    const auto count = reader.word(), size = reader.word();
+    reader.require(size == bytes.size() - 64, "unit form candidate extent");
+    const auto digest = reader.hash();
+    reader.require(reader.word() == 0 && reader.word() == 0, "unit form candidate reserved bytes");
+    reader.require(scripts::Sha256(std::vector<std::uint8_t>(bytes.begin() + 64, bytes.end())) == digest,
+                   "unit form payload SHA-256 differs");
+    auto owners = reader.owners(count, conditional);
+    reader.require(reader.at == bytes.size(), "unit form candidate trailing bytes");
+    return {conditional, size, std::move(owners)};
+}
 }
 
 class InstalledGraphAuthority final : public GraphAuthority {
@@ -124,15 +149,12 @@ public:
     bool Parse(const std::vector<std::uint8_t>& candidate, const std::vector<std::uint8_t>& trusted, std::string& error) {
         candidates.clear();authority = {};bindings.reset();candidateSha256.clear();serverFingerprint.clear();nativeDefinitions.clear();error.clear();
         try {
-            graph_format::Reader content(candidate), installation(trusted);
-            content.require(candidate.size() >= 64 && candidate.size() <= 64+graph_format::kMaxBytes, "unit form candidate byte budget");
-            const bool conditional = !std::memcmp(candidate.data(), "SDGOUF2\0", 8);
-            content.magic(conditional ? "SDGOUF2\0" : "SDGOUF1\0");
-            content.require(content.word() == (conditional ? 2u : 1u) && content.word() == 64, "unit form candidate version/header");
-            const auto count = content.word(), size = content.word();content.require(size == candidate.size()-64, "unit form candidate extent");
-            const auto digest = content.hash();content.require(content.word() == 0 && content.word() == 0, "unit form candidate reserved bytes");
-            content.require(scripts::Sha256(std::vector<std::uint8_t>(candidate.begin()+64, candidate.end())) == digest, "unit form payload SHA-256 differs");
-            auto requested = content.owners(count, conditional);content.require(content.at == candidate.size(), "unit form candidate trailing bytes");
+            auto parsed = graph_format::ReadCandidate(candidate);
+            const bool conditional = parsed.conditional;
+            const auto count = parsed.owners.size();
+            const auto size = parsed.payloadBytes;
+            auto& requested = parsed.owners;
+            graph_format::Reader installation(trusted);
             installation.require(trusted.size() >= 128 && trusted.size() <= graph_format::kMaxAuthorityBytes, "unit form authority byte budget");
             const bool native=!std::memcmp(trusted.data(),"SDGOUA2\0",8);const unsigned header=native?160u:128u;
             installation.magic(native?"SDGOUA2\0":"SDGOUA1\0");

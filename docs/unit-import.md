@@ -66,6 +66,12 @@ Single, two-form, three-stage, and general directed families share one protocol:
 | Three-stage growth | `native-three-stage-forms-v1` | `A → B`, `B → C`, `C → 0` (see Kindling) |
 | Directed multi-form | `native-directed-forms-v1` | `2–64` complete closed records in one weakly connected family |
 
+Conditional routes can be saved in a directed family's authoring project.
+With a selected inventory root, `form_routes` lists each source form,
+destination and event. Project export and reimport retain those declarations.
+Runtime activation requires the matching client transition and server
+admission implementations.
+
 ## Applying a batch roster to the server
 
 Complete protocol publications (including single-family packages with new skills, or multi-family rosters) contain `server-plan.json`, `form-graph-requests.json`, and `package/`:

@@ -9,6 +9,7 @@
 #include "sdgo/collection_acquisition.h"
 #include "sdgo/unit_catalog_format.h"
 #include "sdgo/unit_catalog_scopes.h"
+#include "sdgo/unit_form_client_catalog.h"
 #include "sdgo/acquisition_sources_file.h"
 #include "content_localization_boundary_index.h"
 #include "preview_runtime.h"
@@ -51,6 +52,7 @@ const SdgoApi* g_api = nullptr;
 SdgoMod* g_mod = nullptr;
 Catalog g_catalog;
 Catalog g_primaryCatalog,g_presetCatalog;
+std::shared_ptr<const sdgo::unit_forms::GraphBindings> g_localFormGraph;
 GridFind g_find = nullptr;
 GridData g_data = nullptr;
 LoadTable g_loadLastTable = nullptr;
@@ -67,6 +69,36 @@ uint32_t g_addedThisAttempt = 0;
 sdgo::acquisition_sources_file::AvailabilityFile g_blueprintAvailability;
 std::shared_ptr<const ContentLocalizationBoundaryIndex>
     g_localizationBoundary;
+
+bool LoadLocalFormGraph(const std::wstring& path, std::string& error) {
+    g_localFormGraph.reset();
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                              OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        if (GetLastError() == ERROR_FILE_NOT_FOUND) return true;
+        error = "unable to open the conditional client form graph";
+        return false;
+    }
+    LARGE_INTEGER size{};
+    BY_HANDLE_FILE_INFORMATION info{};
+    bool ok = GetFileSizeEx(file, &size) && GetFileInformationByHandle(file, &info) &&
+        size.QuadPart >= 64 && size.QuadPart <= 64 + sdgo::unit_forms::graph_format::kMaxBytes &&
+        !(info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY));
+    std::vector<std::uint8_t> bytes;
+    if (ok) {
+        bytes.resize(static_cast<std::size_t>(size.QuadPart));
+        DWORD actual = 0;
+        ok = ReadFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &actual, nullptr) &&
+            actual == bytes.size();
+    }
+    CloseHandle(file);
+    if (!ok) {
+        error = "conditional client form graph has an invalid file or extent";
+        return false;
+    }
+    g_localFormGraph = sdgo::unit_forms::BindClientFormCatalog(bytes, g_catalog, error);
+    return bool(g_localFormGraph);
+}
 
 struct Allocation {
     uint8_t* record = nullptr;
@@ -520,6 +552,14 @@ SdgoUnitCatalogLocalizationBoundaryV1(uint32_t recordKind, uint32_t recordId,
     }
 }
 
+extern "C" __declspec(dllexport) int __cdecl SdgoClientFormRouteDeclaredV1(
+    std::uint32_t root, std::uint32_t from, std::uint32_t to, std::uint32_t kind, std::uint32_t value) {
+    // This is a local publication check. It does not authorize a live request.
+    if (!g_modReady || !g_localFormGraph || !g_localFormGraph->eventRoutes(root)) return 0;
+    return g_localFormGraph->resolveTarget(root, from, to,
+        {static_cast<sdgo::unit_forms::FormEventKind>(kind), value}) ? 1 : 0;
+}
+
 SDGO_MOD_ENTRY {
     g_modReady = false;
     std::atomic_store_explicit(
@@ -541,6 +581,12 @@ SDGO_MOD_ENTRY {
         api->Log(mod, SDGO_LOG_ERROR, "%s", error.c_str());
         return 0;
     }
+    if (!LoadLocalFormGraph(modDirectory + L"\\form-graphs.bin", error)) {
+        api->Log(mod, SDGO_LOG_ERROR, "conditional client form graph refused: %s", error.c_str());
+        return 0;
+    }
+    if (g_localFormGraph)
+        api->Log(mod, SDGO_LOG_INFO, "conditional client form graph bound to the installed catalog");
     std::string availabilityError;
     g_blueprintAvailability.Load(
         modDirectory + L"\\blueprint-availability.bin", g_primaryCatalog.payloadHash,

@@ -10,6 +10,7 @@ import unittest
 
 from owner.units import repository as repo
 from owner.units.codec import decode_unit
+from owner.units.compiler import native_catalog
 from owner.units.form_graph_runtime import SCHEMA, EVENT_SCHEMA, prepare, compile_files, compile_native_files, _read_units
 from unit_import_support import unit
 
@@ -22,7 +23,11 @@ def ledger(kind, identity, row, columns):
 
 def fixture(edges=None):
     edges = edges or {15001: 15002, 15002: 15003, 15003: 15002}
-    records = {identity: unit(identity, target) for identity, target in edges.items()}
+    records = {}
+    for identity, target in edges.items():
+        row = bytearray(unit(identity, target))
+        struct.pack_into('<H', row, 612 + 4 * 2, ord('\\'))
+        records[identity] = bytes(row)
     rows, ownership = {}, {}
     for identity, raw in records.items():
         row = {key: 0 for key in repo.UNIT_COLUMNS}
@@ -72,6 +77,21 @@ class UnitFormGraphRuntime(unittest.TestCase):
                 (root/'authority.bin').write_bytes(authority)
                 subprocess.run([validator, str(root/'candidate.bin'), str(root/'authority.bin')],
                                capture_output=True, check=True)
+                catalog = root / 'catalog.bin'
+                valid = value[1]
+                catalog.write_bytes(native_catalog([(2, identity, raw) for identity, raw in valid.items()]))
+                command = [validator, '--client', str(root/'candidate.bin'), str(catalog)]
+                accepted = subprocess.run(command, capture_output=True, check=False)
+                self.assertEqual(0, accepted.returncode, accepted.stderr)
+                drifted = bytearray(valid[15001])
+                struct.pack_into('<I', drifted, 316, 15003)
+                catalog.write_bytes(native_catalog([
+                    (2, identity, bytes(drifted) if identity == 15001 else raw)
+                    for identity, raw in valid.items()
+                ]))
+                refused = subprocess.run(command, capture_output=True, check=False)
+                self.assertEqual(1, refused.returncode)
+                self.assertIn(b'installed record authority differs', refused.stderr)
         request['event_routes'][0]['routes'].append(
             {'from': 15002, 'to': 15001, 'event': {'kind': 'manual'}})
         with self.assertRaisesRegex(ValueError, 'ambiguous conditional form route'):

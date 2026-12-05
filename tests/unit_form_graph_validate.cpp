@@ -1,17 +1,30 @@
 #include "sdgo/unit_form_graph_format.h"
+#include "sdgo/unit_form_client_catalog.h"
 #include <fstream>
 #include <iostream>
 #include <iterator>
 
 int main(int argc, char** argv) {
+    const bool client = argc == 4 && !std::strcmp(argv[1], "--client");
     const bool batch=argc>=5&&!std::strcmp(argv[1],"--batch");
-    if ((!batch&&argc!=3)||(batch&&((argc-2)%3||(argc-2)/3>64)))return 2;
+    if ((!batch&&!client&&argc!=3)||(batch&&((argc-2)%3||(argc-2)/3>64)))return 2;
     auto read = [](const char* path) {
         std::ifstream file(path, std::ios::binary);
         if (!file) throw std::runtime_error("unit form file unavailable");
         return std::vector<std::uint8_t>(std::istreambuf_iterator<char>(file), {});
     };
     try {
+        if (client) {
+            sdgo::unit_catalog::Catalog catalog;
+            std::string error;
+            if (!catalog.Parse(read(argv[3]), error) ||
+                !sdgo::unit_forms::BindClientFormCatalog(read(argv[2]), catalog, error)) {
+                std::cerr << error << '\n';
+                return 1;
+            }
+            std::cout << "conditional form graph matches the installed client records\n";
+            return 0;
+        }
         sdgo::unit_forms::GraphRuntimeInput input;std::string error;
         const int start=batch?2:1,step=batch?3:argc;
         for(int at=start;at<argc;at+=step){

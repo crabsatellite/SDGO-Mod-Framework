@@ -11,6 +11,8 @@ import zipfile
 
 from owner.units import batch_server,form_publication
 from owner.units.compiler import native_catalog
+from owner.units.form_graph_runtime import EVENT_SCHEMA
+from owner.units.project import export_project
 from owner.units.workspace import Workspace
 from unit_import_support import Baseline,Repository,archive,complete,png,unit,native_dll
 
@@ -47,6 +49,48 @@ class FormPublicationTests(unittest.TestCase):
         family,plan,catalog=self.fixture({26001:26002,26002:26003})
         with self.assertRaisesRegex(ValueError,'全部形态'):
             form_publication.build([family],[plan],catalog,'a'*64)
+
+    def test_conditional_routes_connect_two_pairs_and_survive_project_export(self):
+        targets = {26001: 26002, 26002: 26001, 26003: 26004, 26004: 26003}
+        routes = [
+            {'from': 26001, 'to': 26002, 'event': {'kind': 'manual'}},
+            {'from': 26001, 'to': 26003, 'event': {'kind': 'skill_active', 'skill': 71341}},
+            {'from': 26003, 'to': 26004, 'event': {'kind': 'manual'}},
+            {'from': 26004, 'to': 26002, 'event': {'kind': 'skill_inactive', 'skill': 71341}},
+        ]
+        family, plan, catalog = self.fixture(targets)
+        family['form_routes'] = routes
+        published = form_publication.build([family], [plan], catalog, 'a'*64)
+        request, = json.loads(published['form-graph-requests.json'])['requests']
+        self.assertEqual(EVENT_SCHEMA, request['schema'])
+        self.assertEqual([{'root': 26001, 'routes': routes}], request['event_routes'])
+        self.assertEqual(set(targets), {node['id'] for node in request['records']})
+
+        with tempfile.TemporaryDirectory() as folder:
+            first = Workspace(Path(folder)/'first', baseline=Baseline(), repository=Repository())
+            second = Workspace(Path(folder)/'second', baseline=Baseline(), repository=Repository())
+            try:
+                output = io.BytesIO()
+                with zipfile.ZipFile(io.BytesIO(archive())) as original, zipfile.ZipFile(output, 'w') as package:
+                    for name in original.namelist():
+                        if name != 'gdrs/unit.bin':
+                            package.writestr(name, original.read(name))
+                    for identity, target in targets.items():
+                        package.writestr(f'gdrs/{identity}.bin', unit(identity, target))
+                state = first.inspect('conditional.zip', output.getvalue(), first.public()['revision'])
+                state = first.update(state['draft']['id'], {
+                    'root_unit_id': 26001, 'behavior_profile': 'native-directed-forms-v1',
+                    'form_routes': routes,
+                }, state['revision'])
+                draft = state['draft']
+                self.assertFalse(draft['can_confirm'])
+                self.assertIn('conditional_form_runtime_pending', {r['code'] for r in draft['requirements']})
+                restored = second.inspect('conditional-project.zip', export_project(first, draft),
+                                          second.public()['revision'])['draft']
+                self.assertEqual(routes, restored['form_routes'])
+            finally:
+                first.close()
+                second.close()
 
     def test_editor_confirm_exports_same_catalog_for_client_and_server(self):
         with tempfile.TemporaryDirectory() as directory:

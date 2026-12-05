@@ -177,7 +177,7 @@ def content_revision(draft):
 
 
 def update(draft, patch, catalog):
-    if not isinstance(patch,dict) or set(patch)-{'name','root_unit_id','behavior_profile','forms','weapons','presentation','item_template_id','item_text','blueprints','metadata','media'}:
+    if not isinstance(patch,dict) or set(patch)-{'name','root_unit_id','behavior_profile','form_routes','forms','weapons','presentation','item_template_id','item_text','blueprints','metadata','media'}:
         raise ValueError('草稿更新包含未知字段')
     result=copy.deepcopy(draft)
     if 'name' in patch:result['name']=text(patch['name'],'机体名称')
@@ -244,6 +244,17 @@ def update(draft, patch, catalog):
                     val=val.strip()
                 result['presentation'][role][key]=val
     root=result.get('root_unit_id')
+    if 'form_routes' in patch or result.get('form_routes'):
+        routes = patch.get('form_routes', result.get('form_routes'))
+        if routes == []:
+            result.pop('form_routes', None)
+        else:
+            from .form_graph_runtime import event_routes
+            if result.get('behavior_profile') != 'native-directed-forms-v1' or root is None:
+                raise ValueError('请为条件变形选择有向多形态及机库根机体')
+            normalized, = event_routes([{'root': root, 'routes': routes}], [root],
+                                       {form['id'] for form in result['forms']})
+            result['form_routes'] = normalized['routes']
     for form in result['forms']:
         if root is not None:
             form['server']['SallyReady']=int(form['id']==root)
@@ -260,10 +271,10 @@ def update(draft, patch, catalog):
 
 
 def definitions(plan):
-    if not isinstance(plan,dict) or set(plan)-{'schema_version','root_unit_id','behavior_profile','item_template_id','item_text','units','weapons','blueprints','metadata','media'}:
+    if not isinstance(plan,dict) or set(plan)-{'schema_version','root_unit_id','behavior_profile','form_routes','item_template_id','item_text','units','weapons','blueprints','metadata','media'}:
         raise ValueError('定义文件只接受 schema_version、形态/武器定义和根形态设置')
     if plan.get('schema_version')!=1:raise ValueError('不支持的定义文件版本')
-    patch={key:plan[key] for key in ('root_unit_id','behavior_profile','item_template_id','item_text','blueprints','metadata','media') if key in plan}
+    patch={key:plan[key] for key in ('root_unit_id','behavior_profile','form_routes','item_template_id','item_text','blueprints','metadata','media') if key in plan}
     for src,target,identity in (('units','forms','UnitNumber'),('weapons','weapons','WeaponNo')):
         rows=plan.get(src,[])
         if not isinstance(rows,list):raise ValueError('定义文件记录必须是列表')

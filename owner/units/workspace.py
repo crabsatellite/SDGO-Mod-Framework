@@ -509,6 +509,10 @@ class Workspace:
             if len(forms)!=1 or not any(r['transform_target'] and r['transform_target'] not in forms for r in forms.values()):
                 need('behavior_mismatch','入口形态要求单条记录，其变形目标为已发布的双向形态之一','behavior_profile','error')
         elif profile=='native-directed-forms-v1':
+            if draft.get('form_routes'):
+                need('conditional_form_runtime_pending',
+                     '条件变形路线已保存。客户端的条件切换运行时联调尚未完成，可以导出制作项目。',
+                     'form_routes','error')
             if not 2<=len(forms)<=model.MAX_DIRECTED_FORMS:
                 need('unsupported_forms',f'有向多形态要求 2–{model.MAX_DIRECTED_FORMS} 条完整记录','behavior_profile','error')
             if any(r['transform_target'] and r['transform_target'] not in forms for r in forms.values()):
@@ -518,6 +522,11 @@ class Workspace:
                 for i,row in forms.items():
                     target=row['transform_target']
                     if target in forms:neighbors[i].add(target);neighbors[target].add(i)
+                for route in draft.get('form_routes', ()):
+                    start, target = route['from'], route['to']
+                    if start in neighbors and target in neighbors:
+                        neighbors[start].add(target)
+                        neighbors[target].add(start)
                 reached=set();pending=[root]
                 while pending:
                     node=pending.pop()
