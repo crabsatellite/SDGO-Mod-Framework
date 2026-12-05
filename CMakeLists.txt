@@ -579,7 +579,7 @@ sdgo_add_mod(ace_ai_server SERVER DESCRIPTION "configurable Ace AI pilot policy 
              FILES config.ini base-pilots.json)
 sdgo_add_mod(coop_ai SERVER DESCRIPTION "co-op mission wingmen (battle server)" SOURCES mods/coop_ai/coop_ai.cpp)
 sdgo_add_mod(match_ai DESCRIPTION "PvP AI players (client)" SOURCES mods/match_ai/match_ai.cpp)
-sdgo_add_mod(pvp_ai SERVER DESCRIPTION "PvP AI players (battle server)" SOURCES mods/pvp_ai/pvp_ai.cpp)
+sdgo_add_mod(pvp_ai SERVER DESCRIPTION "PvP AI players (battle server)" SOURCES mods/pvp_ai/pvp_ai.cpp LIBS bcrypt)
 sdgo_add_mod(all_maps SERVER DESCRIPTION "complete PvP All Map pool"
              SOURCES mods/all_maps/all_maps.cpp LIBS bcrypt)
 sdgo_add_mod(battle_ai_server SERVER DESCRIPTION "player resource rules for PvP bots" SOURCES mods/battle_ai_server/battle_ai_server.cpp)
@@ -629,7 +629,7 @@ if(BUILD_TESTING)
     add_executable(battle_ai_shape_bounds_test tests/battle_ai_shape_bounds_test.cpp)
     sdgo_strict(battle_ai_shape_bounds_test)
     add_test(NAME battle_ai_shape_bounds_offline COMMAND battle_ai_shape_bounds_test)
-    target_link_libraries(pvp_ai_performance_fixture PRIVATE sdgo_api)
+    target_link_libraries(pvp_ai_performance_fixture PRIVATE sdgo_api bcrypt)
     sdgo_strict(pvp_ai_performance_fixture)
     set_target_properties(pvp_ai_performance_fixture PROPERTIES OUTPUT_NAME pvp_ai
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/performance-fixtures/$<CONFIG>/pvp_ai"
@@ -1910,6 +1910,7 @@ if(BUILD_TESTING)
         target_link_libraries(${mod}_test PRIVATE sdgo_api)
         sdgo_strict(${mod}_test)
         if(mod STREQUAL "pvp_ai")
+            target_link_libraries(${mod}_test PRIVATE bcrypt)
             add_test(NAME ${mod}_offline
                 COMMAND ${mod}_test "$<TARGET_FILE:battle_ai_server_bridge_fixture>")
         else()
@@ -2027,7 +2028,7 @@ endif()
 # Optional full-title adapters use the current shared command grammar.
 foreach(mode coop pvp)
     add_executable(${mode}_title_rules_test tests/${mode}_title_rules_test.cpp)
-    target_link_libraries(${mode}_title_rules_test PRIVATE sdgo_api)
+    target_link_libraries(${mode}_title_rules_test PRIVATE sdgo_api bcrypt)
     sdgo_strict(${mode}_title_rules_test)
 endforeach()
 

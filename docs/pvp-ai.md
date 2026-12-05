@@ -53,7 +53,7 @@ Write the AI command in the PvP room title, ready up, and start normally. AI joi
 
 Human team placement and AI fill are independent rules:
 
-- **Native teams** (default, or explicit `versus`): keeps manual team picks, or resolves native random human teams first, then places AI relative to the host's final side. Humans on the opposite side stay opponents.
+- **Native teams** (default, or explicit `versus`): keeps manual team picks; in random-team rooms using balanced both-side AI fill (`!ai` / `!ai fill`), uniformly assigns humans and AI together across balanced teams (`C(B, ai1)`-weighted over all balanced human masks, so 3 humans + 5 AI can land as 3-together, host-solo, or host+1 at natural 1/7, 2/7, and 4/7 odds); other non-fill modes preserve native random assignment before placing AI relative to the host's final side. Humans on the opposite side stay opponents.
 - **Humans together** (`coop`): groups every human onto the host's selected side at start, then adds AI. This overrides native random teams so friends are never split; the host can choose either side. If a random-team room has not assigned the host a side yet, `coop` uses team 1.
 
 Bare `coop` defaults to opponents only; combine it with `fill`, `enemy`, or exact `eN aN` (such as `!ai coop e4 a1`). Bare `versus` defaults to both-side fill. Pick only one human policy (`coop` or `versus`).
