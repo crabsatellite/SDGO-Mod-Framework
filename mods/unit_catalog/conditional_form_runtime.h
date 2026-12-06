@@ -12,7 +12,7 @@ bool Attach(const SdgoApi*, SdgoMod*, const unit_forms::GraphBindings&,
 bool Enabled();
 Admission Queue(void* controller, bool automatic);
 void Cancel(void* controller);
-std::uint32_t Acknowledged(std::uint8_t* unit, std::uint32_t controllerTarget);
+std::uint32_t AcknowledgedTarget(std::uint8_t* unit);
 void Commit(std::uint8_t* unit, std::uint32_t target);
 void Forget(std::uint8_t* unit);
 }

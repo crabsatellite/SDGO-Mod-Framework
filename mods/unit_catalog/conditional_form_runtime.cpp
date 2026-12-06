@@ -235,15 +235,15 @@ int __cdecl RouteSite(Registers* registers, unsigned site) {
                 ADeclaredEdge(actor, target)) {
                 const auto pending = Lookup(actor);
                 if (!actor.local || (pending.sent && pending.target == target)) {
-                    if (!Save({actor, target, GetTickCount64(), actor.local, true})) return 0;
-                    api->Log(mod, SDGO_LOG_INFO, "unit form confirmed: root=%u current=%u target=%u object=%u",
+                    accepted = Save({actor, target, GetTickCount64(), actor.local, true}) ? 1 : 0;
+                    if (accepted) api->Log(mod, SDGO_LOG_INFO, "unit form confirmed: root=%u current=%u target=%u object=%u",
                              actor.root, actor.current, target, actor.object);
-                    accepted = 1;
                 }
             }
         } else if (enabled && site == 3) {
             auto* unit = reinterpret_cast<std::uint8_t*>(registers->esi);
-            accepted = Acknowledged(unit, registers->edx) ? 1 : 0;
+            const auto target = AcknowledgedTarget(unit);
+            accepted = target && target == registers->edx ? 1 : 0;
         } else if (enabled && site == 4) {
             if (ReadActor(Owner(reinterpret_cast<void*>(registers->esi)), actor) && !actor.local) {
                 const auto transition = Lookup(actor);
@@ -309,12 +309,12 @@ void Cancel(void* controller) {
     ReleaseSRWLockExclusive(&stateLock);
 }
 
-std::uint32_t Acknowledged(std::uint8_t* unit, std::uint32_t target) {
+std::uint32_t AcknowledgedTarget(std::uint8_t* unit) {
     if (!enabled) return 0;
     Actor actor;
     if (!ReadActor(unit, actor)) return 0;
     const auto transition = Lookup(actor);
-    return transition.acknowledged && transition.target == target && Current(actor) ? target : 0;
+    return transition.acknowledged && Current(actor) ? transition.target : 0;
 }
 
 void Commit(std::uint8_t* unit, std::uint32_t target) {

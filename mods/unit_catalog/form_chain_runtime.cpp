@@ -165,18 +165,27 @@ bool CommittedChainTarget(const std::uint8_t* unit){
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 
-std::uint32_t MovementTarget(const std::uint8_t* unit) {
+bool BindConfirmedTarget(std::uint8_t* unit, std::uint32_t target, bool& cached) {
     __try {
-        const auto* move = Read<const std::uint8_t*>(unit, kMoveController);
-        return move ? Read<std::uint32_t>(move, kControllerTarget) : 0;
+        auto* move = Read<std::uint8_t*>(unit, kMoveController);
+        const auto* alternate = Read<const std::uint8_t*>(unit, kAlternateRecord);
+        if (!move || Read<void*>(move, 0x21c) != unit || !alternate) return false;
+        cached = Record(target, kUnitKind) == alternate;
+        // The native animation continuation may reload the stock default
+        // before this callback. The same actor's authenticated notice still
+        // owns the destination of the outstanding swap.
+        Write(move, kControllerTarget, target);
+        return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return 0;
+        return false;
     }
 }
 
 void __fastcall OnSwap(std::uint8_t* unit,void* edx){
     InterlockedIncrement64(&g_swapsSeen);
-    const auto confirmed = conditional_forms::Acknowledged(unit, MovementTarget(unit));
+    const auto confirmed = conditional_forms::AcknowledgedTarget(unit);
+    bool confirmedReady = false;
+    if (confirmed && !BindConfirmedTarget(unit, confirmed, confirmedReady)) return;
     Hop hop;
     if(ReadHop(unit,&hop,confirmed)){
         InterlockedExchange(&g_lastUnit,static_cast<LONG>(hop.current));InterlockedExchange(&g_lastCurrent,static_cast<LONG>(hop.current));
@@ -205,12 +214,17 @@ void __fastcall OnSwap(std::uint8_t* unit,void* edx){
                 LeaveCriticalSection(&g_lock);
                 if(!model){InterlockedExchange(&g_lastRefusal,2);InterlockedIncrement64(&g_refused);}
                 else if(ApplyHop(unit,record,model)){
+                    confirmedReady = true;
                     InterlockedExchange(&g_lastRefusal,0);InterlockedIncrement64(&g_rebased);
                     g_api->Log(g_mod,SDGO_LOG_INFO,"unit form chain: %lu -> %lu rebased the alternate pair; swapping",
                                static_cast<unsigned long>(hop.current),static_cast<unsigned long>(hop.target));
                 }
             }
         }
+    }
+    if (confirmed && !confirmedReady) {
+        g_api->Log(g_mod, SDGO_LOG_ERROR, "unit form confirmed target %u could not be bound to the native pair", confirmed);
+        return;
     }
     g_swap(unit,edx);
     conditional_forms::Commit(unit, confirmed);
