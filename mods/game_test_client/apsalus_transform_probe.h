@@ -186,11 +186,13 @@ inline int Poll(const SdgoGameTestContextV1* context, const SdgoApi* api, SdgoMo
         }
         previousAmmo = ammo;
         const uint64_t elapsed = context->elapsed_ms - fireAt;
-        // Complete the stationary primary attack before checking movement. Some
-        // beam scripts emit their last effect several animation events later;
-        // entering an attack state while moving does not prove that shot ran.
-        input.HoldGameplay(0, elapsed >= 10000 && elapsed < 11500);
-        input.HoldGameplay(9, elapsed < 8000);
+        // Finish the stationary attack before giving movement input. Automatic
+        // fixtures wait for natural combat first, so use shorter input leases
+        // there and still require the same live attack, movement and ammo proof.
+        const uint64_t movementStart = automaticMask ? 3600u : 10000u;
+        const uint64_t movementEnd = movementStart + 1500u;
+        input.HoldGameplay(0, elapsed >= movementStart && elapsed < movementEnd);
+        input.HoldGameplay(9, elapsed < (automaticMask ? 3000u : 8000u));
         // A hidden client does not receive foreground keyboard polling. Drive
         // the same native keyboard/left-button consumers and the same FSM
         // dispatch used by CUnit's native command-0x1d path, on its real control
@@ -207,7 +209,7 @@ inline int Poll(const SdgoGameTestContextV1* context, const SdgoApi* api, SdgoMo
         const auto state = reinterpret_cast<uintptr_t>(*reinterpret_cast<void**>(attack + 4));
         const auto first = reinterpret_cast<uintptr_t>(attack + 0x20);
         attacked = attacked || (state > first && state < first+0x200 && input.GameplayQueries(9)>fireQueries);
-        if (elapsed < 12500) return SDGO_GAME_TEST_WAIT;
+        if (elapsed < movementEnd + 1000) return SDGO_GAME_TEST_WAIT;
         input.HoldGameplay(0, false); input.HoldGameplay(9, false);
         if (!moved || !attacked || (initialAmmo > 0 && !ammoSpent)) {
             char message[224];sprintf_s(message,"after R form %u native weapon 1: weapon=%u moved=%u attack_state=%u ammo_spent=%u initial_ammo=%d move_queries=%u fire_queries=%u",id,sampledWeapon,moved,attacked,ammoSpent,initialAmmo,input.GameplayQueries(0)-moveQueries,input.GameplayQueries(9)-fireQueries);
