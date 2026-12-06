@@ -135,6 +135,7 @@ Repairs for crashes, freezes, disconnected sessions and incorrect displays in ex
 
 | Feature | Overview |
 |---|---|
+| [Overhead unit nameplate width fix](docs/nameplate-width-fix.md) <!-- catalog: `nameplate_width_fix` --> | Widen overhead battle nameplates when long unit names exceed 256 pixels |
 | [Mission HUD timer synchronization](docs/mission-timer-sync.md) <!-- catalog: `mission_timer_sync` --> | Keep the upper-right mission timer aligned with the central red countdown |
 | [IME candidates and commit fix](docs/ime-fix.md) <!-- catalog: `ime_fix` --> | Restore Chinese candidates and replace the old preedit range without residual letters |
 | [Input method freeze fix](docs/findwindow-fix.md) <!-- catalog: `findwindow_fix` --> | Stop input methods such as iFlytek from freezing or crashing the repack client |

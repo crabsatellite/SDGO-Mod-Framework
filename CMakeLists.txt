@@ -285,6 +285,17 @@ sdgo_add_mod(mission_lives SERVER DESCRIPTION "Original mission life limits"
              SOURCES mods/mission_lives/mission_lives.cpp FILES symbols.fragment.ini)
 sdgo_add_mod(mission_timer_sync DESCRIPTION "Mission HUD timer synchronization"
              SOURCES mods/mission_timer_sync/mission_timer_sync.cpp FILES symbols.fragment.ini)
+sdgo_add_mod(nameplate_width_fix DESCRIPTION "Overhead unit nameplate width fix"
+             SOURCES mods/nameplate_width_fix/nameplate_width_fix.cpp
+             FILES symbols.fragment.ini LIBS user32 gdi32)
+if(BUILD_TESTING)
+    add_executable(nameplate_width_fix_test tests/nameplate_width_fix_test.cpp)
+    target_link_libraries(nameplate_width_fix_test PRIVATE sdgo_api user32 gdi32)
+    sdgo_strict(nameplate_width_fix_test)
+    add_dependencies(nameplate_width_fix_test nameplate_width_fix)
+    add_test(NAME nameplate_width_fix_actual_dll COMMAND nameplate_width_fix_test "$<TARGET_FILE:nameplate_width_fix>")
+    set_tests_properties(nameplate_width_fix_actual_dll PROPERTIES TIMEOUT 30)
+endif()
 if(BUILD_TESTING)
     add_executable(mission_behavior_client_policy_test
         mods/mission_behavior/tests/client_policy_test.cpp)
