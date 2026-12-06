@@ -181,8 +181,30 @@ bool BindConfirmedTarget(std::uint8_t* unit, std::uint32_t target, bool& cached)
     }
 }
 
+void TraceManagedSwap(const std::uint8_t* unit, const void* continuation) {
+    EnterCriticalSection(&g_lock);
+    const auto found = g_chains->find(const_cast<std::uint8_t*>(unit));
+    const bool managed = found != g_chains->end() && !found->second.models.empty();
+    LeaveCriticalSection(&g_lock);
+    if (!managed) return;
+    __try {
+        const auto* current = Read<const std::uint8_t*>(unit, kCurrentRecord);
+        const auto* alternate = Read<const std::uint8_t*>(unit, kAlternateRecord);
+        const auto rva = reinterpret_cast<std::uintptr_t>(continuation) - reinterpret_cast<std::uintptr_t>(g_api->host_base);
+        g_api->Log(g_mod, SDGO_LOG_INFO,
+                   "unit form swap context: return=%08X current=%u alternate=%u bank=%u hp=%u state=%u",
+                   static_cast<unsigned>(rva), current ? Read<std::uint32_t>(current, 0) : 0,
+                   alternate ? Read<std::uint32_t>(alternate, 0) : 0,
+                   static_cast<unsigned>(Read<std::uint8_t>(unit, kTransform)),
+                   Read<std::uint32_t>(unit, 0x38), Read<std::uint32_t>(unit, 0x9d8));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_api->Log(g_mod, SDGO_LOG_WARN, "unit form swap context was unavailable");
+    }
+}
+
 void __fastcall OnSwap(std::uint8_t* unit,void* edx){
     InterlockedIncrement64(&g_swapsSeen);
+    TraceManagedSwap(unit, _ReturnAddress());
     const auto confirmed = conditional_forms::AcknowledgedTarget(unit);
     bool confirmedReady = false;
     if (confirmed && !BindConfirmedTarget(unit, confirmed, confirmedReady)) return;
