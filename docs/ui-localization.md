@@ -37,7 +37,7 @@
 
 - **Verified callers & safety guards:**
   - Static UI phrases (`201` reviewed entries) are replaced only when `ui_localization.control_item` is called from `ui_localization.control_item_layout_caller`, keeping dynamic input, chat and room titles untouched.
-  - System messages (`43` reviewed rows) are checked through the `GridData` (`ui_localization.grid_find`) hook and require both the exact record ID and source text.
+  - System messages (`43` reviewed rows) are checked through the `GridData` (`ui_localization.grid_find`) hook and require both the exact record ID and source text; capsule error dialogs from verified `ShowNetworkErrorDialog` call sites (`ui_localization.message_dialog_init`) replace cryptic error keys/unhelpful stock quota text (`ERR_PICK_ITEMMACHINE_TYPE_1..3`, `ERR_PICK_EVENT_CAPSULE_ALREADY_USE`, `ERR_PICK_CAPSULE_CREATE_UNIT1..3`, and the stock once-only message) with clear Chinese status & no-charge notices.
   - Stock acquisition descriptions (`148` reviewed rows) verify `GridData` (`ui_localization.grid_data` / `ui_localization.grid_find`) with matching stock record ID, unit ID and source prose before returning a copy to native display callers.
   - Records or strings owned by a loaded custom content package bypass the stock dictionary, and unresolved ownership conservatively preserves the original text.
 - **Developer diagnostic setting (`mod.ini`, visible under `开发者选项`):** **`记录已知界面词条调用位置`** (`TraceKnownSources`, default `false`) logs matched phrase IDs and caller RVAs (`known UI phrase=... caller_rva=... static_scope=...`) to help diagnose UI callers; normal players should leave it off.

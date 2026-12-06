@@ -37,6 +37,6 @@
 
 - **入口校验与安全边界：**
   - 静态界面短语（共 `201` 条）仅在 `ui_localization.control_item` 的返回地址等于 `ui_localization.control_item_layout_caller` 时替换，确保玩家姓名、聊天与动态输入框不被误改。
-  - 系统提示（共 `43` 条）经由 `GridData`（`ui_localization.grid_find`）挂钩核对记录编号与完整原文；原版活动获得说明（共 `148` 条）通过 `ui_localization.grid_data` 与 `ui_localization.grid_find` 同时校验条目编号、机体编号和原文后返回显示副本。
+  - 系统提示（共 `43` 条）经由 `GridData`（`ui_localization.grid_find`）挂钩核对记录编号与完整原文；原版活动获得说明（共 `148` 条）通过 `ui_localization.grid_data` 与 `ui_localization.grid_find` 同时校验条目编号、机体编号和原文后返回显示副本；来自已核对网络错误弹窗调用点的扭蛋异常提示（`ui_localization.message_dialog_init`）会将原始错误键名或易引起误解的次数限制提示（`ERR_PICK_ITEMMACHINE_TYPE_1..3`、`ERR_PICK_EVENT_CAPSULE_ALREADY_USE`、`ERR_PICK_CAPSULE_CREATE_UNIT1..3` 及原版“只能够使用一次”文案）替换为清晰的中文原因与“（未扣费）”说明。
   - 若条目或同文词条归属已加载的自定义内容包，或内容归属尚不可确认，均跳过原版词典并保留原文。
 - **开发者诊断设置（`mod.ini`，打开「开发者选项」后可见）：** 「记录已知界面词条调用位置」（`TraceKnownSources`，默认关闭）会在日志记录匹配词条编号与调用者 RVA（`known UI phrase=... caller_rva=... static_scope=...`），仅供排查界面调用点使用，日常游玩无需开启。
