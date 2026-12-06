@@ -32,7 +32,7 @@ constexpr uint16_t kUserInfoReply = 0x05C1;
 constexpr size_t kRecordBytes = 0x99;
 constexpr size_t kPageSlots = 6;
 constexpr size_t kMaxPageBytes = 7 + kPageSlots * kRecordBytes;
-constexpr size_t kMaxSlots = 1200;
+constexpr size_t kMaxSlots = 6000;
 
 // One observed reply, copied off the receive path.
 struct Packet {

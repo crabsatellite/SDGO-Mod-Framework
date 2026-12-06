@@ -13,9 +13,10 @@ def run_gb_cases(cur,game,common,billing,mail):
         for index in range(1,count+1):
             cur.execute(f"INSERT {g}.dbo.tbl_UserUnits(UserUnitNumber,AccountNumber,UserUnitSlotNumber,UnitNumber,DateGet,LockState,BattleShipCount,UnitLevelNumber,Paint) VALUES(?,?,?,10,'20260101',0,0,1,?)",owner*1000+index,owner,index,index)
         cur.execute(f"INSERT {g}.dbo.tbl_UserUnits(UserUnitNumber,AccountNumber,UserUnitSlotNumber,UnitNumber,DateGet,LockState,BattleShipCount,UnitLevelNumber,Paint) VALUES(?,?,?,20,'20260101',0,0,9,77)",owner*1000+999,owner,count+1)
-    def bodies(owner,entries,keep=2,gb=None,sort=False):
+    def bodies(owner,entries,keep=2,gb=None,sort=False,allow_high=None):
         token=str(uuid.uuid4());prefix='!sdgo-gb-v1 '+token+' '
-        header=prefix+f'H {keep} {len(entries)} {len(entries)*400 if gb is None else gb} {int(sort)}'
+        suffix=(' '+str(int(allow_high))) if allow_high is not None else ''
+        header=prefix+f'H {keep} {len(entries)} {len(entries)*400 if gb is None else gb} {int(sort)}{suffix}'
         data=[prefix+'D '+str(i//8)+' '+b''.join(struct.pack('>QIH',uid,unit,slot) for uid,unit,slot in entries[i:i+8]).hex().upper() for i in range(0,len(entries),8)]
         return token,[header,*data,prefix+'C']
     def send(owner,body):return mail(sender=owner,pilot='Fixture'+str(owner),body=body)
@@ -65,5 +66,14 @@ def run_gb_cases(cur,game,common,billing,mail):
     assert send(13,'!sdgo-sort-v1 '+str(uuid.uuid4()))==(0,13)
     cur.execute(f'SELECT ExpandSlotCount FROM {g}.dbo.tbl_Users WHERE AccountNumber=13');assert cur.fetchone()[0]+24==954
     assert len(units(13))==952
+    # KeepCopies=1 and AllowHighLevel=1 dismantle unlocked high-level duplicates while keeping locked units.
+    seed(14,count=3)
+    cur.execute(f'UPDATE {g}.dbo.tbl_UserUnits SET UnitLevelNumber=9 WHERE UserUnitNumber IN(14001,14002); UPDATE {g}.dbo.tbl_UserUnits SET LockState=1 WHERE UserUnitNumber=14003')
+    token,requests=bodies(14,[(14001,10,1),(14002,10,2)],keep=1,allow_high=False)
+    for request in requests[:-1]:assert send(14,request)==(0,14)
+    assert send(14,requests[-1])==(5,0) and len(units(14))==4
+    token,requests=bodies(14,[(14001,10,1),(14002,10,2)],keep=1,allow_high=True)
+    for request in requests:assert send(14,request)==(0,14)
+    assert gp(14)==10800 and [x[0] for x in units(14)]==[14003,14999]
     assert gp(2)==777
     print('PASS: server GB batch (498 units), quick chunk staging, explicit commit, out-of-order/duplicate messages, native dismantle, atomic wallet, protected units, keep floor, stale rewards, overflow, rollback, idempotence; all in isolated fixture databases')

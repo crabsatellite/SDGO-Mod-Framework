@@ -36,6 +36,7 @@
   "configuration_files": [
     "definitions.json",
     "catalog.bin",
+    "form-graphs.bin",
     "presets/catalog.bin",
     "presets/definitions.json",
     "presets/skill-atlases.bin",

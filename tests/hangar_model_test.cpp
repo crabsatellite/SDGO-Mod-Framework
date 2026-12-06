@@ -132,6 +132,15 @@ int main() {
         auto plan=Duplicates(s,rules,2,Kind::GB,false);assert(plan.removed==3 && plan.expectedGB==1200);
         assert(plan.actions[0].first==1 && plan.actions[1].first==2 && plan.actions[2].first==3);
         auto after=Execute(plan);assert(ById(after,4) && ById(after,5));
+        // With IncludeHighLevel=1 and KeepCopies=1, low-level copies are removed first
+        // while the highest-level copy (uid 5, level 2) is retained.
+        auto highKeepOne=Duplicates(s,rules,1,Kind::GB,false,true);
+        assert(highKeepOne.removed==4 && highKeepOne.expectedGB==1600);
+        auto afterHigh=Execute(highKeepOne);assert(afterHigh.units.size()==2 && ById(afterHigh,5));
+        s.units[4].lock=1; // locked high-level copy still stays protected
+        auto highKeepOneLocked=Duplicates(s,rules,1,Kind::GB,false,true);
+        assert(highKeepOneLocked.removed==4 && ById(Execute(highKeepOneLocked),5));
+        s.units[4].lock=0;
         plan=Duplicates(s,rules,2,Kind::Item,true);assert(plan.expectedItems[2220008]==9);assert(plan.actions[0].kind==Kind::Item);Execute(plan);
         s.units[0].fullReady=false;assert(Duplicates(s,rules,2,Kind::GB,false).removed==3);
     }

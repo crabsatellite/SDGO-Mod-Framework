@@ -3088,6 +3088,22 @@ void ObserveLive(const SdgoGameTestContextV1* context,const char* label,PageTest
         state.snapshot.action_sequence,state.snapshot.reply_sequence,state.receipt_count);
     context->Observe(message);lastResult=state.result;lastReceipt=state.receipt_count;lastLive=live;
 }
+int __cdecl OptionsOpenHangarPage(const SdgoGameTestContextV1* context) {
+    const auto result=pages.PollHangarOptionsOpen(context);
+    if(result==PageTestActions::kOptionsOpened) {
+        const auto state=pages.State();
+        char message[160];
+        sprintf_s(message,"native hangar options verified keep=%u high_level=%u preview_removed=%u",
+            state.snapshot.keep_copies,state.snapshot.include_high_level,state.gb_preview_removed);
+        context->Observe(message);
+        context->Assert(state.snapshot.keep_copies==1 && state.snapshot.include_high_level==1 && state.gb_preview_removed>0,
+            "toggling KeepCopies=1 and IncludeHighLevel=1 updates live preview candidates");
+    }
+    return PageResult(context,result,PageTestActions::kOptionsOpened);
+}
+int __cdecl OptionsCloseHangarPage(const SdgoGameTestContextV1* context) {
+    return PageResult(context,pages.PollHangarOptionsClose(context),PageTestActions::kOptionsClosed);
+}
 int __cdecl ConfirmHangarGb(const SdgoGameTestContextV1* context) {
     const auto result=pages.PollHangarCommitGB(context);
     ObserveLive(context,"GB",result);
@@ -4039,6 +4055,7 @@ int __cdecl DrawCollection(const SdgoGameTestContextV1* context) {
 }
 int __cdecl DeliverCollection(const SdgoGameTestContextV1* context) {
     if(collectionExpectedStatus==6040) {
+        if(HoldReviewPage(context))return SDGO_GAME_TEST_WAIT;
         const auto state=collection.State();
         context->Assert(state.result_reply_status==6040 && state.original_reply_completed &&
             !state.dropbox_serial && !state.reward_item_category && !state.reward_amount,
@@ -7157,7 +7174,11 @@ void RegisterPlannedCases() {
             }
             plannedCases.push_back(pageCases[0]);
             if(hangarSort)plannedCases.push_back(hangarSortCase);
-            if(hangarConfirmGb)plannedCases.push_back(hangarGbCase);
+            if(hangarConfirmGb) {
+                plannedCases.push_back({"pages.hangar.options_open",60000,&OptionsOpenHangarPage});
+                plannedCases.push_back({"pages.hangar.options_close",60000,&OptionsCloseHangarPage});
+                plannedCases.push_back(hangarGbCase);
+            }
             if(!hangarSort && !hangarConfirmGb)plannedCases.insert(plannedCases.end(),std::begin(pageCases)+1,std::begin(pageCases)+3);
             if(ocPanel)plannedCases.push_back(ocPanelCase);
             if(ocPanel && g1Room) {

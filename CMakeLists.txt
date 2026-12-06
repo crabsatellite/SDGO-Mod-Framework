@@ -161,9 +161,10 @@ sdgo_version_resource(winmm_shim winmm.dll "SDGO mod framework loader (server)")
 sdgo_stage(winmm_shim "server")
 
 # ---- core: sdgo/core.dll ----------------------------------------------------------
-add_library(sdgo_core SHARED core/core.cpp core/hooks.cpp core/log.cpp core/symbols.cpp core/runtime_state.cpp)
+add_library(sdgo_core SHARED core/core.cpp core/hooks.cpp core/log.cpp core/symbols.cpp core/runtime_state.cpp core/crash_zip.cpp core/crash_reporter.cpp)
 set_target_properties(sdgo_core PROPERTIES OUTPUT_NAME core)
-target_link_libraries(sdgo_core PRIVATE sdgo_api minhook bcrypt)
+target_compile_definitions(sdgo_core PRIVATE SDGO_FRAMEWORK_VERSION="${SDGO_VERSION}")
+target_link_libraries(sdgo_core PRIVATE sdgo_api minhook bcrypt comctl32 gdi32 user32 shell32)
 if(BUILD_TESTING)
     add_library(manager_safety_fixture SHARED tests/manager_safety_fixture.cpp)
     target_link_libraries(manager_safety_fixture PRIVATE sdgo_api)
@@ -172,6 +173,16 @@ if(BUILD_TESTING)
     target_link_libraries(manager_safety_host PRIVATE sdgo_api)
     sdgo_strict(manager_safety_host)
     add_dependencies(manager_safety_host sdgo_core manager_safety_fixture)
+
+    add_executable(crash_reporter_child tests/crash_reporter_child.cpp)
+    target_link_libraries(crash_reporter_child PRIVATE sdgo_api)
+    sdgo_strict(crash_reporter_child)
+    add_executable(crash_reporter_test tests/crash_reporter_test.cpp core/crash_reporter.cpp core/crash_zip.cpp core/log.cpp core/hooks.cpp)
+    target_include_directories(crash_reporter_test PRIVATE core)
+    target_link_libraries(crash_reporter_test PRIVATE sdgo_api minhook bcrypt comctl32 gdi32 user32 shell32)
+    sdgo_strict(crash_reporter_test)
+    add_dependencies(crash_reporter_test sdgo_core crash_reporter_child)
+    add_test(NAME crash_reporter_offline COMMAND crash_reporter_test "$<TARGET_FILE:crash_reporter_child>" "$<TARGET_FILE:sdgo_core>")
 endif()
 sdgo_strict(sdgo_core)
 sdgo_version_resource(sdgo_core core.dll "SDGO mod framework core")
@@ -571,7 +582,7 @@ sdgo_add_mod(shop_art_localization DESCRIPTION "Chinese labels over verified sho
              SOURCES mods/shop_art_localization/shop_art_localization.cpp mods/shop_art_localization/native_ui.cpp
              FILES symbols.fragment.ini LIBS user32)
 sdgo_add_mod(ui_localization DESCRIPTION "Chinese native interface labels and system text"
-             SOURCES mods/ui_localization/ui_localization.cpp mods/ui_localization/system_text.cpp mods/ui_localization/acquisition_text.cpp
+             SOURCES mods/ui_localization/ui_localization.cpp mods/ui_localization/system_text.cpp mods/ui_localization/acquisition_text.cpp mods/ui_localization/network_error_text.cpp
              FILES symbols.fragment.ini LIBS user32)
 sdgo_add_mod(acquisition_sources DESCRIPTION "Native unit and blueprint acquisition sources"
              SOURCES mods/acquisition_sources/acquisition_sources.cpp
@@ -722,8 +733,10 @@ sdgo_add_mod(room_titles_server SERVER DESCRIPTION "extended room titles (Battle
              LIBS room_metadata_common bcrypt)
 
 sdgo_add_mod(new_account_profile SERVER DESCRIPTION "new-account starter currency and rank" SOURCES mods/new_account_profile/new_account_profile.cpp LIBS ole32 oleaut32 uuid FILES config.example.ini)
-sdgo_add_mod(hangar_capacity SERVER DESCRIPTION "automatic native 1200-slot hangar"
+sdgo_add_mod(hangar_capacity SERVER DESCRIPTION "automatic native expandable hangar"
              SOURCES mods/hangar_capacity/hangar_capacity.cpp LIBS ole32 oleaut32 uuid)
+sdgo_add_mod(server_net_safety SERVER DESCRIPTION "server network buffer pool and Agent decrypt thread safety"
+             SOURCES mods/server_net_safety/server_net_safety.cpp)
 
 sdgo_add_mod(collection_capsule SERVER DESCRIPTION "never-acquired base-form capsule machine"
              SOURCES mods/collection_capsule/collection_capsule.cpp LIBS ole32 oleaut32 uuid FILES config.example.ini)
@@ -1499,6 +1512,13 @@ if(BUILD_TESTING)
     add_dependencies(ui_localization_acquisition_text_test shop_localization_origin_fixture shop_localization_legacy_origin_fixture)
     add_test(NAME ui_localization_acquisition_text COMMAND ui_localization_acquisition_text_test
              "$<TARGET_FILE:shop_localization_origin_fixture>" "$<TARGET_FILE:shop_localization_legacy_origin_fixture>")
+    add_executable(ui_localization_network_error_test tests/ui_localization_network_error_test.cpp
+                   mods/ui_localization/network_error_text.cpp)
+    target_include_directories(ui_localization_network_error_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(ui_localization_network_error_test PRIVATE sdgo_api)
+    sdgo_strict(ui_localization_network_error_test)
+    target_compile_options(ui_localization_network_error_test PRIVATE /UNDEBUG)
+    add_test(NAME ui_localization_network_error COMMAND ui_localization_network_error_test)
     add_executable(shop_catalog_mod_test tests/shop_catalog_mod_test.cpp)
     target_link_libraries(shop_catalog_mod_test PRIVATE sdgo_api)
     sdgo_strict(shop_catalog_mod_test)
@@ -2107,6 +2127,11 @@ if(BUILD_TESTING)
             -Config "$<CONFIG>" -BuildDir "${CMAKE_BINARY_DIR}")
         set_tests_properties(room_titles_agent_offline PROPERTIES TIMEOUT 90)
     endif()
+    add_executable(server_net_safety_test tests/server_net_safety_test.cpp)
+    target_link_libraries(server_net_safety_test PRIVATE sdgo_api)
+    sdgo_strict(server_net_safety_test)
+    add_test(NAME server_net_safety_offline COMMAND server_net_safety_test)
+    set_tests_properties(server_net_safety_offline PROPERTIES TIMEOUT 30)
     set(SDGO_ROOM_TITLE_NATIVE_HOST "" CACHE FILEPATH "Optional known BattleServer for bounded constructor fixture")
     set(SDGO_ROOM_TITLE_NATIVE_CLIENT "" CACHE FILEPATH "Optional known GOnline for isolated native input-limit replay")
     if(SDGO_ROOM_TITLE_NATIVE_CLIENT)
@@ -2235,7 +2260,7 @@ if(BUILD_TESTING)
     add_test(NAME owner_update_chain_offline COMMAND "${Python3_EXECUTABLE}" -m unittest discover -s tests -p test_owner_update_chain.py -v)
     add_test(NAME owner_owned_process_offline COMMAND "${Python3_EXECUTABLE}" -m unittest discover -s tests -p test_owner_owned_process.py -v)
     add_test(NAME owner_update_transport_offline COMMAND "${Python3_EXECUTABLE}" -m unittest discover -s tests -p test_owner_update_transport.py -v)
-    set_tests_properties(owner_update_chain_offline owner_update_transport_offline PROPERTIES
+    set_tests_properties(owner_update_chain_offline owner_owned_process_offline owner_update_transport_offline PROPERTIES
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" TIMEOUT 180)
     foreach(component math capabilities observation navigation special_budget items loadout)
         add_test(NAME battle_ai_${component}_offline COMMAND battle_ai_${component}_test)

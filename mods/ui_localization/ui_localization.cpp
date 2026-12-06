@@ -1,6 +1,8 @@
 #include "dictionary.h"
+#include "native_string.h"
 #include "system_text.h"
 #include "acquisition_text.h"
+#include "network_error_text.h"
 #include "sdgo/sdgo_api.h"
 #include "sdgo/content_localization_boundary.h"
 #include "sdgo/ui_localization_observer.h"
@@ -14,11 +16,9 @@
 #include <string>
 
 namespace {
-struct NativeString {
-    union { wchar_t small[8]; const wchar_t* pointer; } data{};
-    std::uint32_t length=0,capacity=7;
-};
-static_assert(sizeof(NativeString)==24,"native UTF-16 string ABI");
+using sdgo::ui_localization::CopyNativeString;
+using sdgo::ui_localization::NativeString;
+using sdgo::ui_localization::ViewNativeString;
 using ControlItem=void(__thiscall*)(void*,int,const NativeString*,int,int,int,int,
                                   std::uint32_t,std::uint32_t,std::uint8_t,std::uint32_t,int);
 ControlItem originalItem=nullptr;
@@ -32,28 +32,10 @@ alignas(8) volatile LONG64 captions=0,items=0,passthrough=0,invalid=0;
 volatile LONG seenPhrases[32]{};
 static_assert(sdgo::ui_localization::kPhraseCount<=1024,"native phrase observation capacity");
 
-bool CopySource(const NativeString* source,wchar_t* output,std::size_t* size) noexcept {
-    __try {
-        if(!source || source->length>sdgo::ui_localization::kMaximumText ||
-           source->length>source->capacity || (source->capacity<8 && source->length>7))return false;
-        const auto* text=source->capacity<8?source->data.small:source->data.pointer;
-        if(!text)return false;
-        std::memcpy(output,text,source->length*sizeof(wchar_t));
-        output[source->length]=0;*size=source->length;return true;
-    } __except(EXCEPTION_EXECUTE_HANDLER){return false;}
-}
-
-NativeString View(const wchar_t* text) {
-    NativeString result;result.length=static_cast<std::uint32_t>(std::wcslen(text));
-    if(result.length<8)std::memcpy(result.data.small,text,(result.length+1)*sizeof(wchar_t));
-    else{result.data.pointer=text;result.capacity=result.length;}
-    return result;
-}
-
 const sdgo::ui_localization::Phrase* Resolve(const NativeString* source,void* caller,bool eligible) {
     if(!eligible && !traceKnown){InterlockedIncrement64(&passthrough);return nullptr;}
     wchar_t text[sdgo::ui_localization::kMaximumText+1]{};std::size_t size=0;
-    if(!CopySource(source,text,&size)){InterlockedIncrement64(&invalid);return nullptr;}
+    if(!CopyNativeString(source,text,&size)){InterlockedIncrement64(&invalid);return nullptr;}
     const auto* found=sdgo::ui_localization::Find(std::wstring_view(text,size));
     if(!found)return nullptr;
     if(sdgo::content_localization_boundary::Query(0,0,text,static_cast<std::uint32_t>(size))!=
@@ -82,7 +64,7 @@ void __fastcall SetItem(void* control,void*,int index,const NativeString* text,i
     const auto* word=Resolve(text,caller,caller==itemCaller);
     NativeString translated;
     if(word){
-        translated=View(word->target);InterlockedIncrement64(&items);
+        translated=ViewNativeString(word->target);InterlockedIncrement64(&items);
         const auto slot=static_cast<unsigned>(word-sdgo::ui_localization::kPhrases);
         const LONG bit=static_cast<LONG>(1u<<(slot%32));
         if(!(InterlockedOr(&seenPhrases[slot/32],bit)&bit))InterlockedIncrement64(&captions);
@@ -115,6 +97,7 @@ extern "C" __declspec(dllexport) int __cdecl SdgoUiLocalizationGetSnapshotV1(Sdg
 SDGO_MOD_ENTRY {
     InterlockedExchange(&installed,0);
     sdgo::ui_localization::acquisition_text::Deactivate();
+    sdgo::ui_localization::network_error_text::Deactivate();
     if(!api || api->version!=SDGO_API_VERSION || !api->Symbol || !api->HookCode || !api->ModDirectory)return 0;
     ownerApi=api;ownerMod=mod;hostBase=reinterpret_cast<std::uintptr_t>(api->host_base);
     const std::wstring ini=std::wstring(api->ModDirectory(mod))+L"\\mod.ini";
@@ -122,9 +105,11 @@ SDGO_MOD_ENTRY {
     itemCaller=api->Symbol(mod,"ui_localization.control_item_layout_caller");
     if(!itemCaller || !sdgo::ui_localization::system_text::Install(api,mod) ||
        !sdgo::ui_localization::acquisition_text::Install(api,mod) ||
+       !sdgo::ui_localization::network_error_text::Install(api,mod) ||
        !api->HookCode(mod,"ui_localization.control_item",reinterpret_cast<void*>(&SetItem),reinterpret_cast<void**>(&originalItem)))return 0;
     InterlockedExchange(&installed,1);
     sdgo::ui_localization::acquisition_text::Activate();
+    sdgo::ui_localization::network_error_text::Activate();
     api->Log(mod,SDGO_LOG_INFO,"native UI localization: %u layout phrases, %u system text rows",
              static_cast<unsigned>(sdgo::ui_localization::kPhraseCount),
              static_cast<unsigned>(sdgo::ui_localization::kSystemPhraseCount));

@@ -8,6 +8,9 @@ namespace sdgo::friend_unit_gift {
 
 inline constexpr std::int32_t kBaseUnitSlots = 24;
 inline constexpr std::int32_t kMaximumNativeUnitSlot = 1200;
+inline constexpr std::int32_t kMaximumExpandedUnitSlot = 6000;
+inline constexpr std::int32_t kMaximumExpandedExtraSlots =
+    kMaximumExpandedUnitSlot - kBaseUnitSlots;
 inline constexpr std::size_t kMaximumNoteCharacters = 200;
 inline constexpr std::uint8_t kGradeTierCount = 12;
 

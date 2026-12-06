@@ -87,7 +87,7 @@
 | [原生无边框显示](docs/native-display.zh-CN.md) <!-- catalog: `native_display` --> | **Beta** · 宽屏战斗渲染、独立 HUD 缩放与自定义本地界面贴图 |
 | [机库管理](docs/hangar-manager.zh-CN.md) <!-- catalog: `hangar_manager` --> | 在机体管理页整理机库、预览并兑换重复机体，结果当场刷新、无需重新登录，支持导入机体 |
 | [保管库一键领取](docs/storage-claim.zh-CN.md) <!-- catalog: `storage_claim` --> | 在保管库页内确认一次，按顺序领取当前页签全部分页的物品或礼物 |
-| [自动机库容量](docs/hangar-capacity.zh-CN.md) <!-- catalog: `hangar_capacity` --> | 登录时把每个账号的机库保障到至少 1200 格（WorldServer） |
+| [自动机库容量](docs/hangar-capacity.zh-CN.md) <!-- catalog: `hangar_capacity` --> | 按账号持有数量与预留空位自动将机库从 `1200` 扩充至最高 `6000` 格，并支持超 1200 分页与换槽（WorldServer） |
 | [商城汉化与中文检索](docs/shop-localization.zh-CN.md) <!-- catalog: `shop_localization` --> | 汉化名称、说明和预览，支持中文组合检索；Manager 可检查词典与内容文本异常 |
 | [原版贴纸名称汉化](docs/sticker-localization.zh-CN.md) <!-- catalog: `sticker_localization` --> | 独立开关汉化原版贴纸名称及全部精确商城分类，保留自定义名称和未知条目 |
 | [原生界面中文汉化](docs/ui-localization.zh-CN.md) <!-- catalog: `ui_localization` --> | 汉化原版泰文／韩文按钮、活动获得说明与较长系统提示，保留简单英语和原版图片；自定义内容随内容包分发 |
@@ -107,7 +107,7 @@
 | [商城商品管理](docs/shop-catalog.zh-CN.md) <!-- catalog: `shop_catalog` --> | 内置五类可编辑预设；大目录分页与搜索、空闲编号分配及共享记录冲突保护（WorldServer） |
 | [扭蛋机编辑器](docs/capsule-catalog.zh-CN.md) <!-- catalog: `capsule_catalog` --> | 自带 35 台可编辑默认奖池；配套安装两端，管理机台、价格、概率和获取途径 |
 | [自定义贴纸导入](docs/sticker-import.zh-CN.md) <!-- catalog: `sticker_catalog` --> | 从透明图片制作纹章，设置首次放置尺寸并应用两端定义；内置可编辑的公开示例 |
-| [机体族导入](docs/unit-import.zh-CN.md) <!-- catalog: `unit_catalog`, `unit_catalog_server` --> | 导入单形态、双形态、三阶段与有向多形态协议包，生成同版服务端形态图，组合[自定义技能、图标及配套效果参数](docs/unit-skill-import.zh-CN.md)，检查参数与武器回调资源；随附公开AR成长机、BR爆甲演示预设 |
+| [机体族导入](docs/unit-import.zh-CN.md) <!-- catalog: `unit_catalog`, `unit_catalog_server` --> | 导入单形态、双形态、三阶段与有向多形态协议包，支持条件换装路线与数据驱动战斗机制（`combat-mechanics.bin`），生成同版服务端形态图与准入规则，组合[自定义技能、图标及配套效果参数](docs/unit-skill-import.zh-CN.md)，检查参数与武器回调资源；随附公开AR成长机、BR爆甲演示预设 |
 | [地图与任务导入](docs/map-import.zh-CN.md) <!-- catalog: `map_catalog`, `map_catalog_server` --> | 在 Manager 导入对战地图与分阶段任务，支持行进过场、指挥官提醒、守卫与撤离目标、门板、传送台、掉落及模型地板碰撞（作者请先看[对战地图制作指南](docs/map-pvp-authoring.zh-CN.md)）；附 OPEN 地图与 8 阶段任务源码示例 |
 | [副官与能力管理](docs/operator-assistant.zh-CN.md) <!-- catalog: `operator_catalog`、`operator_catalog_server` --> | 在 Manager 编辑副官外观、能力、补给掉落和商城草稿，导入分享包并发布配套内容 |
 | [AI 机体清单（可选）](docs/ai-catalog.zh-CN.md) <!-- catalog: `ai_catalog` --> | 把服务器可出击的机体加入 AI 机体池 |
@@ -154,6 +154,8 @@
 | [商城图片文字汉化](docs/shop-art-localization.zh-CN.md) <!-- catalog: `shop_art_localization` --> | 汉化受支持涂料图片内的军衔文字 |
 | [中继日志修复](docs/agent-relay-log-fix.zh-CN.md) <!-- catalog: `agent_relay_log_fix` --> | 修复 Agent 中继日志读取无效内存 |
 | [Agent 房间视图错误转发修复](docs/agent-room-view-error-fix.zh-CN.md) <!-- catalog: `agent_room_view_error_fix` --> | 修复房间操作时弹出与实际情况无关的错误（AgentServer） |
+| [服务端网络缓冲池与解包线程安全修复](docs/server-net-safety.zh-CN.md) <!-- catalog: `server_net_safety` --> | 为 AgentServer/WorldServer 全局发送缓冲池加锁，并为 Agent 工作线程隔离解密缓冲区以支持多玩家并发操作 |
+| [本地崩溃诊断包与详情窗口](docs/crash-reporting.zh-CN.md) | 异常退闪前将 `crash.dmp`、刷新后的日志与分层 Mod 清单脱敏打包至 `sdgo\logs\crashes\*.zip`，客户端弹出本地诊断详情窗口 |
 
 ## 开发诊断
 

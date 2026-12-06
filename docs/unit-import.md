@@ -66,11 +66,7 @@ Single, two-form, three-stage, and general directed families share one protocol:
 | Three-stage growth | `native-three-stage-forms-v1` | `A → B`, `B → C`, `C → 0` (see Kindling) |
 | Directed multi-form | `native-directed-forms-v1` | `2–64` complete closed records in one weakly connected family |
 
-Conditional routes can be saved in a directed family's authoring project.
-With a selected inventory root, `form_routes` lists each source form,
-destination and event. Project export and reimport retain those declarations.
-Runtime activation requires the matching client transition and server
-admission implementations.
+Conditional routes can be saved in a directed family's authoring project. With a selected inventory root, `form_routes` lists each source form, destination and event. Compiled unit publications seal `form-graphs.bin` and paired combat-mechanic rules (`combat-mechanics.bin` for charged replacement weapons, funnel volley limits, beam mantle mitigation, HP form locks, and skill weapon scale modifiers), enforced against `unit_catalog_server` authority on BattleServer. During native respawn after a conditional swap, orphaned bone effects are unlinked and the original sortie deck pair is restored.
 
 ## Applying a batch roster to the server
 

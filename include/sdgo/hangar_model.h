@@ -44,6 +44,7 @@ struct Plan {
     int64_t expectedGB = 0;
     std::map<int,int64_t> expectedItems;
     bool serverBatch=false;
+    bool includeHighLevel=false;
 };
 using Rules = std::map<uint32_t,Rule>;
 
@@ -102,11 +103,11 @@ inline Snapshot Applied(Snapshot s,const Action& a) {
     }
     return s;
 }
-inline bool Allowed(const Snapshot& s,const Action& a) {
+inline bool Allowed(const Snapshot& s,const Action& a,bool includeHighLevel=false) {
     const auto* first=ById(s,a.first);
     if (!first || first->slot!=a.from || first->type!=a.type || Protected(*first,s.activeSlot)) return false;
     if (a.kind!=Kind::Swap)
-        return first->level<=1 && first->fullReady && Signature(*first)==a.signature;
+        return (includeHighLevel || first->level<=1) && first->fullReady && Signature(*first)==a.signature;
     if (!a.to || a.to>s.capacity || a.to==s.activeSlot) return false;
     const auto* second=ById(s,a.second);
     if (a.second && (!second || second->slot!=a.to || Protected(*second,s.activeSlot))) return false;
@@ -143,11 +144,11 @@ inline Plan Sort(const Snapshot& s,const Rules& rules) {
     }
     return p;
 }
-inline Plan Duplicates(const Snapshot& s,const Rules& rules,int keep,Kind reward,bool sortAfter) {
+inline Plan Duplicates(const Snapshot& s,const Rules& rules,int keep,Kind reward,bool sortAfter,bool includeHighLevel=false) {
     Validate(s);
     if (keep<1 || keep>20 || reward==Kind::Swap) throw std::runtime_error("invalid duplicate policy");
     (void)sortAfter; // Persistent sorting is a separate authenticated server request.
-    Plan p;p.before=s;
+    Plan p;p.before=s;p.includeHighLevel=includeHighLevel;
     std::map<uint32_t,std::vector<Unit>> types;
     for (const auto& u:s.units) types[u.type].push_back(u);
     for (auto& entry:types) {
@@ -158,7 +159,7 @@ inline Plan Duplicates(const Snapshot& s,const Rules& rules,int keep,Kind reward
         std::set<std::array<uint8_t,153>> variants;
         std::vector<Unit> candidates;
         for (const auto& u:entry.second) {
-            if (Protected(u,s.activeSlot) || u.level>1) {++p.pinned;continue;}
+            if (Protected(u,s.activeSlot) || (!includeHighLevel && u.level>1)) {++p.pinned;continue;}
             if (!u.fullReady) {++p.detailsMissing;continue;}
             variants.insert(Signature(u));
             candidates.push_back(u);
@@ -168,7 +169,10 @@ inline Plan Duplicates(const Snapshot& s,const Rules& rules,int keep,Kind reward
         // records are used only to protect and revalidate the exact instance;
         // paint, experience and other state must not split one type into groups
         // that each retain KeepCopies and therefore make real duplicates vanish.
-        std::sort(candidates.begin(),candidates.end(),[](const Unit& a,const Unit& b){return a.uid<b.uid;});
+        // Dismantle lowest-level copies first so higher-level units stay preserved.
+        std::sort(candidates.begin(),candidates.end(),[](const Unit& a,const Unit& b){
+            return a.level!=b.level ? a.level<b.level : a.uid<b.uid;
+        });
         const size_t remove=std::min(excess,candidates.size());
         for(size_t i=0;i<remove;++i) {
             const auto& u=candidates[i];
@@ -182,10 +186,10 @@ inline Plan Duplicates(const Snapshot& s,const Rules& rules,int keep,Kind reward
     return p;
 }
 
-inline Plan GBPreview(const Snapshot& current,const Rules& rules,int keep) {
+inline Plan GBPreview(const Snapshot& current,const Rules& rules,int keep,bool includeHighLevel=false) {
     Snapshot cached=current;
     for(auto& unit:cached.units)unit.fullReady=true; // server validates the selected instances atomically
-    auto plan=Duplicates(cached,rules,keep,Kind::GB,false);
+    auto plan=Duplicates(cached,rules,keep,Kind::GB,false,includeHighLevel);
     plan.before=current;plan.serverBatch=true;return plan;
 }
 inline bool SameGBPreview(const Snapshot& a,const Snapshot& b) {
@@ -236,7 +240,7 @@ public:
     void Disconnect() {state_=state_==State::Waiting?State::Unknown:State::Stopped;}
     const Action* Next(const Snapshot& s) {
         if(state_!=State::Ready)return nullptr;
-        if(!SameLayout(s,confirmed_) || !Allowed(s,plan_.actions[index_])) {state_=State::Stopped;return nullptr;}
+        if(!SameLayout(s,confirmed_) || !Allowed(s,plan_.actions[index_],plan_.includeHighLevel)) {state_=State::Stopped;return nullptr;}
         return &plan_.actions[index_];
     }
     void Sent(uint64_t now,bool accepted) {sentAt_=now;state_=accepted?State::Waiting:State::Unknown;}

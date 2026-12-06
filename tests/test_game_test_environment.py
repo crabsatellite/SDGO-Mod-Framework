@@ -399,7 +399,7 @@ class CandidateAdmissionTests(unittest.TestCase):
                 self.fixture.prepare('invalid-automatic-path', play_unit_uid=17, unit_transform_steps=3,
                                      unit_transform_path=(101, 103, 102, 101), unit_transform_auto_steps=auto_steps)
         self.transform_sdk('0.1.50')
-        with self.assertRaisesRegex(self.gt.GameTestError, 'requires an automatic path and native frame capture'):
+        with self.assertRaisesRegex(self.gt.GameTestError, 'requires an explicit path and native frame capture'):
             self.fixture.prepare('respawn-without-frames', play_unit_uid=17, unit_transform_steps=3,
                                  unit_transform_path=(101, 103, 102, 101), unit_transform_auto_steps=(1,),
                                  unit_transform_respawn=True)

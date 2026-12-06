@@ -11,7 +11,7 @@ import re
 from ... import storage
 from ...database import connect
 
-VERSION = '1.2.0'
+VERSION = '1.3.0'
 RECIPIENT = 'SDGOHangar'
 PREFIX = '!sdgo-sort-v1 '
 GUARD = 'sdgo_mod_InventoryDeleteGuard'
@@ -301,7 +301,8 @@ class Server:
             if existing_guard and (not old or not old[4] or digest(existing_guard)!=old[4]):
                 raise ValueError('机体删除防护触发器有其他修改，未覆盖')
             cur.execute("IF OBJECT_ID('dbo.sp_DeleteUserUnit','P') IS NULL RAISERROR('Native dismantle procedure missing',16,1)")
-            cur.execute("IF OBJECT_ID('dbo.sdgo_mod_HangarGBJob','U') IS NULL CREATE TABLE dbo.sdgo_mod_HangarGBJob(AccountNumber int NOT NULL,RequestId uniqueidentifier NOT NULL,HeaderSet bit NOT NULL DEFAULT 0,CommitRequested bit NOT NULL DEFAULT 0,KeepCopies int NULL,EntryCount int NULL,ExpectedGB bigint NULL,SortAfter bit NULL,State varchar(12) NOT NULL DEFAULT 'pending',RemovedUnits int NULL,AwardedGB bigint NULL,LastError nvarchar(200) NULL,CreatedUtc datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),CompletedUtc datetime2 NULL,PRIMARY KEY(AccountNumber,RequestId))")
+            cur.execute("IF OBJECT_ID('dbo.sdgo_mod_HangarGBJob','U') IS NULL CREATE TABLE dbo.sdgo_mod_HangarGBJob(AccountNumber int NOT NULL,RequestId uniqueidentifier NOT NULL,HeaderSet bit NOT NULL DEFAULT 0,CommitRequested bit NOT NULL DEFAULT 0,KeepCopies int NULL,EntryCount int NULL,ExpectedGB bigint NULL,SortAfter bit NULL,AllowHighLevel bit NOT NULL DEFAULT 0,State varchar(12) NOT NULL DEFAULT 'pending',RemovedUnits int NULL,AwardedGB bigint NULL,LastError nvarchar(200) NULL,CreatedUtc datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),CompletedUtc datetime2 NULL,PRIMARY KEY(AccountNumber,RequestId))")
+            cur.execute("IF COL_LENGTH('dbo.sdgo_mod_HangarGBJob','AllowHighLevel') IS NULL ALTER TABLE dbo.sdgo_mod_HangarGBJob ADD AllowHighLevel bit NOT NULL DEFAULT 0")
             cur.execute("IF OBJECT_ID('dbo.sdgo_mod_HangarGBSelection','U') IS NULL CREATE TABLE dbo.sdgo_mod_HangarGBSelection(AccountNumber int NOT NULL,RequestId uniqueidentifier NOT NULL,Position int NOT NULL,UserUnitNumber bigint NOT NULL,UnitNumber int NOT NULL,SlotNumber int NOT NULL,PRIMARY KEY(AccountNumber,RequestId,Position),UNIQUE(AccountNumber,RequestId,UserUnitNumber))")
             cur.execute("IF OBJECT_ID('dbo.sdgo_mod_HangarGBCommand','P') IS NULL EXEC(N'CREATE PROCEDURE dbo.sdgo_mod_HangarGBCommand AS RETURN;')")
             gb_template=Path(__file__).with_name('gb.sql').read_text(encoding='utf-8')

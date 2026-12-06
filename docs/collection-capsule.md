@@ -19,7 +19,7 @@ Within the active tier, the server rolls rank first using **C 35% / B 30% / A 20
 
 - If a rank has no eligible candidates in the active tier, that rank is removed and the remaining rank weights are renormalized (the number of units in a rank does not change its rank weight).
 - Non-ownable post-transform forms are never awarded; drawing an initial form grants its entire transform chain.
-- **Full native refund on failure:** A draw only consumes quota when its prize commits to **`保管库（礼物箱）`** (Storage / Gift box). If every eligible family is unlocked and already held or pending, if the weekly/daily quota is reached, or if delivery metadata or database work fails, the native prepayment is refunded in full (net charge `0`).
+- **Full native refund on failure:** A draw only consumes quota when its prize commits to **`保管库（礼物箱）`** (Storage / Gift box). If every eligible family is unlocked and already held or pending (SQL `3` -> wire `6039`), if the weekly/daily quota is reached (SQL `6006` -> wire `6040`), or if delivery metadata or database work fails, the native prepayment is refunded in full (net charge `0`), and `ui_localization` displays clear Chinese prompts (`当前可抽取的机体已全部集齐（未扣费）。` / `本周期活动扭蛋抽取次数已达上限（未扣费）。`).
 - **Encyclopedia hints:** Units currently available in the collection machine display a **`收藏扭蛋（活动扭蛋页）`** (Collection capsule) acquisition note in the encyclopedia (**`机体一览`**).
 
 ## Player in-game guide

@@ -137,8 +137,10 @@ bool PageUi::Attach(void* service) {
         Add(L"ModHangarPage",L"",Action::None,contentLeft_+24+2*buttonWidth_,bottom-38,contentWidth_-24-2*buttonWidth_,26,true) &&
         Add(L"ModHangarGB",L"预览换 GB",Action::GB,contentLeft_,bottom,150,26,true) &&
         Add(L"ModHangarItem",L"预览换经验胶囊",Action::Item,contentLeft_+12+buttonWidth_,bottom,200,26,true) &&
+        Add(L"ModHangarKeepCopies",L"保留: 2台",Action::ToggleKeep,contentLeft_+24+2*buttonWidth_,bottom,140,26,true) &&
         Add(L"ModHangarConfirm",L"确认兑换",Action::Confirm,contentLeft_,bottom+36,274,28,true) &&
-        Add(L"ModHangarCancel",L"返回机库",Action::Cancel,contentLeft_+12+buttonWidth_,bottom+36,180,28,true);
+        Add(L"ModHangarCancel",L"返回机库",Action::Cancel,contentLeft_+12+buttonWidth_,bottom+36,180,28,true) &&
+        Add(L"ModHangarHighLevel",L"含高等级: 关",Action::ToggleHighLevel,contentLeft_+24+2*buttonWidth_,bottom+36,140,28,true);
     if(!ok) {
         for(auto& control:controls_)Write<uint8_t>(control.pointer,0x162,0);
         Detach();return false;
@@ -202,6 +204,9 @@ void PageUi::Page(int delta) {
     if(delta<0 && page_)--page_;else if(delta>0 && page_+1<pages)++page_;
     Render();
 }
+void PageUi::Options(int keep,bool includeHighLevel) {
+    keep_=keep;includeHighLevel_=includeHighLevel;Render();
+}
 Action PageUi::Click(void* pointer) const {
     if(!IdentityMatches(service_,serviceVtable_,dialog_,dialogVtable_))return Action::None;
     for(const auto& c:controls_)if(c.pointer==pointer && Read<uint8_t>(pointer,0x162) && Read<uint8_t>(pointer,0x167))return c.action==Action::Sort && busy_?Action::Cancel:c.action;
@@ -246,6 +251,8 @@ void PageUi::Render() {
         if(c.action==Action::Sort)Text(c,busy_?L"停止整理":L"一键整理",textColor_);
         else if(c.action==Action::Confirm)Text(c,armed_?L"再次确认兑换":L"确认兑换",enabled?textColor_:0xFF70808A);
         else if(c.action==Action::Cancel)Text(c,busy_?L"停止后续请求":L"返回机库",textColor_);
+        else if(c.action==Action::ToggleKeep)Text(c,L"保留: "+std::to_wstring(keep_)+L"台",enabled?textColor_:0xFF70808A);
+        else if(c.action==Action::ToggleHighLevel)Text(c,includeHighLevel_?L"含高等级: 开":L"含高等级: 关",enabled?textColor_:0xFF70808A);
         else if(c.action!=Action::None)Text(c,c.text,enabled?textColor_:0xFF70808A);
         if(!visible || !enabled) {
             Write<uint16_t>(c.pointer,0x21C,0);Write<uint8_t>(c.pointer,0x164,0);

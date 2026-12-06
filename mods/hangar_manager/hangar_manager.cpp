@@ -38,6 +38,8 @@ using ButtonFn=void(__thiscall*)(void*,void*);
 using PeekFn=BOOL(WINAPI*)(LPMSG,HWND,UINT,UINT,UINT);
 using PacketPreFn=int(__thiscall*)(void*,uint32_t,uint32_t,uint32_t,uint32_t,const uint8_t*);
 using SlotClearFn=void(__thiscall*)(void*,const void*,uint16_t);
+using DestroyPopupInitFn=void(__thiscall*)(void*);
+using DestroyPopupEventFn=uint32_t(__stdcall*)(void*,uint32_t,uintptr_t,void*);
 const SdgoApi* g_api=nullptr;
 SdgoMod* g_mod=nullptr;
 NativeVoid g_page=nullptr,g_view=nullptr,g_redraw=nullptr,g_clear=nullptr,g_init=nullptr;
@@ -50,6 +52,10 @@ NativeSend g_send=nullptr;
 PeekFn g_peek=nullptr;
 PacketPreFn g_packetPre=nullptr;
 SlotClearFn g_slotClear=nullptr;
+DestroyPopupInitFn g_destroyInit=nullptr;
+DestroyPopupEventFn g_destroyEvent=nullptr;
+ui::Bindings::Find g_uiFind=nullptr;
+void** g_modalMgr=nullptr;
 // Live refresh: replies copied off the receive path, consumed on the UI thread.
 namespace live=sdgo::hangar::live;
 live::Refresh g_live;
@@ -68,14 +74,14 @@ uint32_t g_epoch=1;
 Rules g_rules;
 Runner g_runner;
 Plan g_preview;
-bool g_hasPreview=false,g_scanning=false,g_mutating=false,g_pumping=false,g_sortAfter=true;
+bool g_hasPreview=false,g_scanning=false,g_mutating=false,g_pumping=false,g_sortAfter=true,g_includeHighLevel=false;
 bool g_needsRelog=false;
 bool g_submittingGB=false;
 std::vector<std::array<uint8_t,0x159>> g_gbRequests;
 size_t g_gbIndex=0;
 Snapshot g_gbBefore;
 Kind g_scanReward=Kind::GB;
-int g_keep=2,g_maxSlots=1200;
+int g_keep=2,g_maxSlots=6000;
 DWORD g_interval=150,g_timeout=10000;
 ULONGLONG g_nextTick=0,g_nextSend=0,g_scanSent=0;
 uint64_t g_detailPending=0;
@@ -281,7 +287,11 @@ void Preview(Plan p) {
             name.swap(translated);
         s+=name+L" × "+std::to_wstring(item.second)+L"  ";
     }
-    s+=L"（实际奖励按服务器原生配置）。\r\n锁定、出击中、舰队、租赁及已培养机体不兑换。\r\n不同涂装按同型号计数，想保留的机体请先锁定。";
+    s+=L"（实际奖励按服务器原生配置）。\r\n";
+    s+=g_includeHighLevel
+        ?L"已开启含高等级未锁：锁定、出击、舰队及租赁机体不兑换；同型号优先保留最高等级。"
+        :L"锁定、出击中、舰队、租赁及已培养机体不兑换。";
+    s+=L"\r\n不同涂装按同型号计数，想保留的机体请先锁定。";
     if(!g_preview.removed)s+=L"\r\n没有可兑换机体：受保护 "+std::to_wstring(g_preview.pinned)+L" 台，详情未齐 "+std::to_wstring(g_preview.detailsMissing)+L" 台。";
     g_api->Log(g_mod,SDGO_LOG_INFO,"duplicate preview: %u units, %u protected, %u missing details, %u candidates",static_cast<unsigned>(g_preview.before.units.size()),static_cast<unsigned>(g_preview.pinned),static_cast<unsigned>(g_preview.detailsMissing),static_cast<unsigned>(g_preview.removed));
     g_ui.Rows(std::move(rows));Status(s);g_ui.State(false,g_preview.removed!=0);
@@ -292,13 +302,13 @@ void BeginScan(Kind reward) {
     Snapshot s;if(!GetSnapshot(s)){Status(L"请打开机库后重试；当前机库数据尚未就绪。");return;}
     if(reward==Kind::GB) {
         g_scanReward=reward;g_scanning=false;g_detailPending=0;
-        Preview(GBPreview(s,g_rules,g_keep));return;
+        Preview(GBPreview(s,g_rules,g_keep,g_includeHighLevel));return;
     }
     g_scanBefore=s;g_scanReward=reward;g_scanIds.clear();g_scanIndex=0;g_detailPending=0;g_hasPreview=false;
     std::map<uint32_t,int> count;for(const auto& u:s.units)++count[u.type];
     for(const auto& u:s.units) {
         const auto r=g_rules.find(u.type);
-        if(count[u.type]>g_keep && r!=g_rules.end() && r->second.subrank!=1 && !Protected(u,s.activeSlot) && u.level<=1)
+        if(count[u.type]>g_keep && r!=g_rules.end() && r->second.subrank!=1 && !Protected(u,s.activeSlot) && (g_includeHighLevel || u.level<=1))
             g_scanIds.push_back(u.uid);
     }
     g_ui.Rows({});g_scanning=true;g_ui.State(true,false);
@@ -326,7 +336,7 @@ std::string NewRequestId() {
 void SubmitGB() {
     char sender[17]={};if(!Sender(sender)){Status(L"无法准备批量回收请求，尚未发送。");return;}
     const auto id=NewRequestId();
-    auto requests=ServerGBRequests(sender,id,g_preview,g_keep,g_sortAfter);
+    auto requests=ServerGBRequests(sender,id,g_preview,g_keep,g_sortAfter,g_includeHighLevel);
     g_gbBefore=g_preview.before;g_gbRequests=std::move(requests);g_gbIndex=0;
     g_liveRemoved=g_preview.removed;g_liveExpectedGB=g_preview.expectedGB;
     StartLive(LiveKind::GB,g_gbRequests.size());
@@ -356,7 +366,65 @@ void UiRefresh() {__try {UiRefreshUnsafe();} __except(EXCEPTION_EXECUTE_HANDLER)
 void BeforeRefreshUnsafe() {g_ui.BeforeNativeRefresh();}
 void BeforeRefresh() {__try {BeforeRefreshUnsafe();} __except(EXCEPTION_EXECUTE_HANDLER){g_ui.Detach();}}
 void CloseUi() {__try {g_ui.Close();} __except(EXCEPTION_EXECUTE_HANDLER){g_ui.Detach();}}
-bool AttachUi(void* self) {__try {return g_ui.Attach(self);} __except(EXCEPTION_EXECUTE_HANDLER){g_ui.Detach();return false;}}
+bool AttachUi(void* self) {__try {if(!g_ui.Attach(self))return false;g_ui.Options(g_keep,g_includeHighLevel);return true;} __except(EXCEPTION_EXECUTE_HANDLER){g_ui.Detach();return false;}}
+
+uint8_t* DestroyPopupBgUnsafe(void* self) {
+    if(!self)return nullptr;
+    auto* bg=Read<uint8_t*>(self,0xBC);
+    if(!bg && g_uiFind) {
+        if(auto* dialog=Read<void*>(self,0x44)) {
+            ui::NativeString key{};
+            const wchar_t name[]=L"BGIcon";
+            memcpy(key.data.small,name,sizeof(name));
+            key.length=6;key.capacity=7;
+            bg=static_cast<uint8_t*>(g_uiFind(dialog,&key,1));
+            if(bg)memcpy(static_cast<uint8_t*>(self)+0xBC,&bg,sizeof(bg));
+        }
+    }
+    return bg;
+}
+void ClearDestroyPopupDim(void* self,const char* context) {
+    __try {
+        if(auto* bg=DestroyPopupBgUnsafe(self)) {
+            if(bg[0x162]) {
+                bg[0x162]=0;
+                if(g_api && g_api->Log)
+                    g_api->Log(g_mod,SDGO_LOG_WARN,"%s: cleared stuck dismantle modal black dimmer overlay",context);
+            }
+        }
+    }__except(EXCEPTION_EXECUTE_HANDLER){}
+}
+uint32_t ModalStackCountSafe() {
+    __try {
+        if(!g_modalMgr || !*g_modalMgr)return 0;
+        return Read<uint32_t>(*g_modalMgr,0x58);
+    }__except(EXCEPTION_EXECUTE_HANDLER){return 0;}
+}
+uint8_t DestroyPopupBgVisibleSafe(void* self) {
+    __try {
+        auto* bg=DestroyPopupBgUnsafe(self);
+        return bg?bg[0x162]:0;
+    }__except(EXCEPTION_EXECUTE_HANDLER){return 0;}
+}
+void __fastcall DestroyPopupInit(void* self,void*) {
+    if(g_destroyInit)g_destroyInit(self);
+    static bool logged=false;
+    if(!logged && g_api && g_api->Log) {
+        logged=true;
+        g_api->Log(g_mod,SDGO_LOG_INFO,"destroy popup init observed: bg_after=%u",DestroyPopupBgVisibleSafe(self));
+    }
+    ClearDestroyPopupDim(self,"destroy popup init");
+}
+uint32_t __stdcall DestroyPopupUIEvent(void* self,uint32_t event,uintptr_t second,void* control) {
+    const uint32_t countBefore=ModalStackCountSafe();
+    const uint8_t bgBefore=DestroyPopupBgVisibleSafe(self);
+    const uint32_t result=g_destroyEvent?g_destroyEvent(self,event,second,control):0;
+    const uint32_t countAfter=ModalStackCountSafe();
+    const uint8_t bgAfter=DestroyPopupBgVisibleSafe(self);
+    if(bgAfter && g_modalMgr && countAfter<=countBefore && (!bgBefore || event==0x101))
+        ClearDestroyPopupDim(self,"destroy popup modal push rejected");
+    return result;
+}
 void __fastcall Init(void* self,void*) {
     g_ui.Detach();g_grid=nullptr;
     g_hasPreview=false;g_scanning=false;g_detailPending=0;
@@ -404,9 +472,24 @@ void HandleButton(void* self,void* control) {
     else if(!Busy()) {
         if(action==ui::Action::Sort){g_ui.Close();BeginSort();}
         if(action==ui::Action::Open) {
-            g_hasPreview=false;g_ui.Rows({});g_ui.State(false,false);
-            Status(L"重复机体兑换：先选择奖励并预览。\n按机体编号统计，每种至少保留 "+std::to_wstring(g_keep)+L" 台。\n锁定、出击、舰队、租赁及已培养机体不会被选中；自定义机体请先锁定。");
+            g_hasPreview=false;g_ui.Rows({});g_ui.State(false,false);g_ui.Options(g_keep,g_includeHighLevel);
+            Status(std::wstring(L"重复机体兑换：先选择奖励并预览。\n按机体编号统计，每种至少保留 ")+std::to_wstring(g_keep)+L" 台。"+
+                   (g_includeHighLevel
+                    ?L"\n已开启含高等级未锁：锁定、出击、舰队及租赁不兑换；优先保留高等级。"
+                    :L"\n锁定、出击、舰队、租赁及已培养机体不兑换；自定义机体请先锁定。"));
             g_ui.Open();
+        }
+        if(action==ui::Action::ToggleKeep) {
+            g_keep=(g_keep==2)?1:(g_keep==1)?3:(g_keep==3)?4:(g_keep==4)?5:2;
+            g_hasPreview=false;g_ui.Arm(false);g_ui.Rows({});g_ui.Options(g_keep,g_includeHighLevel);
+            Status(L"已切换保留数量为每种至少 "+std::to_wstring(g_keep)+L" 台；请重新点击预览核对清单。");
+        }
+        if(action==ui::Action::ToggleHighLevel) {
+            g_includeHighLevel=!g_includeHighLevel;
+            g_hasPreview=false;g_ui.Arm(false);g_ui.Rows({});g_ui.Options(g_keep,g_includeHighLevel);
+            Status(g_includeHighLevel
+                ?L"已开启「含高等级未锁」：将纳入未锁定的高等级重复机体（优先保留最高等级）；请重新预览。"
+                :L"已关闭「含高等级未锁」：高等级机体保持受保护；请重新预览。");
         }
         if(action==ui::Action::GB || action==ui::Action::Item) {g_ui.Arm(false);BeginScan(action==ui::Action::GB?Kind::GB:Kind::Item);}
         if(action==ui::Action::Confirm && g_hasPreview) {
@@ -513,7 +596,7 @@ void Pump() {
                     Status(L"正在核对详情 "+std::to_wstring(g_scanIndex+1)+L" / "+std::to_wstring(g_scanIds.size())+L"；尚未兑换。");
                 }
                 if(g_scanning && !g_detailPending && g_scanIndex==g_scanIds.size()) {
-                    g_scanning=false;Preview(Duplicates(s,g_rules,g_keep,g_scanReward,false));
+                    g_scanning=false;Preview(Duplicates(s,g_rules,g_keep,g_scanReward,false,g_includeHighLevel));
                 }
             } else {
                 const auto completedBefore=g_runner.completed();
@@ -636,6 +719,8 @@ ui::Action ObserverAction(uint32_t action) {
     case SDGO_HANGAR_GAME_TEST_ACTION_ITEM:return ui::Action::Item;
     case SDGO_HANGAR_GAME_TEST_ACTION_CONFIRM:return ui::Action::Confirm;
     case SDGO_HANGAR_GAME_TEST_ACTION_CANCEL:return ui::Action::Cancel;
+    case SDGO_HANGAR_GAME_TEST_ACTION_TOGGLE_KEEP:return ui::Action::ToggleKeep;
+    case SDGO_HANGAR_GAME_TEST_ACTION_TOGGLE_HIGH_LEVEL:return ui::Action::ToggleHighLevel;
     default:return ui::Action::None;
     }
 }
@@ -645,6 +730,8 @@ bool ObserverActionReady(ui::Action action,void*& control) {
     if(!control || g_ui.Click(control)!=action)return false;
     if(action==ui::Action::Sort)return !Busy() && !g_needsRelog && !g_ui.Exchange();
     if(action==ui::Action::Open)return !Busy() && !g_ui.Exchange();
+    if(action==ui::Action::ToggleKeep || action==ui::Action::ToggleHighLevel)
+        return !Busy() && g_ui.Exchange();
     if(action==ui::Action::GB || action==ui::Action::Item) {
         if(Busy() || g_needsRelog || !g_ui.Exchange())return false;
         Snapshot snapshot;return GetSnapshot(snapshot);
@@ -693,6 +780,8 @@ static int HangarGameTestGetSnapshot(
     result.live_state=static_cast<uint32_t>(g_live.state());result.live_generation=g_live.generation();
     result.live_result=static_cast<uint32_t>(g_live.result());result.live_pages=g_live.pages();
     result.live_cleared=g_live.cleared();
+    result.keep_copies=static_cast<uint16_t>(g_keep);
+    result.include_high_level=g_includeHighLevel?1u:0u;
     ObserverBasic(&result);
     if(result.visible && g_thread && GetCurrentThreadId()==g_thread) {
         Snapshot snapshot;
@@ -757,10 +846,11 @@ SDGO_MOD_ENTRY {
 
     bool bound=Bind(g_slotClear,"hangar.slot_clear") && Bind(g_view,"hangar.view_list") && Bind(g_redraw,"hangar.redraw") && Bind(g_info,"hangar.info_global") && Bind(g_profile,"hangar.profile_global") && Bind(g_brief,"hangar.brief") && Bind(g_full,"hangar.full") && Bind(g_session,"hangar.session") && Bind(g_send,"net.send_packet") && Bind(g_app,"game.app");
     if(!bound)return 0;
-    g_keep=api->SettingInt(mod,"KeepCopies",2);g_maxSlots=api->SettingInt(mod,"MaxSlots",1200);
+    g_keep=api->SettingInt(mod,"KeepCopies",2);g_maxSlots=api->SettingInt(mod,"MaxSlots",6000);
     int interval=api->SettingInt(mod,"RequestIntervalMs",150),timeout=api->SettingInt(mod,"ReplyTimeoutMs",10000);
     if(g_keep<1 || g_keep>20 || g_maxSlots<1 || g_maxSlots>65535 || interval<50 || interval>10000 || timeout<1000 || timeout>60000)return 0;
     g_interval=static_cast<DWORD>(interval);g_timeout=static_cast<DWORD>(timeout);g_sortAfter=api->SettingInt(mod,"SortAfterExchange",1)!=0;
+    g_includeHighLevel=api->SettingInt(mod,"IncludeHighLevel",0)!=0;
     char rules[256]={};api->SettingString(mod,"RulesFile","units.tsv",rules,sizeof(rules));
     std::string relative=rules;
     if(relative.empty() || relative.find(':')!=std::string::npos || relative.find("..")!=std::string::npos || relative[0]=='/' || relative[0]=='\\')return 0;
@@ -788,6 +878,12 @@ SDGO_MOD_ENTRY {
        !api->HookCode(mod,"hangar.sync_full",reinterpret_cast<void*>(&Sync),reinterpret_cast<void**>(&g_sync)) ||
        !api->HookCode(mod,"hangar.packet_prehandler",reinterpret_cast<void*>(&PacketPre),reinterpret_cast<void**>(&g_packetPre)) ||
        !api->HookImport(mod,"user32.dll","PeekMessageW",reinterpret_cast<void*>(&Peek),reinterpret_cast<void**>(&g_peek)))return 0;
+    Bind(g_uiFind,"hangar.ui_find_control");
+    g_modalMgr=reinterpret_cast<void**>(api->Symbol(mod,"hangar.modal_manager_global"));
+    if(api->Symbol(mod,"hangar.destroy_popup_init") &&
+       !api->HookCode(mod,"hangar.destroy_popup_init",reinterpret_cast<void*>(&DestroyPopupInit),reinterpret_cast<void**>(&g_destroyInit)))return 0;
+    if(api->Symbol(mod,"hangar.destroy_popup_ui_event") &&
+       !api->HookCode(mod,"hangar.destroy_popup_ui_event",reinterpret_cast<void*>(&DestroyPopupUIEvent),reinterpret_cast<void**>(&g_destroyEvent)))return 0;
     api->Log(mod,SDGO_LOG_INFO,"ready: in-game unit-management page, native authenticated hangar actions with live refresh, %u unit rules; no SQL credentials",static_cast<unsigned>(g_rules.size()));
     return 1;
 }

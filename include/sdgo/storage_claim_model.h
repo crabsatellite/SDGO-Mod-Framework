@@ -186,6 +186,34 @@ public:
         if(!inflight_.empty() && inflight_.front().operation!=Operation::Claim)inflight_.pop_front();
         Fail(reason);
     }
+    void Reset() {*this=Batch{};}
+    // Reconcile an unresolved claim batch against a fresh server page list reply:
+    // if an in-flight item is missing from its list page or a gift is already marked
+    // claimed, settle it; if still present & unclaimed, clear the stuck claim so the
+    // UI never remains locked forever after a transient dropped reply.
+    bool ReconcileList(Tab tab,uint32_t page,const std::vector<Entry>& entries) {
+        if(stage_!=Stage::Unknown || tab!=tab_ || page!=page_)return false;
+        bool settledAny=false;
+        for(auto it=inflight_.begin();it!=inflight_.end();) {
+            if(it->operation!=Operation::Claim){++it;continue;}
+            const auto match=std::find_if(entries.begin(),entries.end(),[&](const Entry& e){
+                return e.key.id==it->key.id && (!it->key.stamp || e.key.stamp==it->key.stamp);
+            });
+            if(tab_==Tab::Items) {
+                if(match==entries.end() && done_.insert(it->key).second)++completed_;
+                it=inflight_.erase(it);settledAny=true;
+            } else {
+                if(match!=entries.end() && match->claimed && done_.insert(it->key).second)++completed_;
+                it=inflight_.erase(it);settledAny=true;
+            }
+        }
+        if(settledAny && inflight_.empty()) {
+            cancel_=true;
+            stage_=Stage::Stopped;
+            return true;
+        }
+        return false;
+    }
 private:
     enum class Stage { Idle, List, Check, Claim, Complete, Stopped, Unknown };
     struct InFlightRequest {Operation operation;Key key;uint64_t sent;};

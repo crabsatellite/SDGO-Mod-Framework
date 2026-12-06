@@ -34,12 +34,12 @@ inline std::array<uint8_t,0x159> HangarRequest(const char* sender,const std::str
 inline std::array<uint8_t,0x159> ServerSortRequest(const char* sender,const std::string& request) {
     ValidateRequestId(request);return HangarRequest(sender,std::string(kSortPrefix)+request);
 }
-inline std::vector<std::array<uint8_t,0x159>> ServerGBRequests(const char* sender,const std::string& request,const Plan& plan,int keep,bool sortAfter) {
+inline std::vector<std::array<uint8_t,0x159>> ServerGBRequests(const char* sender,const std::string& request,const Plan& plan,int keep,bool sortAfter,bool includeHighLevel=false) {
     ValidateRequestId(request);
-    if(!plan.serverBatch || plan.actions.empty() || plan.actions.size()>1200 || keep<1 || keep>20)throw std::invalid_argument("invalid GB batch");
+    if(!plan.serverBatch || plan.actions.empty() || plan.actions.size()>6000 || keep<1 || keep>20)throw std::invalid_argument("invalid GB batch");
     const std::string prefix="!sdgo-gb-v1 "+request+" ";
     std::vector<std::array<uint8_t,0x159>> result;
-    result.push_back(HangarRequest(sender,prefix+"H "+std::to_string(keep)+" "+std::to_string(plan.actions.size())+" "+std::to_string(plan.expectedGB)+" "+(sortAfter?"1":"0")));
+    result.push_back(HangarRequest(sender,prefix+"H "+std::to_string(keep)+" "+std::to_string(plan.actions.size())+" "+std::to_string(plan.expectedGB)+" "+(sortAfter?"1":"0")+" "+(includeHighLevel?"1":"0")));
     const char* hex="0123456789ABCDEF";
     for(size_t first=0;first<plan.actions.size();first+=8) {
         std::string data;

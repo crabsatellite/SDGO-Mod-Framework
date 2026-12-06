@@ -441,7 +441,7 @@ GO
 SET NOCOUNT ON;
 DECLARE @result int;
 EXEC @result=sys.sp_getapplock
-    @Resource=N'sdgo.hangar_capacity.ensure.v1',
+    @Resource=N'sdgo.hangar_capacity.account.v2.1',
     @LockMode=N'Exclusive',
     @LockOwner=N'Session',
     @LockTimeout=0,
@@ -452,7 +452,7 @@ RAISERROR(N'HANGAR_LOCK_READY',10,1) WITH NOWAIT;
 WHILE (SELECT release_requested FROM dbo.fixture_lock_control)=0
     WAITFOR DELAY '00:00:00.100';
 EXEC sys.sp_releaseapplock
-    @Resource=N'sdgo.hangar_capacity.ensure.v1',
+    @Resource=N'sdgo.hangar_capacity.account.v2.1',
     @LockOwner=N'Session',
     @DbPrincipal=N'public';
 GO

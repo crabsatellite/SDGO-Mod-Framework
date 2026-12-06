@@ -1316,6 +1316,7 @@ rva=state
         runtime=REAL_QUIET_RUNTIME(meta,receipt)
         runtime.firewall={'status':'loopback_only','system_policy_changed':False}
         runtime.process=mock.Mock()
+        runtime.process.read_replaceable_receipt=game_test.Path.read_bytes
         runtime.process.verify_background.return_value={'verified':True,'foreground_safe':True,'desktop':'offline-fixture'}
         marker=run_dir/'client/sdgo/gametest/quiet-sockets.ini'
         def write_marker(run_id,escaped):
@@ -1374,6 +1375,7 @@ rva=state
     def test_live_quiet_desktop_violation_cannot_keep_a_stale_bootstrap_pass(self):
         run_dir=self.prepare('quiet-window-escape');receipt=run_dir/'receipts';receipt.mkdir(exist_ok=True)
         runtime=REAL_QUIET_RUNTIME(self.metadata(run_dir),receipt);runtime.process=mock.Mock()
+        runtime.process.read_replaceable_receipt=game_test.Path.read_bytes
         runtime.proof_file_written=True
         runtime.process.verify_background.return_value={'verified':False,'foreground_safe':True,
             'input_desktop_safe':False,'input_desktop_unchanged':True,'unexpected_input_window_count':1}
@@ -1382,6 +1384,7 @@ rva=state
     def test_unreadable_input_desktop_stops_without_claiming_foreground_theft(self):
         run_dir=self.prepare('quiet-desktop-access-denied');receipt=run_dir/'receipts';receipt.mkdir(exist_ok=True)
         runtime=REAL_QUIET_RUNTIME(self.metadata(run_dir),receipt);runtime.process=mock.Mock()
+        runtime.process.read_replaceable_receipt=game_test.Path.read_bytes
         proof={'verified':False,'foreground_safe':False,'input_desktop_safe':False,
                'input_desktop_unchanged':False,'error':'OSError: [Errno 5] OpenInputDesktop failed: access denied'}
         runtime.process.verify_background.return_value=proof
@@ -1449,6 +1452,7 @@ rva=state
         run_dir=self.prepare('named-pvp-proof');meta=self.metadata(run_dir)
         receipt=run_dir/'receipts';receipt.mkdir(exist_ok=True)
         runtime=REAL_QUIET_RUNTIME(meta,receipt);runtime.process=mock.Mock()
+        runtime.process.read_replaceable_receipt=game_test.Path.read_bytes
         runtime.firewall={'status':'loopback_only','system_policy_changed':False}
         runtime.process.verify_background.return_value={
             'verified':True,'isolation_safe':True,'foreground_safe':True,
@@ -1470,6 +1474,7 @@ rva=state
     def test_disappearing_windows_are_not_misreported_as_public_desktop_escape(self):
         run_dir=self.prepare('quiet-window-disappearance');receipt=run_dir/'receipts';receipt.mkdir(exist_ok=True)
         runtime=REAL_QUIET_RUNTIME(self.metadata(run_dir),receipt);runtime.process=mock.Mock();runtime.proof_file_written=True
+        runtime.process.read_replaceable_receipt=game_test.Path.read_bytes
         runtime.process.verify_background.return_value={'verified':False,'foreground_safe':True,'input_desktop_safe':False,
             'input_desktop_unchanged':True,'input_target_window_count':0,'unexpected_input_window_count':0}
         with mock.patch.object(game_test.time,'monotonic',side_effect=[10,10,12.1,12.1]):

@@ -24,7 +24,7 @@ BEGIN
             RAISERROR('Unknown hangar owner',16,1);
         SELECT * INTO #Before FROM dbo.tbl_UserUnits WITH(UPDLOCK,HOLDLOCK) WHERE AccountNumber=@AccountNumber;
         SELECT @Total=COUNT(*) FROM #Before;
-        IF @Total>1200 RAISERROR('Unsupported hangar capacity',16,1);
+        IF @Total>6000 RAISERROR('Unsupported hangar capacity',16,1);
         IF EXISTS(SELECT UserUnitSlotNumber FROM #Before GROUP BY UserUnitSlotNumber HAVING COUNT(*)>1)
             RAISERROR('Duplicate inventory slots',16,1);
         SELECT UU.UserUnitNumber,UU.UserUnitSlotNumber AS OldSlot,

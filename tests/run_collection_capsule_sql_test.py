@@ -398,8 +398,8 @@ SELECT @r,@slot,@instance,@serial,@max;
             check(refill_first[0] == 0 and refill_second[0] == 0
                   and {unit_for(refill_first[1]), unit_for(refill_second[1])} == {first, second_unit},
                   "after every catalog family is unlocked, only missing inventory families refill")
-            check(draw(7)[0] != 0 and scalar("SELECT GP FROM dbo.fixture_wallet WHERE AccountNumber=7") == 500000,
-                  "fully held or pending catalog refunds the entire 100000 GP charge")
+            check(draw(7)[0] == 3 and scalar("SELECT GP FROM dbo.fixture_wallet WHERE AccountNumber=7") == 500000,
+                  "fully held or pending catalog refunds the entire 100000 GP charge (3 -> ERR_PICK_ITEMMACHINE_TYPE_1)")
 
             account(3)
             execute("UPDATE dbo.fixture_flags SET FailCreate=1")

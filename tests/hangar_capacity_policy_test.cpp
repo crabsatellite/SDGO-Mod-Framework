@@ -48,6 +48,16 @@ int main() {
     CHECK(!SelectTarget(
         static_cast<std::int64_t>(std::numeric_limits<std::int16_t>::max()) + 1));
 
+    const PolicyLimits customLimits{1200, 240, 3600};
+    CHECK(SelectTarget(0, 0, customLimits) == 1176);
+    CHECK(SelectTarget(1176, 959, customLimits) == 1176);
+    CHECK(SelectTarget(1176, 961, customLimits) == 1182);
+    CHECK(SelectTarget(1176, 1200, customLimits) == 1416);
+    CHECK(SelectTarget(1176, 3500, customLimits) == 3576);
+    CHECK(SelectTarget(4000, 1200, customLimits) == 4000);
+    CHECK(!SelectTarget(0, -1, customLimits));
+    CHECK(!SelectTarget(0, 0, PolicyLimits{1100, 240, 3600}));
+
     CHECK(!MakeEnsureSql(L"", 1, 1000));
     CHECK(!MakeEnsureSql(std::wstring(129, L'x'), 1, 1000));
     const wchar_t embeddedNull[] = {L'G', L'\0', L'D'};
@@ -92,21 +102,26 @@ int main() {
         CHECK(Contains(sql, L"max_length = 2"));
         CHECK(Contains(sql, L"is_output = 1"));
         CHECK(Contains(sql, L"parameter_id = 3"));
+        CHECK(Contains(sql, L"sdgo.hangar_capacity.account.v2.2147483647") ||
+              Contains(sql, L"N'sdgo.hangar_capacity.account.v2.'"));
+        CHECK(Contains(sql, L"N'sdgo.hangar_capacity.pool.v2'"));
         CHECK(Contains(sql, L"@hc_raw < 0 OR @hc_raw > 32767"));
-        CHECK(Contains(sql, L"CASE WHEN @hc_raw < 1176 THEN 1176 ELSE @hc_raw END"));
+        CHECK(Contains(sql, L"CASE WHEN @hc_raw < @hc_desired_extra THEN CONVERT(smallint, @hc_desired_extra) ELSE CONVERT(smallint, @hc_raw) END"));
         CHECK(Contains(sql, L"INSERT dbo.tbl_UserUnitSlotNumberList"));
-        CHECK(Contains(sql, L"WHERE UserUnitSlotNumber < 1200"));
+        CHECK(Contains(sql, L"WHERE slots.UserUnitSlotNumber BETWEEN 1 AND @hc_pool_total"));
         CHECK(Contains(sql, L"UPDATE dbo.tbl_Users"));
         CHECK(Contains(sql, L"AND ExpandSlotCount < CONVERT(int, @hc_target)"));
         CHECK(Contains(sql, L"COUNT(DISTINCT UserUnitSlotNumber)"));
         CHECK(Contains(sql, L"ExpandSlotCount = CONVERT(int, @hc_target)"));
 
+        CHECK(Contains(sql, L"SELECT @hc_used = COUNT(*)"));
         CHECK(Excludes(sql, L"DELETE "));
         CHECK(Excludes(sql, L"MERGE "));
         CHECK(Excludes(sql, L"CREATE TRIGGER"));
         CHECK(Excludes(sql, L"CREATE PROCEDURE"));
         CHECK(Excludes(sql, L"ALTER TABLE"));
-        CHECK(Excludes(sql, L"tbl_UserUnits"));
+        CHECK(Excludes(sql, L"UPDATE dbo.tbl_UserUnits"));
+        CHECK(Excludes(sql, L"INSERT dbo.tbl_UserUnits"));
     }
 
     std::printf("%d checks, %d failures\n", checks, failures);
