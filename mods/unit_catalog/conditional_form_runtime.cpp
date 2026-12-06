@@ -425,6 +425,29 @@ std::uint32_t AcknowledgedTarget(std::uint8_t* unit) {
     return transition.acknowledged && Current(actor) ? transition.target : 0;
 }
 
+bool HasDeclaredRoute(const std::uint8_t* unit, std::uint32_t from, std::uint32_t to) {
+    if (!enabled || !graph || !unit || !from || !to || from == to) return false;
+    __try {
+        const auto begin = Read<std::uintptr_t>(unit, kDeckBegin);
+        const auto end = Read<std::uintptr_t>(unit, kDeckEnd);
+        const auto index = Read<std::int32_t>(unit, kDeckIndex);
+        if (!begin || end <= begin || (end - begin) % kDeckEntrySize || index < 0 ||
+            static_cast<std::size_t>(index) >= (end - begin) / kDeckEntrySize ||
+            (end - begin) / kDeckEntrySize > 32) return false;
+        const auto* deck = reinterpret_cast<const std::uint8_t*>(begin + index * kDeckEntrySize);
+        const auto* rootRecord = Read<const std::uint8_t*>(deck, 0);
+        if (!rootRecord) return false;
+        const auto* routes = graph->eventRoutes(Read<std::uint32_t>(rootRecord, 0));
+        if (!routes) return false;
+        for (const auto& route : *routes) {
+            if (route.from == from && route.to == to) return true;
+        }
+        return false;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 void Commit(std::uint8_t* unit, std::uint32_t target) {
     if (!enabled || !target) return;
     Actor actor;

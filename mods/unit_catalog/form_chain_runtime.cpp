@@ -164,10 +164,14 @@ bool CommittedChainTarget(const std::uint8_t* unit){
         const auto* move=Read<const std::uint8_t*>(unit,kMoveController);
         if(!current||!alternate||!move||Read<const void*>(move,0x21c)!=unit||Read<std::int32_t>(unit,0x38)<=0)return false;
         const auto id=Read<std::uint32_t>(current,0),peer=Read<std::uint32_t>(alternate,0);
-        return id!=peer&&Read<std::uint32_t>(move,kControllerTarget)==id&&
-            Read<std::uint32_t>(alternate,kRecordTransform)==id&&
-            g_catalog->Contains(id,kUnitKind)&&g_catalog->Contains(peer,kUnitKind)&&
-            Record(id,kUnitKind)==current&&Record(peer,kUnitKind)==alternate;
+        if(id==peer||!g_catalog->Contains(id,kUnitKind)||!g_catalog->Contains(peer,kUnitKind)||
+           Record(id,kUnitKind)!=current||Record(peer,kUnitKind)!=alternate)return false;
+        const auto target=Read<std::uint32_t>(move,kControllerTarget);
+        if(target==id)return Read<std::uint32_t>(alternate,kRecordTransform)==id||
+            conditional_forms::HasDeclaredRoute(unit,peer,id);
+        if(target==peer)return Read<std::uint32_t>(current,kRecordTransform)==peer||
+            conditional_forms::HasDeclaredRoute(unit,id,peer);
+        return false;
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 
@@ -487,13 +491,9 @@ bool Attach(const SdgoApi* api,SdgoMod* mod,const unit_catalog::Catalog& catalog
 
 extern "C" __declspec(dllexport) int __cdecl SdgoIsImportedTransformRecoveryV1(const void* actor){
     using namespace sdgo::unit_form_chain;
-    if(!actor||!g_installed||!g_chains)return 0;
-    auto* unit=const_cast<std::uint8_t*>(static_cast<const std::uint8_t*>(actor));
-    EnterCriticalSection(&g_lock);
-    const auto found=g_chains->find(unit);
-    const bool owned=found!=g_chains->end()&&!found->second.models.empty();
-    LeaveCriticalSection(&g_lock);
-    return owned&&CommittedChainTarget(unit)?1:0;
+    if(!actor||!g_installed||!g_catalog)return 0;
+    const auto* unit=static_cast<const std::uint8_t*>(actor);
+    return CommittedChainTarget(unit)?1:0;
 }
 
 extern "C" __declspec(dllexport) int __cdecl SdgoReadUnitFormChainStateV1(SdgoUnitFormChainStateV1* output){

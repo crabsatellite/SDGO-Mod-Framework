@@ -13,6 +13,7 @@ bool Enabled();
 Admission Queue(void* controller, bool automatic);
 void Cancel(void* controller);
 std::uint32_t AcknowledgedTarget(std::uint8_t* unit);
+bool HasDeclaredRoute(const std::uint8_t* unit, std::uint32_t from, std::uint32_t to);
 void Commit(std::uint8_t* unit, std::uint32_t target);
 void Forget(std::uint8_t* unit);
 }
