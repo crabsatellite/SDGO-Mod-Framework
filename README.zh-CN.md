@@ -133,6 +133,7 @@
 
 | 功能 | 简介 |
 |---|---|
+| [战斗头顶机体名称完整显示](docs/nameplate-width-fix.zh-CN.md) <!-- catalog: `nameplate_width_fix` --> | 长机体名称超出 256 像素时自动加宽头顶文字纹理与公告板，避免左右截断 |
 | [任务界面计时同步](docs/mission-timer-sync.zh-CN.md) <!-- catalog: `mission_timer_sync` --> | 让右上角任务计时与中央红字倒计时同步 |
 | [中文输入法候选与提交修复](docs/ime-fix.zh-CN.md) <!-- catalog: `ime_fix` --> | 恢复候选窗请求，按旧拼音范围提交中文，保留英文和数字前后缀 |
 | [输入法卡死修复](docs/findwindow-fix.zh-CN.md) <!-- catalog: `findwindow_fix` --> | 防止讯飞等输入法让整合包客户端卡死或崩溃 |

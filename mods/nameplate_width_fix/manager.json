@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "distribution": "public",
+  "id": "nameplate_width_fix",
+  "title": "战斗头顶机体名称完整显示",
+  "category": "fixes",
+  "hosts": ["client"],
+  "description": "修复战斗中机体头顶绿色名字因固定 256 像素纹理和 128 单位公告板过窄而在左右两端被截断的问题。",
+  "settings": [],
+  "presentation": "automatic_fix",
+  "mechanism": "先按实际字体测量单行名字像素宽度；超出 256 像素时自动改用 512/1024/2048 宽纹理并等比加宽对应头顶公告板，未超宽或任意异常完全沿用原生路径。"
+}
