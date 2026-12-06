@@ -11,13 +11,15 @@
 // No keyboard, profile, inventory, model, FSM or server state is fabricated.
 namespace apsalus_probe {
 using LocalFind = unsigned char*(__thiscall*)(void*, unsigned);
-inline unsigned char* LocalPlayer(void* manager,LocalFind find) {
+inline unsigned char* LocalPlayer(void* manager,LocalFind find,bool requireControl) {
     __try {
         auto* unit=*reinterpret_cast<unsigned char**>(static_cast<unsigned char*>(manager)+0x88);
-        return unit&&unit[0x31e9]&&find(manager,*reinterpret_cast<unsigned*>(unit+4))==unit?unit:nullptr;
+        return unit&&(!requireControl||unit[0x31e9])&&find(manager,*reinterpret_cast<unsigned*>(unit+4))==unit?unit:nullptr;
     } __except(EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
 }
-inline int Poll(const SdgoGameTestContextV1* context, const SdgoApi* api, SdgoMod* mod, ScoreboardActions& input) {
+using FormFrame = int(*)(const SdgoGameTestContextV1*, const unsigned char*, std::uint32_t);
+inline int Poll(const SdgoGameTestContextV1* context, const SdgoApi* api, SdgoMod* mod,
+                ScoreboardActions& input, FormFrame captureForm = nullptr) {
     static const bool legacy = api->SettingInt(mod, "ApsalusRoundtrip", 0) != 0;
     static const bool directed = api->SettingInt(mod, "UnitDirectedTransforms", 0) != 0;
     static const bool enabled = legacy || directed || api->SettingInt(mod, "UnitTransformRoundtrip", 0) != 0;
@@ -35,6 +37,13 @@ inline int Poll(const SdgoGameTestContextV1* context, const SdgoApi* api, SdgoMo
     static auto request = reinterpret_cast<Request>(api->Symbol(mod, "test.apsalus_transform_request"));
     static auto lockInput = reinterpret_cast<InputBusiness>(api->Symbol(mod, "test.player_secondary_input"));
     static const int automaticMask = directed ? api->SettingInt(mod, "UnitTransformAutomaticMask", 0) : 0;
+    static const bool verifyRespawn = directed && api->SettingInt(mod, "UnitTransformRespawn", 0) == 1;
+    static bool finalFormCaptured = false, deathObserved = false;
+    static uint64_t finalFormAt = 0;
+    if (verifyRespawn && (!automaticMask || !captureForm)) {
+        context->Assert(0, "transform respawn proof requires an automatic route and its native frame observer");
+        return SDGO_GAME_TEST_FAIL;
+    }
     static auto moveInput = reinterpret_cast<InputBusiness>(api->Symbol(mod, "test.apsalus_move_input"));
     static auto fireInput = reinterpret_cast<InputBusiness>(api->Symbol(mod, "test.apsalus_primary_input"));
     static auto weaponInput = reinterpret_cast<WeaponInput>(api->Symbol(mod, "test.player_weapon_input"));
@@ -59,12 +68,35 @@ inline int Poll(const SdgoGameTestContextV1* context, const SdgoApi* api, SdgoMo
         context->Assert(0, "Apsalus probe requires verified native request and unit-manager bindings");
         return SDGO_GAME_TEST_FAIL;
     }
-    auto* unit = LocalPlayer(*manager,find);
+    const bool observeLifeEnd = verifyRespawn && finalFormCaptured && weaponBound && ammoSpent;
+    if (observeLifeEnd && context->elapsed_ms - finalFormAt > 85000) {
+        context->Assert(0, "the original battle did not complete the final-form death and respawn within the observation window");
+        return SDGO_GAME_TEST_FAIL;
+    }
+    auto* unit = LocalPlayer(*manager, find, !observeLifeEnd);
     if (!unit) return SDGO_GAME_TEST_WAIT;
-    if(*reinterpret_cast<const int*>(unit+0x38)<=0){
-        if(!initialId)return SDGO_GAME_TEST_WAIT;
+    const int liveHp = *reinterpret_cast<const int*>(unit+0x38);
+    if (liveHp <= 0) {
+        if (observeLifeEnd) {
+            if (!deathObserved) context->Observe("the live final-form actor reached native zero durability after firing");
+            deathObserved = true;
+            for (const unsigned action : {0u, 9u, 10u, 14u, 15u}) input.HoldGameplay(action, false);
+            return SDGO_GAME_TEST_WAIT;
+        }
+        if (!initialId) return SDGO_GAME_TEST_WAIT;
         context->Assert(0,"the genuine player died before completing the transform path; dead-actor model swaps cannot prove a playable transform");
         return SDGO_GAME_TEST_FAIL;
+    }
+    if (deathObserved) {
+        const auto* definition = *reinterpret_cast<const unsigned char*const*>(unit + 0x9c4);
+        const unsigned root = definition ? *reinterpret_cast<const unsigned*>(definition) : 0;
+        if (!unit[0x31e9]) return SDGO_GAME_TEST_WAIT;
+        if (root != path.ids[0] || liveHp != *reinterpret_cast<const int*>(unit+0x3c)) {
+            context->Assert(0,"the original respawn did not restore the owned root form and full durability");
+            return SDGO_GAME_TEST_FAIL;
+        }
+        context->Assert(1,"original respawn restored the ready root form and its full durability after death in the final form");
+        return SDGO_GAME_TEST_PASS;
     }
     // Native unit command 0x1d reads unit[0x272] before calling 006D8B90.
     // unit+9CC is the attack FSM; the movement/transform FSM is unit+9C8.
@@ -81,6 +113,10 @@ inline int Poll(const SdgoGameTestContextV1* context, const SdgoApi* api, SdgoMo
         return SDGO_GAME_TEST_FAIL;
     }
     const auto id = *reinterpret_cast<unsigned*>(spec);
+    if (observeLifeEnd && id != path.ids[path.steps]) {
+        context->Assert(0, "the observed actor left the expected form before its death boundary");
+        return SDGO_GAME_TEST_FAIL;
+    }
     const auto mode = *reinterpret_cast<unsigned*>(move + 0x2c0);
     const auto handle = *reinterpret_cast<unsigned*>(move + 0x1ac);
     if (legacy && id != 24787 && id != 24788) {
@@ -140,6 +176,12 @@ inline int Poll(const SdgoGameTestContextV1* context, const SdgoApi* api, SdgoMo
         context->Observe(message); lastMode = mode; lastId = id;
     }
     if (completed > controlsVerified) {
+        if (verifyRespawn && completed == path.steps && !finalFormCaptured) {
+            const auto result = captureForm(context, unit, id);
+            if (result != SDGO_GAME_TEST_PASS) return result;
+            finalFormAt = context->elapsed_ms;
+            finalFormCaptured = true;
+        }
         // 00670E10 consumes held actions 0..3 as native movement commands;
         // 00672FD0 consumes action 9 in MouseLButtonControl. Supply mapped
         // inputs only: actual control, motion, attack and rendering run normally.
@@ -209,6 +251,10 @@ inline int Poll(const SdgoGameTestContextV1* context, const SdgoApi* api, SdgoMo
         const auto state = reinterpret_cast<uintptr_t>(*reinterpret_cast<void**>(attack + 4));
         const auto first = reinterpret_cast<uintptr_t>(attack + 0x20);
         attacked = attacked || (state > first && state < first+0x200 && input.GameplayQueries(9)>fireQueries);
+        if (observeLifeEnd) {
+            for (const unsigned action : {0u, 9u, 10u, 14u, 15u}) input.HoldGameplay(action, false);
+            return SDGO_GAME_TEST_WAIT;
+        }
         if (elapsed < movementEnd + 1000) return SDGO_GAME_TEST_WAIT;
         input.HoldGameplay(0, false); input.HoldGameplay(9, false);
         if (!moved || !attacked || (initialAmmo > 0 && !ammoSpent)) {

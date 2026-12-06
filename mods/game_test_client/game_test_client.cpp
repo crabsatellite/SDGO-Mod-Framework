@@ -1442,6 +1442,41 @@ int CheckGameplayFps(const SdgoGameTestContextV1* context, uint32_t generation) 
     if (result==SDGO_GAME_TEST_PASS)complete=true;
     return result;
 }
+struct TransformActorFrame {
+    const uint8_t* actor = nullptr;
+    unsigned object = 0, form = 0;
+};
+
+bool __cdecl TransformActorStillVisible(void* opaque) {
+    const auto& binding = *static_cast<const TransformActorFrame*>(opaque);
+    __try {
+        if (*reinterpret_cast<const unsigned*>(binding.actor + 4) != binding.object ||
+            *reinterpret_cast<const int*>(binding.actor + 0x38) <= 0) return false;
+        const auto* record = *reinterpret_cast<const uint8_t*const*>(binding.actor + 0x9c4);
+        return record && *reinterpret_cast<const unsigned*>(record) == binding.form;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
+int CaptureTransformActor(const SdgoGameTestContextV1* context, const uint8_t* actor, unsigned form) {
+    static TransformActorFrame binding;
+    static bool requested = false;
+    if (!requested) {
+        const auto folder = sdgo_test::directory + L"\\visual";
+        if (!CreateDirectoryW(folder.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS)
+            return SDGO_GAME_TEST_FAIL;
+        binding = {actor, *reinterpret_cast<const unsigned*>(actor + 4), form};
+        const auto path = folder + L"\\pvp.live-form-" + std::to_wstring(form) + L".bmp";
+        if (!quietGraphics.CaptureNextFrameWhen(path.c_str(), &TransformActorStillVisible, &binding))
+            return SDGO_GAME_TEST_FAIL;
+        requested = true;
+        return SDGO_GAME_TEST_WAIT;
+    }
+    const auto result = quietGraphics.CaptureFrameResult();
+    if (result == E_PENDING) return SDGO_GAME_TEST_WAIT;
+    context->Assert(SUCCEEDED(result), "native backbuffer captured while the final form was still alive and bound");
+    return SUCCEEDED(result) ? SDGO_GAME_TEST_PASS : SDGO_GAME_TEST_FAIL;
+}
+
 int __cdecl AiSpawn(const SdgoGameTestContextV1* context) {
     SdgoPvpAiClientSnapshotV1 snapshot{};
     if (!context->tick) motionSamples.clear();
@@ -1483,7 +1518,8 @@ int __cdecl AiSpawn(const SdgoGameTestContextV1* context) {
     // Keep read-only AI motion samples while a longer native transformation /
     // complete-primary-fire probe runs. Its completion must not be the first
     // motion sample taken after the existing AI readiness deadline.
-    const int transformProbe = apsalus_probe::Poll(context, sdgo_test::api, sdgo_test::mod, scoreboardInput);
+    const int transformProbe = apsalus_probe::Poll(context, sdgo_test::api, sdgo_test::mod, scoreboardInput,
+                                                    captureNativeFrames ? &CaptureTransformActor : nullptr);
     if (transformProbe != SDGO_GAME_TEST_PASS) return transformProbe;
     if (context->elapsed_ms < 4000 || context->tick < 120 || ((!ready || !moved) && context->elapsed_ms < 30000)) return SDGO_GAME_TEST_WAIT;
     const int fpsResult=CheckGameplayFps(context,snapshot.received_battle_start_count);
@@ -7233,7 +7269,8 @@ void RegisterPlannedCases() {
         if (automaticMask > 0 && automaticMask <= 0xffff)
             for (auto mask = static_cast<unsigned>(automaticMask); mask; mask &= mask - 1) ++autoSteps;
         if (steps >= 1 && steps <= 16) for (auto& test : plannedCases)
-            if (test.poll == &AiSpawn) test.timeout_ms = 60000u + 15000u * static_cast<unsigned>(steps) + 110000u * autoSteps;
+            if (test.poll == &AiSpawn) test.timeout_ms = 60000u + 15000u * static_cast<unsigned>(steps) + 110000u * autoSteps +
+                (sdgo_test::api->SettingInt(sdgo_test::mod,"UnitTransformRespawn",0) ? 85000u : 0u);
     }
     provider.count = static_cast<uint32_t>(plannedCases.size());
     provider.cases = plannedCases.data();

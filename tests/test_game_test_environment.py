@@ -398,6 +398,16 @@ class CandidateAdmissionTests(unittest.TestCase):
             with self.subTest(auto_steps=auto_steps), self.assertRaises(self.gt.GameTestError):
                 self.fixture.prepare('invalid-automatic-path', play_unit_uid=17, unit_transform_steps=3,
                                      unit_transform_path=(101, 103, 102, 101), unit_transform_auto_steps=auto_steps)
+        self.transform_sdk('0.1.50')
+        with self.assertRaisesRegex(self.gt.GameTestError, 'requires an automatic path and native frame capture'):
+            self.fixture.prepare('respawn-without-frames', play_unit_uid=17, unit_transform_steps=3,
+                                 unit_transform_path=(101, 103, 102, 101), unit_transform_auto_steps=(1,),
+                                 unit_transform_respawn=True)
+        life = self.fixture.prepare('native-life-proof', play_unit_uid=17, unit_transform_steps=3,
+                                    unit_transform_path=(101, 103, 102, 101), unit_transform_auto_steps=(1,),
+                                    unit_transform_respawn=True, capture_native_frames=True)
+        self.assertIn(path, self.fixture.metadata(life)['client']['immutable_hashes'])
+        self.assertEqual('1', self.gt.read_ini(life / 'client' / path)['settings']['UnitTransformRespawn'])
         ordinary=self.fixture.prepare('ordinary-path');config=self.gt.read_ini(ordinary/'client/sdgo/mods/game_test_client/mod.ini')
         self.assertEqual('0',config['settings']['UnitDirectedTransforms'])
 
