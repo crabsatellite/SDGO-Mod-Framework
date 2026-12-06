@@ -25,6 +25,17 @@
       "maximum": 20
     },
     {
+      "id": "includehighlevel",
+      "key": "IncludeHighLevel",
+      "label": "包含高等级未锁机体（优先保留最高等级）",
+      "type": "boolean",
+      "default": false,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    },
+    {
       "id": "sortafterexchange",
       "key": "SortAfterExchange",
       "label": "回收后整理机库",
@@ -66,7 +77,7 @@
       "key": "MaxSlots",
       "label": "机库读取上限",
       "type": "integer",
-      "default": 1200,
+      "default": 6000,
       "file": "mod.ini",
       "section": "settings",
       "audience": "developer",

@@ -128,5 +128,17 @@ int main() {
     const auto giftWire=Packet({Operation::Claim,Tab::Gifts,0,gift});assert(giftWire.size()==18 && giftWire[0]==0x30 && giftWire[1]==6 && giftWire[9]==0xF0 && giftWire[17]==0x87);
     assert(Packet({Operation::List,Tab::Items,254,{}})[6]==255);
     bool rejected=false;try{Packet({Operation::List,Tab::Gifts,255,{}});}catch(const std::exception&){rejected=true;}assert(rejected);
+    // Unresolved claim timeouts reconcile cleanly via a fresh native list page or Reset().
+    {auto s=Items(2);Batch b;b.Start(Tab::Items,7,2,5000,0);
+     while(!b.Waiting(Operation::Claim)){s.Pump(b,100);if(!b.Waiting(Operation::Claim))s.Answer(b);}
+     b.Tick(100,10000);b.Tick(20000,10000);assert(b.phase()==Phase::Unknown && b.Outstanding());
+     assert(b.ReconcileList(Tab::Items,0,{{s.rewards[1].key,false}}));
+     assert(b.phase()==Phase::Stopped && b.completed()==1 && !b.Outstanding());
+     b.Reset();assert(b.phase()==Phase::Idle && !b.Outstanding());}
+    {auto s=Gifts(2);Batch b;b.Start(Tab::Gifts,7,2,5000,0);
+     while(!b.Waiting(Operation::Claim)){s.Pump(b,100);if(!b.Waiting(Operation::Claim))s.Answer(b);}
+     b.Tick(100,10000);b.Tick(20000,10000);assert(b.phase()==Phase::Unknown);
+     assert(b.ReconcileList(Tab::Gifts,0,{{s.rewards[0].key,false},{s.rewards[1].key,false}}));
+     assert(b.phase()==Phase::Stopped && b.completed()==0 && !b.Outstanding());}
     std::cout<<"STORAGE CLAIM MODEL PASSED: whole tab page by page, back-to-back preflights/claims, out-of-order answers, skipped refusals/selections, stop/timeout/disconnect without retries, page ranges, limits and native wire layouts\n";
 }

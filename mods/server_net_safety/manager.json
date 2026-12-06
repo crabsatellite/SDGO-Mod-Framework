@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "distribution": "public",
+  "id": "server_net_safety",
+  "title": "服务端网络缓冲池与解包线程安全修复",
+  "category": "fixes",
+  "hosts": [
+    "agent",
+    "world"
+  ],
+  "presentation": "automatic_fix",
+  "description": "修复 AgentServer 与 WorldServer 多线程并发收发包时的全局缓冲池竞争与 Agent 解包缓冲区串写问题。",
+  "mechanism": "使用独占读写锁序列化 AllocSendBuffer/FreeSendBuffer 对全局缓冲池向量的访问；在 AgentServer 中为每个工作线程分配独立的线程局部解包缓冲区，避免多玩家同时操作保管库/机库时互相覆盖解密缓冲并防止堆破坏崩溃。",
+  "settings": []
+}

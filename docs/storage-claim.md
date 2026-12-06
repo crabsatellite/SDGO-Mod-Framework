@@ -35,7 +35,7 @@ Progress and results are shown directly on the **`一键领取`** button without
 | **`已领 N · 余 L`** | Finished with `N` claimed and `L` remaining (both refused and choice-required items) |
 | **`已领 N · 达上限`** / **`已领 N · 页数过多`** | Stopped after reaching the per-batch limit or native page limit; click again for another round |
 | **`先处理赠礼`** | Gift-prompt or recipient dialog must be resolved first |
-| **`结果待确认`** | Connection/reply was not confirmed; wait or re-login to verify before starting another batch |
+| **`结果待确认`** | Connection/reply timed out; native tab switches, paging, manual claims, and closing remain unblocked, and fresh list replies or reopening Storage reconcile state automatically |
 | **`回大厅领取`** | Return to the lobby before claiming |
 
 ## Installation & settings

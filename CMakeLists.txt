@@ -731,8 +731,10 @@ sdgo_add_mod(room_titles_server SERVER DESCRIPTION "extended room titles (Battle
              LIBS room_metadata_common bcrypt)
 
 sdgo_add_mod(new_account_profile SERVER DESCRIPTION "new-account starter currency and rank" SOURCES mods/new_account_profile/new_account_profile.cpp LIBS ole32 oleaut32 uuid FILES config.example.ini)
-sdgo_add_mod(hangar_capacity SERVER DESCRIPTION "automatic native 1200-slot hangar"
+sdgo_add_mod(hangar_capacity SERVER DESCRIPTION "automatic native expandable hangar"
              SOURCES mods/hangar_capacity/hangar_capacity.cpp LIBS ole32 oleaut32 uuid)
+sdgo_add_mod(server_net_safety SERVER DESCRIPTION "server network buffer pool and Agent decrypt thread safety"
+             SOURCES mods/server_net_safety/server_net_safety.cpp)
 
 sdgo_add_mod(collection_capsule SERVER DESCRIPTION "never-acquired base-form capsule machine"
              SOURCES mods/collection_capsule/collection_capsule.cpp LIBS ole32 oleaut32 uuid FILES config.example.ini)
@@ -2123,6 +2125,11 @@ if(BUILD_TESTING)
             -Config "$<CONFIG>" -BuildDir "${CMAKE_BINARY_DIR}")
         set_tests_properties(room_titles_agent_offline PROPERTIES TIMEOUT 90)
     endif()
+    add_executable(server_net_safety_test tests/server_net_safety_test.cpp)
+    target_link_libraries(server_net_safety_test PRIVATE sdgo_api)
+    sdgo_strict(server_net_safety_test)
+    add_test(NAME server_net_safety_offline COMMAND server_net_safety_test)
+    set_tests_properties(server_net_safety_offline PROPERTIES TIMEOUT 30)
     set(SDGO_ROOM_TITLE_NATIVE_HOST "" CACHE FILEPATH "Optional known BattleServer for bounded constructor fixture")
     set(SDGO_ROOM_TITLE_NATIVE_CLIENT "" CACHE FILEPATH "Optional known GOnline for isolated native input-limit replay")
     if(SDGO_ROOM_TITLE_NATIVE_CLIENT)

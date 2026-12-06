@@ -219,7 +219,9 @@ bool Attach(void* self){__try{return AttachUnsafe(self);}__except(EXCEPTION_EXEC
 void __fastcall Init(void* self,void*) {
     if(g_timer){KillTimer(nullptr,g_timer);g_timer=0;}g_timerObserved=false;
     if(g_service)g_extensions.PageDetach(g_service);
-    if(g_batch.Busy())g_batch.Stop(Reason::Changed);g_armed=false;g_ui.Detach();
+    if(g_batch.Busy())g_batch.Stop(Reason::Changed);
+    else if(g_batch.phase()==Phase::Unknown)g_batch.Reset();
+    g_armed=false;g_ui.Detach();
     g_init(self);g_service=self;g_thread=GetCurrentThreadId();
     ++g_generation;
     g_extensions.PageAttach(self,Read<void*>(self,0x70));
@@ -258,10 +260,12 @@ uint32_t HandleUI(void* handler,void* self,uint32_t event,uintptr_t second,void*
                 g_api->Log(g_mod,SDGO_LOG_INFO,"storage claim batch started: tab %d",static_cast<int>(tab));
             PumpUnsafe();DisplayState();return 0;
         }
-        // The close buttons still work. Mutating rows, tab changes and native
-        // pagination cannot race a batch; a stopped batch restores native input.
+        // The close buttons still work. During an active batch (Busy), tab switches,
+        // pagination and manual claims are blocked to avoid racing. Once a batch is in
+        // Phase::Unknown (stale/unconfirmed claim), native navigation and manual UI remain
+        // usable so players can switch tabs, re-query pages or close without restarting.
         const bool close=event==0x101 && (control==Read<void*>(self,0x9C) || control==Read<void*>(self,0xA0));
-        if(g_batch.Busy() || g_batch.Outstanding()) {
+        if(g_batch.Busy() || (g_batch.Outstanding() && g_batch.phase()!=Phase::Unknown)) {
             if(!close)return 0;
             g_batch.Stop(Reason::Cancelled);
         }
@@ -361,6 +365,16 @@ uint32_t PacketUnsafe(void* self,uintptr_t a,uintptr_t b,uintptr_t c,uint32_t co
     }else if(claim) {
         if(g_batch.ClaimReply(ReplyKey(tab,data,g_batch.pending(),tab==Tab::Gifts),true))RecordTestReply();
     }
+    else if(self==g_service && g_batch.phase()==Phase::Unknown && (op==0x7BD || op==0x7BE)) {
+        const auto freshTab=CurrentTab();
+        if(freshTab==g_batch.tab()) {
+            uint32_t total=0;const auto entries=Snapshot(self,freshTab,total);
+            if(g_batch.ReconcileList(freshTab,Read<uint32_t>(self,0x160),entries)) {
+                RecordTestReply();
+                DisplayState();
+            }
+        }
+    }
     else if(owned) {
         const bool error=g_batch.Waiting(Operation::List) && op==(tab==Tab::Items?0x8AF:0x8B0);
         if(error){g_error=Read<uint16_t>(data,6);g_batch.Reject();RecordTestReply();}
@@ -443,7 +457,7 @@ static int StorageGameTestAction(
     if(!runHash || runHash!=SyncTestObserver())return 0;
     if(action==SDGO_STORAGE_GAME_TEST_ACTION_CLOSE) {
         if(!g_thread || GetCurrentThreadId()!=g_thread || !g_service || !g_ui.Owns(g_service) ||
-           !Available() || g_batch.Busy() || g_batch.Outstanding() || g_busy(g_service))return 0;
+           !Available() || g_batch.Busy() || (g_batch.Outstanding() && g_batch.phase()!=Phase::Unknown) || g_busy(g_service))return 0;
         uint8_t* close=nullptr;
         for(const auto offset:{0x9Cu,0xA0u}) {
             auto* candidate=Read<uint8_t*>(g_service,offset);
