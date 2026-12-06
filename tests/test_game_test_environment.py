@@ -373,6 +373,19 @@ class CandidateAdmissionTests(unittest.TestCase):
         options.append({'unit_transform_steps':3})
         for row in options:
             with self.subTest(row=row),self.assertRaises(self.gt.GameTestError):self.fixture.prepare('bad-directed-path',**row)
+        with self.assertRaisesRegex(self.gt.GameTestError, 'require GameTest client 0.1.48'):
+            self.fixture.prepare('old-explicit-transform', play_unit_uid=17, unit_transform_steps=3,
+                                 unit_transform_path=(101, 103, 102, 101))
+        self.transform_sdk('0.1.48')
+        explicit = self.fixture.prepare('explicit-directed-path', play_unit_uid=17, unit_transform_steps=3,
+                                        unit_transform_path=(101, 103, 102, 101))
+        path = 'sdgo/mods/game_test_client/mod.ini'
+        self.assertIn(path, self.fixture.metadata(explicit)['client']['immutable_hashes'])
+        self.assertEqual('101,103,102,101', self.gt.read_ini(explicit / 'client' / path)['settings']['UnitTransformExpectedPath'])
+        for invalid in ((101, 102), (101, 102, 102, 101), (True, 102, 103, 101), [101, 102, 103, 101]):
+            with self.subTest(path=invalid), self.assertRaises(self.gt.GameTestError):
+                self.fixture.prepare('invalid-explicit-path', play_unit_uid=17, unit_transform_steps=3,
+                                     unit_transform_path=invalid)
         ordinary=self.fixture.prepare('ordinary-path');config=self.gt.read_ini(ordinary/'client/sdgo/mods/game_test_client/mod.ini')
         self.assertEqual('0',config['settings']['UnitDirectedTransforms'])
 

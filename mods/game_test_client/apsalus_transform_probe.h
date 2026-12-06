@@ -39,6 +39,7 @@ inline int Poll(const SdgoGameTestContextV1* context, const SdgoApi* api, SdgoMo
     static unsigned issued = 0, completed = 0, initialId = 0, lastMode = ~0u, lastId = 0;
     static unsigned issuedBank = 0;
     static sdgo_test::transforms::Path path{};
+    static bool expectsNotice = false;
     static uint64_t issuedAt = 0;
     static uint64_t admissionAt = 0, lastRequestAt = 0, deniedObservationAt = 0;
     static unsigned controlsVerified = 0;
@@ -93,16 +94,25 @@ inline int Poll(const SdgoGameTestContextV1* context, const SdgoApi* api, SdgoMo
         unsigned initialTarget=0;std::memcpy(&initialTarget,spec+316,4);
         const bool self=initialTarget==id&&!directed&&!legacy;
         const char* error=nullptr;
-        if(configured<1||configured>static_cast<int>(sdgo_test::transforms::MaxSteps)||
-            !sdgo_test::transforms::Build(id,static_cast<unsigned>(configured),!directed||legacy,
-                [&](unsigned identity){const unsigned char* raw=nullptr;
-                    return lookup(grid(),&raw,identity,2,0)&&raw?sdgo_test::transforms::Record{raw,4976}:sdgo_test::transforms::Record{};
-                },path,error,self)){
+        char expected[190]{};
+        if (directed) api->SettingString(mod, "UnitTransformExpectedPath", "", expected, sizeof(expected));
+        const auto readRecord = [&](unsigned identity) {
+            const unsigned char* raw = nullptr;
+            return lookup(grid(), &raw, identity, 2, 0) && raw
+                ? sdgo_test::transforms::Record{raw, 4976} : sdgo_test::transforms::Record{};
+        };
+        expectsNotice = expected[0] != 0;
+        const auto steps = static_cast<unsigned>(configured);
+        const bool valid = expected[0]
+            ? sdgo_test::transforms::BuildExpected(expected, id, steps, readRecord, path, error)
+            : sdgo_test::transforms::Build(id, steps, !directed || legacy, readRecord, path, error, self);
+        if (!valid) {
             context->Assert(0,error?error:"native transform path step count is outside 1..16");return SDGO_GAME_TEST_FAIL;
         }
         initialId=id;
         for(unsigned i=0;i<path.steps;++i){char message[160];
-            sprintf_s(message,"native transform path step=%u source=%u target=%u field=316",i+1,path.ids[i],path.ids[i+1]);
+            sprintf_s(message,"native transform path step=%u source=%u target=%u %s",i+1,path.ids[i],path.ids[i+1],
+                      expected[0] ? "sealed-expectation" : "field=316");
             context->Observe(message);
         }
     }
@@ -206,6 +216,11 @@ inline int Poll(const SdgoGameTestContextV1* context, const SdgoApi* api, SdgoMo
         reinterpret_cast<NativeTick>((*reinterpret_cast<void***>(move))[1])(move,unit+0xdc0);
         if (mode == 0 && completed<path.steps && id == path.ids[completed+1] &&
             (path.ids[completed]!=path.ids[completed+1] || unit[0xe34]!=issuedBank)) {
+            if (expectsNotice && !packetObserver.SawExpectedNotice()) {
+                if (context->elapsed_ms - issuedAt <= 3000) return SDGO_GAME_TEST_WAIT;
+                context->Assert(0, "the new form became visible without its expected original server notice");
+                return SDGO_GAME_TEST_FAIL;
+            }
             ++completed;
             char message[192];sprintf_s(message,"native transform committed step=%u expected=%u actual=%u mode=%u bank=%u",completed,path.ids[completed],id,mode,unit[0xe34]);
             context->Observe(message);
@@ -223,6 +238,11 @@ inline int Poll(const SdgoGameTestContextV1* context, const SdgoApi* api, SdgoMo
         lastRequestAt=context->elapsed_ms;
         if(!admissionAt)admissionAt=context->elapsed_ms;
         const unsigned previousBank=unit[0xe34];
+        if (expectsNotice) {
+            std::uint32_t pilot = 0;
+            std::memcpy(&pilot, unit + 0x2b68, sizeof(pilot));
+            packetObserver.ExpectNotice(pilot, path.ids[completed + 1]);
+        }
         const unsigned result = request(move);
         // AL is the native admission result. A denied local request has not
         // started a transformation; wait for normal reload/cooldown/eligibility

@@ -3592,6 +3592,7 @@ def prepare(
     apsalus_roundtrip: bool = False,
     unit_transform_roundtrip: bool = False,
     unit_transform_steps: int | None = None,
+    unit_transform_path: tuple[int, ...] | None = None,
     capture_native_frames: bool = False,
     fps_gameplay_cap: int | None = None,
     oc_allocate: str | None = None,
@@ -3753,6 +3754,12 @@ def prepare(
         raise GameTestError('native unit observation flags must be booleans')
     if apsalus_roundtrip and unit_transform_roundtrip:
         raise GameTestError('choose one native transform roundtrip profile')
+    if unit_transform_path is not None:
+        if (not isinstance(unit_transform_path, tuple) or type(unit_transform_steps) is not int or
+                len(unit_transform_path) != unit_transform_steps + 1 or
+                any(type(identity) is not int or not 1 <= identity <= 0x7fffffff for identity in unit_transform_path) or
+                any(source == target for source, target in zip(unit_transform_path, unit_transform_path[1:]))):
+            raise GameTestError('the expected native transform path must contain one valid ID per initial/target form')
     if unit_transform_steps is not None:
         if type(unit_transform_steps)is not int or not 1<=unit_transform_steps<=16:
             raise GameTestError('native directed transform steps must be an integer from 1 to 16')
@@ -3769,6 +3776,8 @@ def prepare(
         parsed=re.fullmatch(r'(\d+)\.(\d+)\.(\d+)(?:[-+].*)?',sdk)
         if not parsed or tuple(map(int,parsed.groups())) < (0,1,39):
             raise GameTestError('native transform and weapon-1 checks require GameTest client 0.1.39 or newer')
+        if unit_transform_path is not None and tuple(map(int, parsed.groups())) < (0, 1, 48):
+            raise GameTestError('explicit transform paths require GameTest client 0.1.48 or newer')
     oc_allocate = validate_oc_allocate(oc_allocate)
     if oc_allocate is not None and (mode_sequence != '1' or play_unit_uid is None or fps_cap is not None or
             any((bootstrap_only,battleship_only,gift_requests_only,deck_only,pages_only,friends_only,
@@ -4288,6 +4297,10 @@ def prepare(
         observer_config['settings']['UnitTransformRoundtrip']='1' if unit_transform_roundtrip else '0'
         observer_config['settings']['UnitDirectedTransforms']='1' if unit_transform_steps is not None else '0'
         observer_config['settings']['UnitTransformSteps']=str(unit_transform_steps or 3)
+        if unit_transform_path is not None:
+            observer_config['settings']['UnitTransformExpectedPath'] = ','.join(map(str, unit_transform_path))
+        else:
+            observer_config['settings'].pop('UnitTransformExpectedPath', None)
         observer_config['settings']['FpsGameplayCap']=str(fps_gameplay_cap or 0)
         # OC special: the native player probe charges the real SP gauge with continuous primary fire
         # and the lock action on AI targets, then selects and fires the special slot.

@@ -14,6 +14,8 @@ class TransformPackets {
     sdgo_test::transforms::Packet queue_[32]{};
     unsigned count_=0;
     bool enabled_=false;
+    std::uint32_t expectedPilot_=0, expectedTarget_=0;
+    bool expectedNotice_=false;
     void Capture(const unsigned char* raw,bool notice){
         sdgo_test::transforms::Packet record{};bool valid=false;
         __try {
@@ -42,6 +44,12 @@ public:
         const SdgoMatchAiEventsV1 sink{sizeof(sink),1,nullptr,&Packet,this};
         return attach(&sink)!=0;
     }
+    void ExpectNotice(std::uint32_t pilot, std::uint32_t target) {
+        expectedPilot_ = pilot;
+        expectedTarget_ = target;
+        expectedNotice_ = false;
+    }
+    bool SawExpectedNotice() const { return expectedNotice_; }
     void Observe(const SdgoGameTestContextV1* context){
         if(!enabled_||InterlockedCompareExchange(&lock_,1,0)!=0)return;
         sdgo_test::transforms::Packet local[32]{};const unsigned count=count_;
@@ -49,6 +57,8 @@ public:
         const LONG dropped=InterlockedExchange(&dropped_,0);InterlockedExchange(&lock_,0);
         for(unsigned i=0;i<count;++i){
             const auto& packet=local[i];char message[192];
+            if (packet.kind == 2 && packet.pilot == expectedPilot_ && packet.target == expectedTarget_)
+                expectedNotice_ = true;
             if(packet.kind==1)sprintf_s(message,"native transform reply opcode=%u error=%u",packet.opcode,packet.error);
             else sprintf_s(message,"native transform notice opcode=%u pilot=%u target=%u raw14=%u",packet.opcode,packet.pilot,packet.target,packet.raw14);
             context->Observe(message);

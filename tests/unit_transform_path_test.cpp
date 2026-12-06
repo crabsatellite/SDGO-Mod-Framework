@@ -32,6 +32,12 @@ int main(){
     Check(Build(902,2,true,lookup,path,error)&&path.ids[2]==902,"unchanged reciprocal pair is still accepted");
     Check(Build(901,MaxSteps,false,lookup,path,error)&&path.steps==MaxSteps,"bounded repeated cycles preserve every step");
     for(unsigned steps:{0u,MaxSteps+1})Check(!Build(901,steps,false,lookup,path,error),"invalid path budgets fail");
+    Check(BuildExpected("901,903,902,901",901,3,lookup,path,error)&&path.ids[1]==903&&path.ids[3]==901,
+        "explicit expectation can verify legitimate targets outside native default links");
+    for (const auto* invalid : {"902,903,902,901", "901,903,903,901", "901,903,904,901",
+                               "901,903,902,901,902", "901,0903,902,901", "901,903,902,"})
+        Check(!BuildExpected(invalid,901,3,lookup,path,error)&&!path.steps,
+            "invalid expected identities, duplicates, and step counts are rejected");
     records[903]=Unit(903,904);Check(!Build(901,3,false,lookup,path,error),"missing next form fails instead of truncating the test");
     records[903]=Unit(903,903);Check(!Build(901,3,false,lookup,path,error),"self-loop is not mistaken for a changed native form");
     Check(Build(903,2,true,lookup,path,error,true)&&path.ids[0]==903&&path.ids[1]==903&&path.ids[2]==903,
