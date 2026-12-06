@@ -1,9 +1,12 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <tuple>
+#include <unordered_map>
 
 #include "combat_mechanics_gate.h"
 #include "sdgo/native_unit_form_bank.h"
@@ -31,6 +34,41 @@ void* g_fangHitOrig = nullptr;
 void* g_fangHitCont = nullptr;
 void* g_fangUpdateOrig = nullptr;
 void* g_fangUpdateCont = nullptr;
+void* g_hullDamageOrig = nullptr;
+
+struct ServerUnitKey {
+    const void* room = nullptr;
+    const void* slot = nullptr;
+    std::uint32_t rootUnitId = 0;
+
+    bool operator==(const ServerUnitKey& other) const noexcept {
+        return room == other.room && slot == other.slot && rootUnitId == other.rootUnitId;
+    }
+};
+
+struct ServerUnitKeyHash {
+    std::size_t operator()(const ServerUnitKey& key) const noexcept {
+        const auto h1 = reinterpret_cast<std::uintptr_t>(key.room);
+        const auto h2 = reinterpret_cast<std::uintptr_t>(key.slot);
+        return h1 ^ (h2 * 1315423911u) ^ (static_cast<std::size_t>(key.rootUnitId) * 2654435761u);
+    }
+};
+
+struct ServerMantleState {
+    std::uint32_t remainingCapacity = 0;
+    std::uint32_t lastPostHitHp = 0;
+    bool initialized = false;
+};
+
+struct ServerHpLockState {
+    std::uint32_t lastObservedHp = 0;
+    bool initialized = false;
+    bool lockedThisLife = false;
+};
+
+SRWLOCK g_gateLock = SRWLOCK_INIT;
+std::unordered_map<ServerUnitKey, ServerMantleState, ServerUnitKeyHash> g_serverMantles;
+std::unordered_map<ServerUnitKey, ServerHpLockState, ServerUnitKeyHash> g_serverHpLocks;
 
 template <typename T>
 T ReadPtrAt(std::uintptr_t addr) {
@@ -245,6 +283,157 @@ __declspec(naked) void FangUpdateAmmoCheckSite() {
     }
 }
 
+struct HullSiteFrame {
+    const void* room = nullptr;
+    const void* slot = nullptr;
+    std::uint32_t pilotId = 0;
+    std::uint32_t rootUnitId = 0;
+    std::uint32_t activeUnitId = 0;
+    std::uint32_t hp = 0;
+    std::uint32_t maxHp = 0;
+    std::uint32_t postShieldDamage = 0;
+    std::uint32_t instantKill = 0;
+    std::uint8_t rangeType = 0;
+    std::uint8_t hitType = 0;
+};
+
+bool TryReadHullSite(std::uintptr_t ebpVal, HullSiteFrame& out) {
+    out = {};
+    if (!ebpVal) return false;
+    __try {
+        out.room = ReadPtrAt<const void*>(ebpVal - 0x480);
+        const auto* pilot = ReadPtrAt<const std::uint8_t*>(ebpVal - 0x240);
+        const auto* targetUnit = ReadPtrAt<const std::uint8_t*>(ebpVal - 0x21C);
+        const auto* formBank = ReadPtrAt<const std::uint8_t*>(ebpVal - 0x224);
+        const auto* weaponDef = ReadPtrAt<const std::uint8_t*>(ebpVal + 0x14);
+        if (!out.room || !pilot || !targetUnit || !formBank) return false;
+        out.pilotId = sdgo::unit_forms::Read32(pilot);
+        out.rootUnitId = sdgo::unit_forms::Read32(targetUnit);
+        out.hp = sdgo::unit_forms::Read32(targetUnit + 0x34);
+        out.maxHp = sdgo::unit_forms::Read32(targetUnit + 0x38);
+        out.activeUnitId = sdgo::unit_forms::Read32(formBank);
+        out.postShieldDamage = ReadPtrAt<std::uint32_t>(ebpVal + 0x20);
+        out.instantKill = ReadPtrAt<std::uint32_t>(ebpVal + 0x2C);
+        out.slot = targetUnit;
+        if (weaponDef) {
+            out.rangeType = weaponDef[0x38];
+            out.hitType = weaponDef[0x39];
+        }
+        return out.rootUnitId != 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool TryWriteHullDamage(std::uintptr_t ebpVal, std::uint32_t value) {
+    __try {
+        WritePtrAt<std::uint32_t>(ebpVal + 0x20, value);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool TryReadServerSlotLockContext(const void* room, std::uint32_t humanIndex, const void* expectedSlot,
+                                  std::uint32_t ownerId, std::uint32_t& rootUnitId,
+                                  std::uint32_t& currentUnitId, std::uint32_t& hp, std::uint32_t& maxHp) {
+    rootUnitId = 0;
+    currentUnitId = 0;
+    hp = 0;
+    maxHp = 0;
+    if (!room || !expectedSlot || humanIndex >= 12 || (ownerId & 0x80000000u)) return false;
+    __try {
+        const auto* slot = static_cast<const std::uint8_t*>(expectedSlot);
+        rootUnitId = sdgo::unit_forms::Read32(slot);
+        hp = sdgo::unit_forms::Read32(slot + 0x34);
+        maxHp = sdgo::unit_forms::Read32(slot + 0x38);
+        const std::uint32_t active = sdgo::unit_forms::Read32(slot + 0x60);
+        if (active > 1) return false;
+        currentUnitId = sdgo::unit_forms::Read32(slot + 0x64u + static_cast<std::size_t>(active) * 0x2F0u);
+        return rootUnitId != 0 && currentUnitId != 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool IsBeamWeaponServer(std::uint8_t rangeType, std::uint8_t hitType) {
+    return hitType == 3 && (rangeType == 2 || rangeType == 3 || rangeType == 4);
+}
+
+void __cdecl ProcessHullDamageSite(std::uintptr_t ebpVal) {
+    if (g_bundle.abcMantleRules.empty() && g_bundle.hpFormLockRules.empty()) return;
+    HullSiteFrame f{};
+    if (!TryReadHullSite(ebpVal, f)) return;
+
+    const ServerUnitKey key{f.room, f.slot, f.rootUnitId};
+    std::uint32_t finalDamage = f.postShieldDamage;
+
+    const auto* mantleRule = g_bundle.FindAbcMantle(f.activeUnitId);
+    const auto* lockRule = g_bundle.FindHpFormLock(f.rootUnitId);
+    if (!mantleRule && !lockRule) return;
+
+    const bool npcSuicide = f.instantKill != 0 && (f.pilotId & 0x80000000u) != 0;
+    const bool isBeam = IsBeamWeaponServer(f.rangeType, f.hitType);
+
+    AcquireSRWLockExclusive(&g_gateLock);
+    if (mantleRule) {
+        ServerMantleState& mState = g_serverMantles[key];
+        const bool respawned =
+            !mState.initialized ||
+            (mState.lastPostHitHp == 0 && f.hp > 0) ||
+            (f.maxHp > 0 && f.hp == f.maxHp && mState.lastPostHitHp < f.maxHp);
+        if (respawned) {
+            mState.remainingCapacity = mantleRule->maxCapacity;
+            mState.initialized = true;
+        }
+        if (f.instantKill == 0 && f.postShieldDamage > 0) {
+            const AbcMantleDamageDecision d = ComputeServerAbcMantleHullDamage(
+                mantleRule, mState.remainingCapacity, isBeam, f.postShieldDamage);
+            mState.remainingCapacity = d.newRemainingCapacity;
+            finalDamage = d.finalHullDamage;
+        }
+        mState.lastPostHitHp = npcSuicide ? 0 : (f.hp > finalDamage ? f.hp - finalDamage : 0);
+    }
+    if (lockRule) {
+        ServerHpLockState& lState = g_serverHpLocks[key];
+        const std::uint32_t postHp = npcSuicide ? 0 : (f.hp > finalDamage ? f.hp - finalDamage : 0);
+        const bool respawned =
+            !lState.initialized ||
+            (lState.lastObservedHp == 0 && f.hp > 0) ||
+            (f.maxHp > 0 && f.hp == f.maxHp && lState.lastObservedHp < f.maxHp);
+        if (respawned) {
+            lState.lockedThisLife = false;
+            lState.initialized = true;
+        }
+        if (postHp == 0) {
+            lState.lockedThisLife = false;
+        } else if (f.maxHp > 0 &&
+                   static_cast<std::uint64_t>(postHp) * 100ull <=
+                       static_cast<std::uint64_t>(f.maxHp) * static_cast<std::uint64_t>(lockRule->thresholdPercent)) {
+            lState.lockedThisLife = true;
+        }
+        lState.lastObservedHp = postHp;
+    }
+    ReleaseSRWLockExclusive(&g_gateLock);
+
+    if (finalDamage != f.postShieldDamage && f.instantKill == 0) {
+        TryWriteHullDamage(ebpVal, finalDamage);
+    }
+}
+
+__declspec(naked) void HullDamageSite() {
+    __asm {
+        pushfd
+        pushad
+        push ebp
+        call ProcessHullDamageSite
+        add esp, 4
+        popad
+        popfd
+        jmp dword ptr [g_hullDamageOrig]
+    }
+}
+
 } // namespace
 
 bool CanAuthorizeChargedRangedWeapon(const sdgo::combat_mechanics::CombatMechanicsBundle& bundle,
@@ -291,6 +480,94 @@ bool CanAuthorizeFangVolleyIndex(const sdgo::combat_mechanics::CombatMechanicsBu
     return static_cast<std::uint32_t>(fangIndex) < limit;
 }
 
+AbcMantleDamageDecision ComputeServerAbcMantleHullDamage(
+    const sdgo::combat_mechanics::AbcMantleRule* rule,
+    std::uint32_t remainingCapacity,
+    bool isBeamWeapon,
+    std::uint32_t postShieldHullDamage) {
+
+    AbcMantleDamageDecision out{};
+    out.newRemainingCapacity = remainingCapacity;
+    out.finalHullDamage = postShieldHullDamage;
+    out.mantleActiveBeforeHit = remainingCapacity > 0;
+    if (!rule || !isBeamWeapon || remainingCapacity == 0 || postShieldHullDamage == 0) {
+        return out;
+    }
+    const std::uint32_t absorbed = (std::min)(remainingCapacity, postShieldHullDamage);
+    out.absorbedDamage = absorbed;
+    out.newRemainingCapacity = remainingCapacity - absorbed;
+    out.mantleBrokenOnHit = (out.newRemainingCapacity == 0);
+    const double factor = std::clamp(static_cast<double>(rule->beamDamageFactor), 0.0, 10.0);
+    const auto scaledAbsorbed = static_cast<std::uint32_t>(std::llround(static_cast<double>(absorbed) * factor));
+    out.finalHullDamage = scaledAbsorbed + (postShieldHullDamage - absorbed);
+    return out;
+}
+
+bool EvaluateServerHpFormLockTransition(
+    const sdgo::combat_mechanics::HpFormLockRule* rule,
+    bool& lockedThisLife,
+    bool initialized,
+    std::uint32_t lastPostHitHp,
+    std::uint32_t hp,
+    std::uint32_t maxHp,
+    std::uint32_t currentUnitId,
+    std::uint32_t targetUnitId) {
+
+    if (!rule || hp == 0 || maxHp == 0) {
+        lockedThisLife = false;
+        return false;
+    }
+    const bool respawned =
+        !initialized ||
+        lastPostHitHp == 0 ||
+        (hp == maxHp && lastPostHitHp < maxHp);
+    if (respawned) {
+        lockedThisLife = false;
+    }
+    const bool lowHp =
+        static_cast<std::uint64_t>(hp) * 100ull <=
+        static_cast<std::uint64_t>(maxHp) * static_cast<std::uint64_t>(rule->thresholdPercent);
+    if (rule->lockPerLife != 0) {
+        if (lowHp) lockedThisLife = true;
+    } else {
+        lockedThisLife = lowHp;
+    }
+    return lockedThisLife &&
+           targetUnitId == rule->lowHpFormUnitId &&
+           (currentUnitId == rule->rootUnitId || currentUnitId == rule->returnFormUnitId);
+}
+
+bool IsServerHpFormTransitionBlocked(
+    const void* room,
+    std::uint32_t humanIndex,
+    const void* expectedSlot,
+    std::uint32_t ownerId,
+    std::uint32_t targetUnitId) {
+
+    if (g_bundle.hpFormLockRules.empty()) return false;
+    std::uint32_t rootUnitId = 0;
+    std::uint32_t currentUnitId = 0;
+    std::uint32_t hp = 0;
+    std::uint32_t maxHp = 0;
+    if (!TryReadServerSlotLockContext(room, humanIndex, expectedSlot, ownerId,
+                                      rootUnitId, currentUnitId, hp, maxHp)) {
+        return false;
+    }
+    const auto* rule = g_bundle.FindHpFormLock(rootUnitId);
+    if (!rule) return false;
+
+    const ServerUnitKey key{room, expectedSlot, rootUnitId};
+    AcquireSRWLockExclusive(&g_gateLock);
+    ServerHpLockState& state = g_serverHpLocks[key];
+    const bool blocked = EvaluateServerHpFormLockTransition(
+        rule, state.lockedThisLife, state.initialized, state.lastObservedHp,
+        hp, maxHp, currentUnitId, targetUnitId);
+    state.initialized = true;
+    state.lastObservedHp = hp;
+    ReleaseSRWLockExclusive(&g_gateLock);
+    return blocked;
+}
+
 bool InstallCombatMechanicsGate(const SdgoApi* api, SdgoMod* mod,
                                 const std::wstring& authorityPath,
                                 std::string& error) {
@@ -335,7 +612,9 @@ bool InstallCombatMechanicsGate(const SdgoApi* api, SdgoMod* mod,
         !api->HookSite(mod, "unit_catalog_server.fang_hit_ammo_check",
                        reinterpret_cast<void*>(&FangHitAmmoCheckSite), &g_fangHitOrig) ||
         !api->HookSite(mod, "unit_catalog_server.fang_update_ammo_check",
-                       reinterpret_cast<void*>(&FangUpdateAmmoCheckSite), &g_fangUpdateOrig)) {
+                       reinterpret_cast<void*>(&FangUpdateAmmoCheckSite), &g_fangUpdateOrig) ||
+        !api->HookSite(mod, "unit_catalog_server.hull_damage_site",
+                       reinterpret_cast<void*>(&HullDamageSite), &g_hullDamageOrig)) {
         error = "failed to install BattleServer combat mechanics site hooks";
         return false;
     }

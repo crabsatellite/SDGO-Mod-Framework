@@ -95,7 +95,8 @@ def encode(
             FANG_VOLLEY_STRUCT.pack(unit_id, weapon_id, volley_count, block_relaunch, hijackable, 0)
         )
 
-    seen_abc: set[int] = set()
+    seen_abc: dict[tuple[int, bytes], tuple[int, float]] = {}
+    unit_abc_params: dict[int, tuple[int, float]] = {}
     for rule in abc_mantle_rules:
         unit_id = int(rule["unit_id"])
         max_capacity = int(rule["max_capacity"])
@@ -105,9 +106,13 @@ def encode(
             raise ValueError("invalid abc_mantle rule")
         if len(node_raw) >= 32:
             raise ValueError("abc_mantle cloak_node_name exceeds 31 ASCII bytes")
-        if unit_id in seen_abc:
+        if (unit_id, node_raw) in seen_abc:
             raise ValueError("duplicate abc_mantle rule")
-        seen_abc.add(unit_id)
+        params = (max_capacity, beam_factor)
+        if unit_id in unit_abc_params and unit_abc_params[unit_id] != params:
+            raise ValueError("conflicting abc_mantle rule")
+        unit_abc_params[unit_id] = params
+        seen_abc[(unit_id, node_raw)] = params
         chunks.append(
             ABC_MANTLE_STRUCT.pack(
                 unit_id, max_capacity, beam_factor, node_raw + b"\x00" * (32 - len(node_raw))

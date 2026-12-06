@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -30,6 +31,19 @@ using UnitListEnsureFn = void*(__cdecl*)();
 using UnitByPilotIdFn = void*(__cdecl*)(std::uint32_t pilotId);
 using PilotIdLookupFn = std::uint32_t(__thiscall*)(void* playerManager, std::uint32_t slotOrId);
 using NtfStealFunnelFn = std::uint32_t(__cdecl*)(void* packet);
+using UnitOnHitFn = int(__thiscall*)(void* unit, void* hitMsg);
+using FormSendFn = void(__thiscall*)(void* move, void* action);
+
+struct Msvc9Wstring {
+    union {
+        wchar_t buf[8];
+        const wchar_t* ptr;
+    } bx{};
+    std::uint32_t size = 0;
+    std::uint32_t res = 7;
+};
+static_assert(sizeof(Msvc9Wstring) == 24, "Unexpected MSVC9 wstring size");
+using ModelFindNodeFn = void*(__thiscall*)(void* model, const Msvc9Wstring* name);
 
 constexpr std::uintptr_t kFsmIdleStateOffset = 0x20;
 constexpr std::uintptr_t kFsmStateOffset = 0x04;
@@ -47,14 +61,42 @@ constexpr std::uintptr_t kInputRepeatOffset = 0x1B;
 
 constexpr std::uintptr_t kUnitSceneObjOffset = 0x08;
 constexpr std::uintptr_t kUnitDeadByteOffset = 0x1C;
+constexpr std::uintptr_t kUnitModelOffset = 0x34;
 constexpr std::uintptr_t kUnitHpOffset = 0x38;
+constexpr std::uintptr_t kUnitMaxHpOffset = 0x3C;
 constexpr std::uintptr_t kUnitRecordOffset = 0x9C4;
+constexpr std::uintptr_t kUnitMoveOffset = 0x9C8;
+constexpr std::uintptr_t kUnitAttackOffset = 0x9CC;
 constexpr std::uintptr_t kUnitHurtStateOffset = 0x9D8;
+constexpr std::uintptr_t kUnitSkill1Offset = 0xABC;
+constexpr std::uintptr_t kUnitSkill2Offset = 0xAC0;
 constexpr std::uintptr_t kUnitTeamOffset = 0xE34;
+constexpr std::uintptr_t kUnitAltBankFlagOffset = 0xE34;
 constexpr std::uintptr_t kUnitPilotSlotOffset = 0x2B68;
 constexpr std::uintptr_t kUnitFangVecBeginOffset = 0x2D70;
 constexpr std::uintptr_t kUnitFangVecEndOffset = 0x2D74;
 constexpr std::uintptr_t kUnitLocalFlagOffset = 0x31E9;
+
+constexpr std::uintptr_t kAttackStdBankOffset = 0x24C;
+constexpr std::uintptr_t kAttackAltBankOffset = 0x56C;
+constexpr std::uintptr_t kAttackSlotStride = 0xC8;
+
+constexpr std::uintptr_t kUnitRecordTransformOffset = 0x13C;
+constexpr std::uintptr_t kMoveOwnerOffset = 0x21C;
+
+constexpr std::uintptr_t kSkillDefPtrOffset = 0x08;
+constexpr std::uintptr_t kSkillActiveByteOffset = 0x3C;
+
+constexpr std::uintptr_t kWeaponRangeTypeOffset = 0x6A;
+constexpr std::uintptr_t kWeaponHitTypeOffset = 0x6B;
+constexpr std::uintptr_t kWeaponDamageSizeOffset = 0x6C;
+constexpr std::uintptr_t kWeaponBulletRemainOffset = 0x7C;
+
+constexpr std::uintptr_t kHitMsgRangeTypeOffset = 0x19;
+constexpr std::uintptr_t kHitMsgHitTypeOffset = 0x1A;
+
+constexpr std::uintptr_t kModelNodeHiddenByteOffset = 0x108;
+constexpr ULONGLONG kAutoReturnCooldownMs = 350;
 
 constexpr std::uintptr_t kSceneObjPosXOffset = 0x88;
 
@@ -90,6 +132,10 @@ UnitListEnsureFn g_unitListEnsure = nullptr;
 UnitByPilotIdFn g_unitByPilotId = nullptr;
 PilotIdLookupFn g_pilotIdLookup = nullptr;
 NtfStealFunnelFn g_ntfStealFunnelOrig = nullptr;
+UnitOnHitFn g_unitOnHitOrig = nullptr;
+ModelFindNodeFn g_modelFindNode = nullptr;
+FormSendFn g_formSendOrig = nullptr;
+FormSendFn g_formSendSymbol = nullptr;
 
 void* g_ammoDecOrig[3]{};
 void* g_ammoDecCont[3]{};
@@ -102,6 +148,11 @@ std::unordered_map<const void*, std::uint32_t> g_pendingFangIndex;
 std::set<std::uint8_t*> g_activeFangs;
 std::set<std::uint8_t*> g_hijackRequested;
 std::set<std::uint8_t*> g_observedUnits;
+std::unordered_map<const void*, HpFormLockState> g_hpLockStates;
+std::unordered_map<const void*, ULONGLONG> g_lastAutoReturnMs;
+std::unordered_map<const void*, MantleClientState> g_mantleStates;
+std::unordered_map<const SkillWeaponScaleRule*, std::unique_ptr<std::uint8_t[]>> g_scaledWeapons;
+std::unordered_map<const SkillWeaponScaleRule*, const void*> g_scaleBaseWeapons;
 
 template <typename T>
 T ReadAt(const void* base, std::uintptr_t offset) {
@@ -127,10 +178,318 @@ bool TryReadPosition(const void* actor, float outPos[3]) {
 
 bool IsUnitAlive(const void* unit) {
     if (!unit) return false;
-    if (ReadAt<std::uint8_t>(unit, kUnitDeadByteOffset) != 0) return false;
-    if (ReadAt<std::int32_t>(unit, kUnitHpOffset) <= 0) return false;
-    if (ReadAt<std::int32_t>(unit, kUnitHurtStateOffset) == kHurtRespawn) return false;
-    return true;
+    __try {
+        if (ReadAt<std::uint8_t>(unit, kUnitDeadByteOffset) != 0) return false;
+        if (ReadAt<std::int32_t>(unit, kUnitHpOffset) <= 0) return false;
+        if (ReadAt<std::int32_t>(unit, kUnitHurtStateOffset) == kHurtRespawn) return false;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool IsBeamWeaponClient(std::uint8_t rangeType, std::uint8_t hitType) {
+    return hitType == 3 && (rangeType == 2 || rangeType == 3 || rangeType == 4);
+}
+
+bool TryReadUnitSnapshot(const void* unit, std::uint32_t& unitId, std::int32_t& hp,
+                         std::int32_t& maxHp, bool& alive, bool& local,
+                         void*& modelPtr, void*& movePtr, std::uint32_t& nativeTarget) {
+    unitId = 0;
+    hp = 0;
+    maxHp = 0;
+    alive = false;
+    local = false;
+    modelPtr = nullptr;
+    movePtr = nullptr;
+    nativeTarget = 0;
+    if (!unit) return false;
+    __try {
+        const auto* record = ReadAt<const void*>(unit, kUnitRecordOffset);
+        unitId = record ? ReadAt<std::uint32_t>(record, 0) : 0;
+        nativeTarget = record ? ReadAt<std::uint32_t>(record, kUnitRecordTransformOffset) : 0;
+        hp = ReadAt<std::int32_t>(unit, kUnitHpOffset);
+        maxHp = ReadAt<std::int32_t>(unit, kUnitMaxHpOffset);
+        alive = ReadAt<std::uint8_t>(unit, kUnitDeadByteOffset) == 0 &&
+                hp > 0 &&
+                ReadAt<std::int32_t>(unit, kUnitHurtStateOffset) != kHurtRespawn;
+        local = ReadAt<std::uint8_t>(unit, kUnitLocalFlagOffset) != 0;
+        modelPtr = ReadAt<void*>(unit, kUnitModelOffset);
+        movePtr = ReadAt<void*>(unit, kUnitMoveOffset);
+        return unitId != 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool TryReadFormSendOwner(void* move, std::uint8_t*& unit, std::uint32_t& currentId,
+                          std::uint32_t& nativeTarget, bool& local) {
+    unit = nullptr;
+    currentId = 0;
+    nativeTarget = 0;
+    local = false;
+    if (!move) return false;
+    __try {
+        unit = ReadAt<std::uint8_t*>(move, kMoveOwnerOffset);
+        if (!unit) return false;
+        local = ReadAt<std::uint8_t>(unit, kUnitLocalFlagOffset) != 0;
+        const auto* record = ReadAt<const void*>(unit, kUnitRecordOffset);
+        if (!record) return false;
+        currentId = ReadAt<std::uint32_t>(record, 0);
+        nativeTarget = ReadAt<std::uint32_t>(record, kUnitRecordTransformOffset);
+        return currentId != 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool TryReadHitTypes(const void* hitMsg, std::uint8_t& rangeType, std::uint8_t& hitType) {
+    rangeType = 0;
+    hitType = 0;
+    if (!hitMsg) return false;
+    __try {
+        rangeType = ReadAt<std::uint8_t>(hitMsg, kHitMsgRangeTypeOffset);
+        hitType = ReadAt<std::uint8_t>(hitMsg, kHitMsgHitTypeOffset);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool TryReadSkillActive(const void* unit, std::uint32_t skillId, bool& active) {
+    active = false;
+    if (!unit || skillId == 0) return false;
+    __try {
+        for (const std::uintptr_t offset : {kUnitSkill1Offset, kUnitSkill2Offset}) {
+            const auto* skillState = ReadAt<const std::uint8_t*>(unit, offset);
+            if (!skillState) continue;
+            const auto* skillDef = ReadAt<const std::uint8_t*>(skillState, kSkillDefPtrOffset);
+            if (!skillDef || ReadAt<std::uint32_t>(skillDef, 0) != skillId) continue;
+            active = ReadAt<std::uint8_t>(skillState, kSkillActiveByteOffset) == 1;
+            return true;
+        }
+        return false;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool TrySyncSlotWeaponScale(std::uint8_t* unit, const SkillWeaponScaleRule& rule,
+                            const void* basePtr, const void* scaledPtr,
+                            bool skillActive, std::int32_t hp, std::int32_t maxHp) {
+    if (!unit || !basePtr || !scaledPtr || rule.slotIndex >= 3) return false;
+    __try {
+        auto* attack = ReadAt<std::uint8_t*>(unit, kUnitAttackOffset);
+        if (!attack) return false;
+        const std::uint16_t baseMaxAmmo = ReadAt<std::uint16_t>(basePtr, kWeaponBulletRemainOffset);
+        const std::uintptr_t activeBankOff =
+            ReadAt<std::uint8_t>(unit, kUnitAltBankFlagOffset) != 0
+                ? kAttackAltBankOffset
+                : kAttackStdBankOffset;
+        const std::uint32_t activeSlotIdx = ReadAt<std::uint32_t>(attack, kFsmSlotIndexOffset);
+        for (const std::uintptr_t bankOff : {kAttackStdBankOffset, kAttackAltBankOffset}) {
+            auto* slotPtr = attack + bankOff + static_cast<std::size_t>(rule.slotIndex) * kAttackSlotStride;
+            const void* curWeapon = ReadAt<const void*>(slotPtr, kLiveSlotWeaponPtrOffset);
+            if (curWeapon != basePtr && curWeapon != scaledPtr) continue;
+            const std::int16_t curAmmo = ReadAt<std::int16_t>(slotPtr, kLiveSlotAmmoOffset);
+            const SkillScaleTransition t = ComputeSkillScaleAmmoTransition(
+                rule, skillActive, hp, maxHp, curAmmo, baseMaxAmmo,
+                curWeapon, basePtr, scaledPtr);
+            if (t.swapWeapon && t.targetWeaponPtr) {
+                WriteAt<const void*>(slotPtr, kLiveSlotWeaponPtrOffset, t.targetWeaponPtr);
+                if (bankOff == activeBankOff && activeSlotIdx == rule.slotIndex) {
+                    WriteAt<const void*>(attack, kFsmWeaponPtrOffset, t.targetWeaponPtr);
+                }
+            }
+            if (t.updateAmmo) {
+                WriteAt<std::int16_t>(slotPtr, kLiveSlotAmmoOffset, t.newAmmo);
+            }
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void ApplyNodeVisibilitySeh(void* modelPtr, const char* nodeName, bool hidden) {
+    if (!modelPtr || !g_modelFindNode || !nodeName || nodeName[0] == '\0') return;
+    wchar_t wbuf[32]{};
+    const int converted = MultiByteToWideChar(CP_ACP, 0, nodeName, -1, wbuf, 32);
+    if (converted <= 1) return;
+    const std::uint32_t len = static_cast<std::uint32_t>(converted - 1);
+    Msvc9Wstring wstr{};
+    if (len < 8) {
+        std::memcpy(wstr.bx.buf, wbuf, (len + 1) * sizeof(wchar_t));
+        wstr.res = 7;
+    } else {
+        wstr.bx.ptr = wbuf;
+        wstr.res = len;
+    }
+    wstr.size = len;
+    __try {
+        void* node = g_modelFindNode(modelPtr, &wstr);
+        if (node) {
+            WriteAt<std::uint8_t>(node, kModelNodeHiddenByteOffset, hidden ? 1 : 0);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+void SyncMantleNodes(void* modelPtr, const std::vector<const AbcMantleRule*>& rules, bool hidden) {
+    if (!modelPtr || !g_modelFindNode) return;
+    for (const auto* rule : rules) {
+        if (rule) ApplyNodeVisibilitySeh(modelPtr, rule->cloakNodeName, hidden);
+    }
+}
+
+const void* GetOrCreateScaledWeapon(const SkillWeaponScaleRule& rule, const void*& outBasePtr) {
+    outBasePtr = nullptr;
+    AcquireSRWLockShared(&g_stateLock);
+    auto baseIt = g_scaleBaseWeapons.find(&rule);
+    auto scaledIt = g_scaledWeapons.find(&rule);
+    const void* cachedBase = (baseIt != g_scaleBaseWeapons.end()) ? baseIt->second : nullptr;
+    const void* cachedScaled = (scaledIt != g_scaledWeapons.end()) ? scaledIt->second.get() : nullptr;
+    ReleaseSRWLockShared(&g_stateLock);
+    if (cachedBase && cachedScaled) {
+        outBasePtr = cachedBase;
+        return cachedScaled;
+    }
+
+    const void* lookedUpBase = nullptr;
+    if (!g_gridData || !g_gridFind || rule.weaponId == 0) return nullptr;
+    void* grid = g_gridData();
+    if (!grid) return nullptr;
+    const std::uint8_t* record = nullptr;
+    if (!g_gridFind(grid, &record, rule.weaponId, static_cast<int>(sdgo::unit_catalog::kWeaponType), 0) ||
+        !record || ReadAt<std::uint32_t>(record, 0) != rule.weaponId) {
+        return nullptr;
+    }
+    lookedUpBase = record;
+
+    AcquireSRWLockExclusive(&g_stateLock);
+    if (g_scaledWeapons.find(&rule) == g_scaledWeapons.end()) {
+        auto copy = std::make_unique<std::uint8_t[]>(sdgo::unit_catalog::kWeaponBytes);
+        std::memcpy(copy.get(), lookedUpBase, sdgo::unit_catalog::kWeaponBytes);
+        const std::uint32_t baseDamage = ReadAt<std::uint32_t>(copy.get(), kWeaponDamageSizeOffset);
+        const std::uint16_t baseAmmo = ReadAt<std::uint16_t>(copy.get(), kWeaponBulletRemainOffset);
+        WriteAt<std::uint32_t>(copy.get(), kWeaponDamageSizeOffset, baseDamage + rule.bonusDamage);
+        WriteAt<std::uint16_t>(copy.get(), kWeaponBulletRemainOffset,
+                               static_cast<std::uint16_t>(baseAmmo + rule.bonusAmmo));
+        g_scaleBaseWeapons[&rule] = lookedUpBase;
+        g_scaledWeapons[&rule] = std::move(copy);
+    }
+    outBasePtr = g_scaleBaseWeapons[&rule];
+    const void* outScaled = g_scaledWeapons[&rule].get();
+    ReleaseSRWLockExclusive(&g_stateLock);
+    return outScaled;
+}
+
+void SyncObservedUnitMechanics(std::uint8_t* unit) {
+    if (!unit) return;
+    std::uint32_t unitId = 0;
+    std::int32_t hp = 0;
+    std::int32_t maxHp = 0;
+    bool alive = false;
+    bool local = false;
+    void* modelPtr = nullptr;
+    void* movePtr = nullptr;
+    std::uint32_t nativeTarget = 0;
+    if (!TryReadUnitSnapshot(unit, unitId, hp, maxHp, alive, local, modelPtr, movePtr, nativeTarget)) {
+        return;
+    }
+
+    if (const auto* lockRule = g_bundle.FindHpFormLock(unitId)) {
+        AcquireSRWLockExclusive(&g_stateLock);
+        HpFormLockState& lockState = g_hpLockStates[unit];
+        StepHpFormLock(lockState, lockRule, alive, hp, maxHp);
+        ReleaseSRWLockExclusive(&g_stateLock);
+    }
+
+    const auto mantleRules = g_bundle.FindAbcMantleRules(unitId);
+    if (!mantleRules.empty()) {
+        bool shouldSyncNodes = false;
+        bool nodesHidden = false;
+        AcquireSRWLockExclusive(&g_stateLock);
+        MantleClientState& mantle = g_mantleStates[unit];
+        const bool wasHidden = mantle.nodesHidden;
+        ApplyMantleHitClient(mantle, mantleRules[0], hp, maxHp, alive, false, 0);
+        if (modelPtr && (mantle.lastModelPtr != modelPtr || mantle.nodesHidden != wasHidden)) {
+            mantle.lastModelPtr = modelPtr;
+            shouldSyncNodes = true;
+            nodesHidden = mantle.nodesHidden;
+        }
+        ReleaseSRWLockExclusive(&g_stateLock);
+        if (shouldSyncNodes) {
+            SyncMantleNodes(modelPtr, mantleRules, nodesHidden);
+        }
+    }
+
+    if (alive && !g_bundle.skillWeaponScaleRules.empty()) {
+        for (const auto& scaleRule : g_bundle.skillWeaponScaleRules) {
+            if (scaleRule.unitId != unitId) continue;
+            const void* basePtr = nullptr;
+            const void* scaledPtr = GetOrCreateScaledWeapon(scaleRule, basePtr);
+            if (!basePtr || !scaledPtr) continue;
+            bool skillActive = false;
+            TryReadSkillActive(unit, scaleRule.skillId, skillActive);
+            TrySyncSlotWeaponScale(unit, scaleRule, basePtr, scaledPtr, skillActive, hp, maxHp);
+        }
+    }
+}
+
+int __fastcall UnitOnHitDetour(void* unit, void* /*edx*/, void* hitMsg) {
+    std::uint8_t rangeType = 0;
+    std::uint8_t hitType = 0;
+    const bool hasMsg = TryReadHitTypes(hitMsg, rangeType, hitType);
+    const int dmg = g_unitOnHitOrig(unit, hitMsg);
+
+    std::uint32_t unitId = 0;
+    std::int32_t hp = 0;
+    std::int32_t maxHp = 0;
+    bool alive = false;
+    bool local = false;
+    void* modelPtr = nullptr;
+    void* movePtr = nullptr;
+    std::uint32_t nativeTarget = 0;
+    if (!TryReadUnitSnapshot(unit, unitId, hp, maxHp, alive, local, modelPtr, movePtr, nativeTarget)) {
+        return dmg;
+    }
+
+    const auto mantleRules = g_bundle.FindAbcMantleRules(unitId);
+    if (!mantleRules.empty() && hasMsg) {
+        const std::uint32_t rawDmg = dmg > 0 ? static_cast<std::uint32_t>(dmg) : 0u;
+        const bool isBeam = IsBeamWeaponClient(rangeType, hitType);
+        bool shouldSyncNodes = false;
+        bool nodesHidden = false;
+        AcquireSRWLockExclusive(&g_stateLock);
+        MantleClientState& state = g_mantleStates[unit];
+        const bool wasHidden = state.nodesHidden;
+        ApplyMantleHitClient(state, mantleRules[0], hp, maxHp, alive, isBeam, rawDmg);
+        if (modelPtr && (state.nodesHidden != wasHidden || state.lastModelPtr != modelPtr)) {
+            state.lastModelPtr = modelPtr;
+            shouldSyncNodes = true;
+            nodesHidden = state.nodesHidden;
+        }
+        ReleaseSRWLockExclusive(&g_stateLock);
+        if (shouldSyncNodes) {
+            SyncMantleNodes(modelPtr, mantleRules, nodesHidden);
+        }
+    }
+    return dmg;
+}
+
+void __fastcall FormSendDetour(void* move, void* /*edx*/, void* action) {
+    std::uint8_t* unit = nullptr;
+    std::uint32_t currentId = 0;
+    std::uint32_t nativeTarget = 0;
+    bool local = false;
+    if (TryReadFormSendOwner(move, unit, currentId, nativeTarget, local) &&
+        local && nativeTarget != 0 &&
+        DesiredReturnForm(unit, currentId) != nativeTarget &&
+        IsFormTransitionBlocked(unit, currentId, nativeTarget)) {
+        return;
+    }
+    g_formSendOrig(move, action);
 }
 
 std::uint32_t GetUnitId(const void* unit) {
@@ -237,6 +596,7 @@ void __fastcall IdleUpdateDetour(void* fsm, void* /*edx*/, std::uint8_t* input) 
         AcquireSRWLockExclusive(&g_stateLock);
         g_observedUnits.insert(unit);
         ReleaseSRWLockExclusive(&g_stateLock);
+        SyncObservedUnitMechanics(unit);
     }
 
     const bool localAlive = unit &&
@@ -723,7 +1083,8 @@ std::uint32_t NextFangVolleyIndex(HoldChargeState& state, std::uint32_t volleyCo
 bool Attach(const SdgoApi* api, SdgoMod* mod,
             const std::wstring& primaryDir, std::uint32_t primaryCatalogHash,
             const std::wstring& presetDir, std::uint32_t presetCatalogHash,
-            GridData gridData, GridFind gridFind) {
+            GridData gridData, GridFind gridFind,
+            bool hookFormSend) {
     g_api = api;
     g_mod = mod;
     g_gridData = gridData;
@@ -757,6 +1118,8 @@ bool Attach(const SdgoApi* api, SdgoMod* mod,
     g_unitListEnsure = reinterpret_cast<UnitListEnsureFn>(api->Symbol(mod, "unit_catalog.unit_list_ensure"));
     g_unitByPilotId = reinterpret_cast<UnitByPilotIdFn>(api->Symbol(mod, "unit_catalog.unit_by_pilot_id"));
     g_pilotIdLookup = reinterpret_cast<PilotIdLookupFn>(api->Symbol(mod, "unit_catalog.pilot_id_lookup"));
+    g_modelFindNode = reinterpret_cast<ModelFindNodeFn>(api->Symbol(mod, "unit_catalog.model_find_node"));
+    g_formSendSymbol = reinterpret_cast<FormSendFn>(api->Symbol(mod, "unit_catalog.form_send"));
 
     g_ammoDecCont[0] = api->Symbol(mod, "unit_catalog.ammo_dec_1_continue");
     g_ammoDecCont[1] = api->Symbol(mod, "unit_catalog.ammo_dec_2_continue");
@@ -765,13 +1128,14 @@ bool Attach(const SdgoApi* api, SdgoMod* mod,
 
     if (!g_hasSkillFeature || !g_netSessionGet || !g_netSendPacket ||
         !g_unitListEnsure || !g_unitByPilotId || !g_pilotIdLookup ||
+        !g_modelFindNode || !g_formSendSymbol ||
         !g_ammoDecCont[0] || !g_ammoDecCont[1] || !g_ammoDecCont[2] ||
         !g_createFangIndexCont) {
         api->Log(mod, SDGO_LOG_ERROR, "combat mechanics required client symbols missing");
         return false;
     }
 
-    const bool ok =
+    bool ok =
         api->HookCode(mod, "unit_catalog.attack_idle_update",
                       reinterpret_cast<void*>(&IdleUpdateDetour),
                       reinterpret_cast<void**>(&g_idleUpdateOrig)) &&
@@ -796,7 +1160,15 @@ bool Attach(const SdgoApi* api, SdgoMod* mod,
                       reinterpret_cast<void**>(&g_fangDestroyOrig)) &&
         api->HookCode(mod, "unit_catalog.ntf_steal_funnel",
                       reinterpret_cast<void*>(&NtfStealFunnelDetour),
-                      reinterpret_cast<void**>(&g_ntfStealFunnelOrig));
+                      reinterpret_cast<void**>(&g_ntfStealFunnelOrig)) &&
+        api->HookCode(mod, "unit_catalog.unit_on_hit",
+                      reinterpret_cast<void*>(&UnitOnHitDetour),
+                      reinterpret_cast<void**>(&g_unitOnHitOrig));
+    if (ok && hookFormSend && !g_bundle.hpFormLockRules.empty()) {
+        ok = api->HookCode(mod, "unit_catalog.form_send",
+                           reinterpret_cast<void*>(&FormSendDetour),
+                           reinterpret_cast<void**>(&g_formSendOrig));
+    }
     if (!ok) {
         api->Log(mod, SDGO_LOG_ERROR, "combat mechanics client hooks failed to install");
         return false;
@@ -809,8 +1181,203 @@ bool Enabled() {
     return g_enabled;
 }
 
+SkillScaleTransition ComputeSkillScaleAmmoTransition(
+    const combat_mechanics::SkillWeaponScaleRule& rule,
+    bool skillActive,
+    std::int32_t hp,
+    std::int32_t maxHp,
+    std::int16_t currentAmmo,
+    std::uint16_t baseMaxAmmo,
+    const void* currentWeaponPtr,
+    const void* baseWeaponPtr,
+    const void* scaledWeaponPtr) {
+
+    SkillScaleTransition out{};
+    const bool hpQualified =
+        hp > 0 &&
+        (rule.minHpPercent == 0 ||
+         (maxHp > 0 &&
+          static_cast<std::uint64_t>(hp) * 100ull >=
+              static_cast<std::uint64_t>(maxHp) * static_cast<std::uint64_t>(rule.minHpPercent)));
+    out.active = skillActive && hpQualified;
+
+    const std::int32_t scaledMax =
+        static_cast<std::int32_t>(baseMaxAmmo) + static_cast<std::int32_t>(rule.bonusAmmo);
+    if (out.active && scaledWeaponPtr != nullptr) {
+        if (currentWeaponPtr != scaledWeaponPtr) {
+            out.swapWeapon = true;
+            out.targetWeaponPtr = scaledWeaponPtr;
+            if (currentAmmo >= 0) {
+                const std::int32_t boosted =
+                    static_cast<std::int32_t>(currentAmmo) + static_cast<std::int32_t>(rule.bonusAmmo);
+                out.newAmmo = static_cast<std::int16_t>((std::min)(scaledMax, boosted));
+                out.updateAmmo = true;
+            }
+        }
+        return out;
+    }
+
+    if (!out.active && baseWeaponPtr != nullptr && currentWeaponPtr != baseWeaponPtr) {
+        out.swapWeapon = true;
+        out.targetWeaponPtr = baseWeaponPtr;
+        if (currentAmmo >= 0) {
+            const std::int32_t restored = (std::min)(
+                static_cast<std::int32_t>(baseMaxAmmo),
+                (std::max)(0, static_cast<std::int32_t>(currentAmmo) - static_cast<std::int32_t>(rule.bonusAmmo)));
+            out.newAmmo = static_cast<std::int16_t>(restored);
+            out.updateAmmo = true;
+        }
+    }
+    return out;
+}
+
+bool StepHpFormLock(
+    HpFormLockState& state,
+    const combat_mechanics::HpFormLockRule* rule,
+    bool alive,
+    std::int32_t hp,
+    std::int32_t maxHp) {
+
+    if (!rule || !alive || hp <= 0 || maxHp <= 0) {
+        state = {};
+        return false;
+    }
+    const bool lowHp =
+        static_cast<std::uint64_t>(hp) * 100ull <=
+        static_cast<std::uint64_t>(maxHp) * static_cast<std::uint64_t>(rule->thresholdPercent);
+    state.wasAlive = true;
+    if (rule->lockPerLife != 0) {
+        if (lowHp) state.lockedThisLife = true;
+    } else {
+        state.lockedThisLife = lowHp;
+    }
+    return state.lockedThisLife;
+}
+
+bool IsHpFormTransitionBlocked(
+    const combat_mechanics::HpFormLockRule* rule,
+    const HpFormLockState& state,
+    std::uint32_t currentUnitId,
+    std::uint32_t targetUnitId) {
+
+    return rule != nullptr &&
+           state.lockedThisLife &&
+           targetUnitId == rule->lowHpFormUnitId &&
+           (currentUnitId == rule->rootUnitId || currentUnitId == rule->returnFormUnitId);
+}
+
+std::uint32_t DesiredHpFormReturnTarget(
+    const combat_mechanics::HpFormLockRule* rule,
+    const HpFormLockState& state,
+    std::uint32_t currentUnitId) {
+
+    if (rule && state.lockedThisLife && currentUnitId == rule->lowHpFormUnitId) {
+        return rule->returnFormUnitId;
+    }
+    return 0;
+}
+
+std::uint32_t ApplyMantleHitClient(
+    MantleClientState& state,
+    const combat_mechanics::AbcMantleRule* rule,
+    std::int32_t hp,
+    std::int32_t maxHp,
+    bool alive,
+    bool isBeamWeapon,
+    std::uint32_t damage) {
+
+    if (!rule) return damage;
+    const bool respawned =
+        alive &&
+        (!state.initialized || !state.wasAlive ||
+         (maxHp > 0 && hp == maxHp && state.lastHp < maxHp));
+    if (respawned) {
+        state.remainingCapacity = rule->maxCapacity;
+        state.nodesHidden = false;
+        state.initialized = true;
+    }
+    state.wasAlive = alive;
+    state.lastHp = hp;
+    if (!alive || !isBeamWeapon || damage == 0 || state.remainingCapacity == 0) {
+        return damage;
+    }
+    const std::uint32_t absorbed = (std::min)(state.remainingCapacity, damage);
+    state.remainingCapacity -= absorbed;
+    if (state.remainingCapacity == 0) {
+        state.nodesHidden = true;
+    }
+    const double factor = std::clamp(static_cast<double>(rule->beamDamageFactor), 0.0, 10.0);
+    const auto scaledAbsorbed = static_cast<std::uint32_t>(std::llround(static_cast<double>(absorbed) * factor));
+    return scaledAbsorbed + (damage - absorbed);
+}
+
+bool IsFormTransitionBlocked(const void* unit, std::uint32_t currentUnitId, std::uint32_t targetUnitId) {
+    if (!g_enabled || !unit) return false;
+    const auto* rule = g_bundle.FindHpFormLock(currentUnitId);
+    if (!rule) return false;
+    AcquireSRWLockShared(&g_stateLock);
+    const auto it = g_hpLockStates.find(unit);
+    const HpFormLockState state = (it != g_hpLockStates.end()) ? it->second : HpFormLockState{};
+    ReleaseSRWLockShared(&g_stateLock);
+    return IsHpFormTransitionBlocked(rule, state, currentUnitId, targetUnitId);
+}
+
+std::uint32_t DesiredReturnForm(const void* unit, std::uint32_t currentUnitId) {
+    if (!g_enabled || !unit) return 0;
+    const auto* rule = g_bundle.FindHpFormLock(currentUnitId);
+    if (!rule) return 0;
+    AcquireSRWLockShared(&g_stateLock);
+    const auto it = g_hpLockStates.find(unit);
+    const HpFormLockState state = (it != g_hpLockStates.end()) ? it->second : HpFormLockState{};
+    ReleaseSRWLockShared(&g_stateLock);
+    return DesiredHpFormReturnTarget(rule, state, currentUnitId);
+}
+
 void Tick() {
-    if (!g_enabled || !g_hooksInstalled || g_bundle.fangVolleyRules.empty()) return;
+    if (!g_enabled || !g_hooksInstalled) return;
+
+    std::vector<std::uint8_t*> unitsSnapshot;
+    AcquireSRWLockShared(&g_stateLock);
+    unitsSnapshot.assign(g_observedUnits.begin(), g_observedUnits.end());
+    ReleaseSRWLockShared(&g_stateLock);
+
+    std::vector<void*> autoReturnMoves;
+    const ULONGLONG now = GetTickCount64();
+    for (std::uint8_t* unit : unitsSnapshot) {
+        SyncObservedUnitMechanics(unit);
+        std::uint32_t unitId = 0;
+        std::int32_t hp = 0;
+        std::int32_t maxHp = 0;
+        bool alive = false;
+        bool local = false;
+        void* modelPtr = nullptr;
+        void* movePtr = nullptr;
+        std::uint32_t nativeTarget = 0;
+        if (!TryReadUnitSnapshot(unit, unitId, hp, maxHp, alive, local, modelPtr, movePtr, nativeTarget)) {
+            continue;
+        }
+        if (local && alive && movePtr && nativeTarget != 0 &&
+            DesiredReturnForm(unit, unitId) == nativeTarget) {
+            bool sendNow = false;
+            AcquireSRWLockExclusive(&g_stateLock);
+            ULONGLONG& lastSent = g_lastAutoReturnMs[unit];
+            if (lastSent == 0 || now - lastSent >= kAutoReturnCooldownMs) {
+                lastSent = now;
+                sendNow = true;
+            }
+            ReleaseSRWLockExclusive(&g_stateLock);
+            if (sendNow) autoReturnMoves.push_back(movePtr);
+        }
+    }
+
+    FormSendFn sendFn = g_formSendSymbol ? g_formSendSymbol : g_formSendOrig;
+    if (sendFn) {
+        for (void* movePtr : autoReturnMoves) {
+            sendFn(movePtr, nullptr);
+        }
+    }
+
+    if (g_bundle.fangVolleyRules.empty()) return;
 
     struct HijackCandidate {
         std::uint8_t* fang;
@@ -880,6 +1447,9 @@ void Forget(const void* unit) {
     if (!unit) return;
     AcquireSRWLockExclusive(&g_stateLock);
     g_observedUnits.erase(static_cast<std::uint8_t*>(const_cast<void*>(unit)));
+    g_hpLockStates.erase(unit);
+    g_lastAutoReturnMs.erase(unit);
+    g_mantleStates.erase(unit);
     for (auto it = g_fsmStates.begin(); it != g_fsmStates.end();) {
         if (it->second.unit == unit) it = g_fsmStates.erase(it);
         else ++it;

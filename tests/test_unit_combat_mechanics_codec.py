@@ -31,8 +31,14 @@ class CombatMechanicsCodecTest(unittest.TestCase):
                     "unit_id": 15003,
                     "max_capacity": 5000,
                     "beam_damage_factor": 0.0,
-                    "cloak_node_name": "MANTLE_NODE",
-                }
+                    "cloak_node_name": "MANTLE_NODE_A",
+                },
+                {
+                    "unit_id": 15003,
+                    "max_capacity": 5000,
+                    "beam_damage_factor": 0.0,
+                    "cloak_node_name": "MANTLE_NODE_B",
+                },
             ],
             hp_form_lock_rules=[
                 {
@@ -59,9 +65,27 @@ class CombatMechanicsCodecTest(unittest.TestCase):
         self.assertEqual(decoded["catalog_hash"], 0x12345678)
         self.assertEqual(len(decoded["hold_charge_rules"]), 1)
         self.assertEqual(decoded["fang_volley_rules"][0]["volley_count"], 2)
-        self.assertEqual(decoded["abc_mantle_rules"][0]["cloak_node_name"], "MANTLE_NODE")
+        self.assertEqual(decoded["abc_mantle_rules"][0]["cloak_node_name"], "MANTLE_NODE_A")
+        self.assertEqual(decoded["abc_mantle_rules"][1]["cloak_node_name"], "MANTLE_NODE_B")
         self.assertEqual(decoded["hp_form_lock_rules"][0]["threshold_percent"], 30)
         self.assertEqual(decoded["skill_weapon_scale_rules"][0]["bonus_damage"], 180)
+
+        with self.assertRaises(ValueError):
+            combat_mechanics.encode(
+                1,
+                abc_mantle_rules=[
+                    {"unit_id": 15003, "max_capacity": 5000, "beam_damage_factor": 0.0, "cloak_node_name": "N1"},
+                    {"unit_id": 15003, "max_capacity": 5000, "beam_damage_factor": 0.0, "cloak_node_name": "N1"},
+                ],
+            )
+        with self.assertRaises(ValueError):
+            combat_mechanics.encode(
+                1,
+                abc_mantle_rules=[
+                    {"unit_id": 15003, "max_capacity": 5000, "beam_damage_factor": 0.0, "cloak_node_name": "N1"},
+                    {"unit_id": 15003, "max_capacity": 4000, "beam_damage_factor": 0.0, "cloak_node_name": "N2"},
+                ],
+            )
 
         with self.assertRaises(ValueError):
             combat_mechanics.decode(raw, 0x99999999)

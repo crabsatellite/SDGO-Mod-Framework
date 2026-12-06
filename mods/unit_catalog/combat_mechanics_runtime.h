@@ -51,12 +51,75 @@ HoldTickDecision StepHoldCharge(
 
 std::uint32_t NextFangVolleyIndex(HoldChargeState& state, std::uint32_t volleyCount);
 
+struct SkillScaleTransition {
+    bool active = false;
+    bool swapWeapon = false;
+    const void* targetWeaponPtr = nullptr;
+    bool updateAmmo = false;
+    std::int16_t newAmmo = 0;
+};
+
+struct HpFormLockState {
+    bool lockedThisLife = false;
+    bool wasAlive = false;
+};
+
+struct MantleClientState {
+    std::uint32_t remainingCapacity = 0;
+    std::int32_t lastHp = 0;
+    bool initialized = false;
+    bool wasAlive = false;
+    bool nodesHidden = false;
+    const void* lastModelPtr = nullptr;
+};
+
+SkillScaleTransition ComputeSkillScaleAmmoTransition(
+    const combat_mechanics::SkillWeaponScaleRule& rule,
+    bool skillActive,
+    std::int32_t hp,
+    std::int32_t maxHp,
+    std::int16_t currentAmmo,
+    std::uint16_t baseMaxAmmo,
+    const void* currentWeaponPtr,
+    const void* baseWeaponPtr,
+    const void* scaledWeaponPtr);
+
+bool StepHpFormLock(
+    HpFormLockState& state,
+    const combat_mechanics::HpFormLockRule* rule,
+    bool alive,
+    std::int32_t hp,
+    std::int32_t maxHp);
+
+bool IsHpFormTransitionBlocked(
+    const combat_mechanics::HpFormLockRule* rule,
+    const HpFormLockState& state,
+    std::uint32_t currentUnitId,
+    std::uint32_t targetUnitId);
+
+std::uint32_t DesiredHpFormReturnTarget(
+    const combat_mechanics::HpFormLockRule* rule,
+    const HpFormLockState& state,
+    std::uint32_t currentUnitId);
+
+std::uint32_t ApplyMantleHitClient(
+    MantleClientState& state,
+    const combat_mechanics::AbcMantleRule* rule,
+    std::int32_t hp,
+    std::int32_t maxHp,
+    bool alive,
+    bool isBeamWeapon,
+    std::uint32_t damage);
+
 bool Attach(const SdgoApi* api, SdgoMod* mod,
             const std::wstring& primaryDir, std::uint32_t primaryCatalogHash,
             const std::wstring& presetDir, std::uint32_t presetCatalogHash,
-            GridData gridData, GridFind gridFind);
+            GridData gridData, GridFind gridFind,
+            bool hookFormSend = false);
 bool Enabled();
 void Tick();
 void Forget(const void* unit);
+bool IsFormTransitionBlocked(const void* unit, std::uint32_t currentUnitId, std::uint32_t targetUnitId);
+std::uint32_t DesiredReturnForm(const void* unit, std::uint32_t currentUnitId);
 
 } // namespace sdgo::combat_mechanics_client

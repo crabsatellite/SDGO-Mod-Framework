@@ -274,6 +274,14 @@ struct CombatMechanicsBundle {
         return nullptr;
     }
 
+    std::vector<const AbcMantleRule*> FindAbcMantleRules(uint32_t unitId) const {
+        std::vector<const AbcMantleRule*> out;
+        for (const auto& rule : abcMantleRules) {
+            if (rule.unitId == unitId) out.push_back(&rule);
+        }
+        return out;
+    }
+
     const HpFormLockRule* FindHpFormLock(uint32_t unitId) const {
         for (const auto& rule : hpFormLockRules) {
             if (rule.rootUnitId == unitId || rule.lowHpFormUnitId == unitId) {
@@ -346,8 +354,15 @@ private:
             }
             for (size_t j = 0; j < i; ++j) {
                 if (abcMantleRules[j].unitId == r.unitId) {
-                    error = "duplicate abc_mantle rule";
-                    return false;
+                    if (std::strcmp(abcMantleRules[j].cloakNodeName, r.cloakNodeName) == 0) {
+                        error = "duplicate abc_mantle rule";
+                        return false;
+                    }
+                    if (abcMantleRules[j].maxCapacity != r.maxCapacity ||
+                        abcMantleRules[j].beamDamageFactor != r.beamDamageFactor) {
+                        error = "conflicting abc_mantle rule";
+                        return false;
+                    }
                 }
             }
         }

@@ -652,7 +652,7 @@ SDGO_MOD_ENTRY {
         !sdgo::combat_mechanics_client::Attach(api, mod,
             primary ? modDirectory : std::wstring(), g_primaryCatalog.payloadHash,
             presets ? presetDirectory : std::wstring(), g_presetCatalog.payloadHash,
-            g_data, g_find)) return 0;
+            g_data, g_find, !sdgo::conditional_forms::Enabled())) return 0;
     if ((primary || sdgo::conditional_forms::Enabled() || sdgo::combat_mechanics_client::Enabled()) &&
         !sdgo::unit_stages::Attach(api, mod, g_primaryCatalog)) return 0;
     if (presets&&!sdgo::unit_stages::Attach(api, mod, g_presetCatalog,presetDirectory.c_str())) return 0;

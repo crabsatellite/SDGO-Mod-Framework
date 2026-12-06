@@ -4,6 +4,7 @@
 #include <optional>
 #include <tuple>
 #include "native_form_gate.h"
+#include "combat_mechanics_gate.h"
 #include "sdgo/native_unit_form_composition.h"
 #include "sdgo/native_unit_form_commit.h"
 
@@ -252,7 +253,15 @@ int __cdecl Evaluate(const Registers* registers) {
         Frame frame;
         // Unknown/unmanaged/NPC contexts gain no extra capability: retain the
         // original handler. An identified managed human fails closed below.
-        if(!ReadFrame(registers,&frame)||!graphs->hasEntry(frame.root)||(frame.owner&0x80000000u))InterlockedIncrement64(&unmanaged);
+        if(!ReadFrame(registers,&frame)||(frame.owner&0x80000000u))InterlockedIncrement64(&unmanaged);
+        else if(unit_catalog_server::IsServerHpFormTransitionBlocked(frame.room,frame.index,frame.slot,frame.owner,frame.target)){
+            result=1;
+            const auto count=InterlockedIncrement64(&denied);
+            if(count<=64&&runtimeApi)runtimeApi->Log(runtimeMod,SDGO_LOG_WARN,
+                "blocked native form transform root=%lu target=%lu due to HP form lock",
+                static_cast<unsigned long>(frame.root),static_cast<unsigned long>(frame.target));
+        }
+        else if(!graphs->hasEntry(frame.root))InterlockedIncrement64(&unmanaged);
         else {
             const char* reason="native transform context differs";
             result=1;NativeTransformContext context;

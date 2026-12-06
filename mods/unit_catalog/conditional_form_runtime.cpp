@@ -3,6 +3,7 @@
 #include <cstring>
 #include <unordered_map>
 #include "conditional_form_runtime.h"
+#include "combat_mechanics_runtime.h"
 
 namespace sdgo::conditional_forms {
 namespace {
@@ -289,11 +290,20 @@ void __fastcall Send(void* move, void*, void* action) {
     alignas(16) unsigned char fp[512];
     _fxsave(fp);
     Actor actor;
-    const bool managed = ReadActor(Owner(move), actor) && actor.local && graph->eventRoutes(actor.root);
+    const bool knownActor = ReadActor(Owner(move), actor) && actor.local;
+    const bool managed = knownActor && graph->eventRoutes(actor.root);
     const auto pending = managed && Current(actor) ? Lookup(actor) : Transition{};
+    const std::uint32_t nativeTarget =
+        (knownActor && actor.currentRecord) ? Read<std::uint32_t>(actor.currentRecord, 0x13c) : 0;
+    const std::uint32_t desiredReturn =
+        knownActor ? sdgo::combat_mechanics_client::DesiredReturnForm(actor.unit, actor.current) : 0;
+    const bool lockBlocked = knownActor && nativeTarget && desiredReturn != nativeTarget &&
+        sdgo::combat_mechanics_client::IsFormTransitionBlocked(actor.unit, actor.current, nativeTarget);
     _fxrstor(fp);
     SetLastError(error);
-    if (managed && (!pending.target || pending.sent || pending.acknowledged)) return;
+    if (lockBlocked) return;
+    if (managed && (!pending.target || pending.sent || pending.acknowledged) &&
+        !(desiredReturn && desiredReturn == nativeTarget)) return;
     const auto previous = sending;
     sending = pending;
     __try {
