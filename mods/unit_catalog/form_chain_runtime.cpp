@@ -8,6 +8,7 @@
 #include "sdgo/unit_transform_recovery.h"
 #include "form_chain_runtime.h"
 #include "stage_runtime.h"
+#include "conditional_form_runtime.h"
 
 // Static PE export for authoring compatibility checks; readers do not execute
 // the DLL. Old single-extra-model runtimes must not publish general graphs.
@@ -60,7 +61,7 @@ const std::uint8_t* Record(std::uint32_t id,std::uint32_t kind){
 struct Hop { std::uint32_t current=0,target=0;const std::uint8_t* record=nullptr;std::uint8_t* unit=nullptr; };
 
 // SEH-guarded reads of the live actor; no C++ objects with destructors inside.
-bool ReadHop(std::uint8_t* unit,Hop* hop){
+bool ReadHop(std::uint8_t* unit,Hop* hop,std::uint32_t confirmed){
     __try{
         // Any Trans state: after the entry hop the pair form is the base form (Trans=0)
         // while the alternate slot still holds the entry form, so the hop is keyed on
@@ -70,7 +71,9 @@ bool ReadHop(std::uint8_t* unit,Hop* hop){
         const auto* controller=Read<const std::uint8_t*>(unit,kMoveController);
         if(!current||!alternate||!controller)return false;
         const auto target=Read<std::uint32_t>(controller,kControllerTarget);
-        if(!target||target==Read<std::uint32_t>(current,0)||target!=Read<std::uint32_t>(current,kRecordTransform)||target==Read<std::uint32_t>(alternate,0))return false;
+        if(!target||target==Read<std::uint32_t>(current,0)||
+           (target!=Read<std::uint32_t>(current,kRecordTransform)&&target!=confirmed)||
+           target==Read<std::uint32_t>(alternate,0))return false;
         hop->current=Read<std::uint32_t>(current,0);hop->target=target;hop->unit=unit;return true;
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
@@ -162,10 +165,20 @@ bool CommittedChainTarget(const std::uint8_t* unit){
     }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 
+std::uint32_t MovementTarget(const std::uint8_t* unit) {
+    __try {
+        const auto* move = Read<const std::uint8_t*>(unit, kMoveController);
+        return move ? Read<std::uint32_t>(move, kControllerTarget) : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
 void __fastcall OnSwap(std::uint8_t* unit,void* edx){
     InterlockedIncrement64(&g_swapsSeen);
+    const auto confirmed = conditional_forms::Acknowledged(unit, MovementTarget(unit));
     Hop hop;
-    if(ReadHop(unit,&hop)){
+    if(ReadHop(unit,&hop,confirmed)){
         InterlockedExchange(&g_lastUnit,static_cast<LONG>(hop.current));InterlockedExchange(&g_lastCurrent,static_cast<LONG>(hop.current));
         InterlockedExchange(&g_lastTarget,static_cast<LONG>(hop.target));
         // Only imported chain forms are rebased; a stock pair keeps the original behaviour.
@@ -200,6 +213,7 @@ void __fastcall OnSwap(std::uint8_t* unit,void* edx){
         }
     }
     g_swap(unit,edx);
+    conditional_forms::Commit(unit, confirmed);
     g_api->Log(g_mod,SDGO_LOG_INFO,"unit form chain: swap returned unit=%p current=%p alternate=%p trans=%u",unit,
                Read<void*>(unit,kCurrentRecord),Read<void*>(unit,kAlternateRecord),static_cast<unsigned>(Read<std::uint8_t>(unit,kTransform)));
     if(NormalizeAfterEntryHop(unit)){
@@ -220,6 +234,7 @@ bool HandOverPair(std::uint8_t* unit,const DeckSnapshot* snapshot){
 
 void __fastcall OnDestroy(std::uint8_t* unit,void* edx){
     sdgo::unit_stages::Forget(unit);
+    conditional_forms::Forget(unit);
     Chain chain;bool known=false;
     EnterCriticalSection(&g_lock);
     const auto found=g_chains->find(unit);
@@ -256,6 +271,8 @@ void __fastcall OnDestroy(std::uint8_t* unit,void* edx){
     }
 }
 } // namespace
+
+bool Enabled() { return g_installed; }
 
 bool Attach(const SdgoApi* api,SdgoMod* mod,const unit_catalog::Catalog& catalog,GridData data,GridFind find){
     if(!api->SettingInt(mod,"FormChains",1))return true;

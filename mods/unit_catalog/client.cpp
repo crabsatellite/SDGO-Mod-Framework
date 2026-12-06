@@ -17,6 +17,7 @@
 #include "program_runtime.h"
 #include "skill_atlas_runtime.h"
 #include "form_chain_runtime.h"
+#include "conditional_form_runtime.h"
 #include "stage_runtime.h"
 #include "../../support/native_resource_overlay/native_resource_overlay.h"
 
@@ -638,7 +639,16 @@ SDGO_MOD_ENTRY {
     if(presets)scopes.push_back({presetDirectory,&g_presetCatalog});
     if (!sdgo::unit_skill_atlas::Attach(api, mod, g_catalog, g_data, g_find,scopes)) return 0;
     if (!sdgo::unit_form_chain::Attach(api, mod, g_catalog, g_data, g_find)) return 0;
-    if (primary&&!sdgo::unit_stages::Attach(api, mod, g_primaryCatalog)) return 0;
+    // The parser fixture has no mapped original host. A live graph requires
+    // both the directed model lifecycle and the target handoff hooks.
+    if (g_localFormGraph && api->host_base &&
+        (!sdgo::unit_form_chain::Enabled() ||
+         !sdgo::conditional_forms::Attach(api, mod, *g_localFormGraph, g_data, g_find))) {
+        api->Log(mod, SDGO_LOG_ERROR, "conditional form runtime prerequisites unavailable");
+        return 0;
+    }
+    if ((primary || sdgo::conditional_forms::Enabled()) &&
+        !sdgo::unit_stages::Attach(api, mod, g_primaryCatalog)) return 0;
     if (presets&&!sdgo::unit_stages::Attach(api, mod, g_presetCatalog,presetDirectory.c_str())) return 0;
     if (primary&&!sdgo::unit_programs::Attach(api, mod, g_primaryCatalog, &g_recordsReady)) return 0;
     if (primary&&!RegisterResourceOverlay(modDirectory,"unit_catalog")) return 0;

@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <intrin.h>
 #include "stage_runtime.h"
+#include "conditional_form_runtime.h"
 #include "sdgo/unit_stage_rules.h"
 
 namespace sdgo::unit_stages {
@@ -49,19 +50,27 @@ bool Eligible(void* unit,Snapshot& state){
 }
 unsigned char __fastcall Gate(void* move,void*){
     const DWORD error=GetLastError();alignas(16) unsigned char fp[512];_fxsave(fp);
-    bool denied=false;
+    using conditional_forms::Admission;
+    const auto route = conditional_forms::Queue(move, false);
+    bool denied = route == Admission::refused;
     void* unit=nullptr;__try{unit=Read<void*>(move,0x21c);}__except(EXCEPTION_EXECUTE_HANDLER){}
-    if(unit==Local()){
+    if(route == Admission::unmanaged && unit==Local()){
         Snapshot state;ReadActor(unit,0,state);
         denied=policy.managed.count(state.id)&&!Eligible(unit,state);
     }
     _fxrstor(fp);SetLastError(error);
     if(denied)return 0;
-    return originalRequest(move);
+    const auto result = originalRequest(move);
+    if (!result && route == Admission::queued) conditional_forms::Cancel(move);
+    return result;
 }
 void Advance(void* unit){
     if(unit!=Local())return;
     Snapshot state;if(!ReadActor(unit,0,state)){if(actor==unit)Forget(unit);return;}
+    using conditional_forms::Admission;
+    const auto route = conditional_forms::Queue(state.move, true);
+    if (route == Admission::queued && !originalRequest(state.move)) conditional_forms::Cancel(state.move);
+    if (route != Admission::unmanaged) return;
     if(actor!=unit){actor=unit;pendingSource=pendingTarget=0;}
     const auto tracked=policy.rules.find(state.id);
     if(tracked!=policy.rules.end()){
@@ -115,7 +124,7 @@ void Forget(void* unit){if(actor==unit){actor=nullptr;pendingSource=pendingTarge
 bool Attach(const SdgoApi* input,SdgoMod* module,const unit_catalog::Catalog& catalog,const wchar_t* directory){
     api=input;mod=module;const std::wstring path=std::wstring(directory?directory:api->ModDirectory(mod))+L"\\stage-rules.bin";
     const auto attributes=GetFileAttributesW(path.c_str());
-    if(attributes==INVALID_FILE_ATTRIBUTES&&GetLastError()==ERROR_FILE_NOT_FOUND)return true;
+    if (attributes != INVALID_FILE_ATTRIBUTES || GetLastError() != ERROR_FILE_NOT_FOUND) {
     HANDLE file=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
     if(file==INVALID_HANDLE_VALUE)return false;
     BY_HANDLE_FILE_INFORMATION info={};LARGE_INTEGER size={};DWORD got=0;std::vector<std::uint8_t> bytes;
@@ -127,7 +136,8 @@ bool Attach(const SdgoApi* input,SdgoMod* module,const unit_catalog::Catalog& ca
     if(!ok||!part.Parse(bytes,CatalogHash(catalog),catalog,error)){api->Log(mod,SDGO_LOG_ERROR,"unit stage rules refused: %s",error.c_str());return false;}
     for(const auto& row:part.rules)if(policy.rules.count(row.first)){api->Log(mod,SDGO_LOG_ERROR,"unit stage rules cross content scopes");return false;}
     policy.rules.insert(part.rules.begin(),part.rules.end());policy.managed.insert(part.managed.begin(),part.managed.end());
-    if(policy.rules.empty()||installed)return true;
+    }
+    if ((policy.rules.empty() && !conditional_forms::Enabled()) || installed) return true;
     manager=reinterpret_cast<void**>(api->Symbol(mod,"game.unit_manager"));find=reinterpret_cast<Find>(api->Symbol(mod,"um.find_object"));
     if(!manager||!find)return false;
     installed=api->HookCode(mod,"unit_catalog.stage_skill_update",reinterpret_cast<void*>(&Tick),reinterpret_cast<void**>(&originalUpdate))&&

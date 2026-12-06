@@ -443,6 +443,7 @@ sdgo_add_mod(unit_catalog DESCRIPTION "confirmed unit family content"
                      mods/unit_catalog/program_runtime.cpp
                      mods/unit_catalog/skill_atlas_runtime.cpp
                      mods/unit_catalog/form_chain_runtime.cpp
+                     mods/unit_catalog/conditional_form_runtime.cpp
                      mods/unit_catalog/stage_runtime.cpp
                      support/native_resource_overlay/native_resource_overlay.cpp
                      support/native_resource_overlay/native_resource_overlay.def
