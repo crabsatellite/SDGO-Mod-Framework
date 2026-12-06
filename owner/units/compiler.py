@@ -86,7 +86,7 @@ def _adapter_files(workspace):
     return binary,manifest,(module/'symbols.fragment.ini').read_bytes(),(ROOT/'tools/install_unit_catalog.ps1').read_bytes()
 
 
-def _runtime_manifest(raw):
+def _runtime_manifest(raw, *, has_client_graph=False):
     """Finalize module fields before deriving the shared framework contract.
 
     The source template and frozen Manager data may have no framework sections;
@@ -98,8 +98,11 @@ def _runtime_manifest(raw):
     parser.optionxform=str
     parser.read_string(raw.decode('utf-8-sig'))
     parser['mod']['enabled']='1'
-    parser['mod']['files']=','.join(('symbols.fragment.ini','default-presets.json','catalog.bin','definitions.json',
-        'blueprint-availability.json','blueprint-availability.bin','resource-overlay.ini','resources.zdx','resources.zpk'))
+    files = ['symbols.fragment.ini','default-presets.json','catalog.bin','definitions.json',
+             'blueprint-availability.json','blueprint-availability.bin','resource-overlay.ini','resources.zdx','resources.zpk']
+    if has_client_graph:
+        files.append('form-graphs.bin')
+    parser['mod']['files'] = ','.join(files)
     output=io.StringIO();parser.write(output,space_around_delimiters=False)
     contract=json.loads((ROOT/'mods/unit_catalog/manager.json').read_bytes())
     return render(output.getvalue().encode('utf-8'),contract)
@@ -298,8 +301,11 @@ def publish(workspace,state,selected,transaction,*,include_server_graphs=True):
     zdx,zpk,_=build_archive(assets,allowed_overlay)
     overlay_config=('[runtime]\nschema=1\nindex=resources.zdx\nindex_sha256='+hashlib.sha256(zdx).hexdigest()+
                     '\narchive=resources.zpk\narchive_sha256='+hashlib.sha256(zpk).hexdigest()+'\n').encode('ascii')
+    from . import form_publication
+    server_members = form_publication.build(published, plans, catalog, content_revision) if include_server_graphs else {}
+    client_graph = server_members.get('package/' + form_publication.CLIENT_GRAPH)
     # An owner-generated publication enables only its own module, not global switches.
-    manifest_bytes=_runtime_manifest(mod_manifest)
+    manifest_bytes = _runtime_manifest(mod_manifest, has_client_graph=client_graph is not None)
     availability={str(recipe['id']):{
         'state':1 if (recipe['enabled'] and
             state['drafts'][family['id']]['status']!='disabled') else 2,
@@ -333,8 +339,8 @@ def publish(workspace,state,selected,transaction,*,include_server_graphs=True):
             '商城/扭蛋模块使用 registrations.json 中的同版原生图片路径。\n'
             '本包的静态图片预览不是实际游戏内截图。\n').encode()}
     for path,raw in assets.items():files['client/'+path]=raw
-    from . import form_publication
-    server_members=form_publication.build(published,plans,catalog,content_revision) if include_server_graphs else {}
+    if client_graph is not None:
+        files[form_publication.CLIENT_GRAPH] = client_graph
     manifest={'module':'unit_catalog','schema_version':1,'revision':content_revision,'host':HOST,'host_sha256':HOST_SHA256,
         'files':{name:hashlib.sha256(raw).hexdigest() for name,raw in files.items()},
         'owned_paths':sorted(assets),

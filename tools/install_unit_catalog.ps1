@@ -54,6 +54,7 @@ $AllowedModuleFiles = $RequiredModuleFiles + @(
     'sdgo\mods\unit_catalog\native-programs.bin',
     'sdgo\mods\unit_catalog\skill-atlases.bin'
     'sdgo\mods\unit_catalog\stage-rules.bin'
+    'sdgo\mods\unit_catalog\form-graphs.bin'
 ) + @(1..31 | ForEach-Object { "sdgo\mods\unit_catalog\resources.$_.zpk" })  # split archive parts
 $AllowedResourceRoots = @("anrs", "fxrs", "mdrs", "scp", "sdrs", "sol", "sprs", "trns", "txrs", "uirs")
 $BlockedResourceExtensions = @(".bat", ".cmd", ".com", ".dll", ".exe", ".js", ".lnk", ".msi", ".ps1", ".scr", ".vbs")
@@ -313,6 +314,28 @@ function Assert-CatalogHeader([string]$Path) {
     }
 }
 
+function Assert-ClientFormGraphHeader([string]$Path) {
+    $extent = (Get-Item -LiteralPath $Path).Length
+    if ($extent -le 64 -or $extent -gt 64 + 8MB) { throw 'Invalid conditional form graph extent' }
+    $raw = [IO.File]::ReadAllBytes($Path)
+    $magic = [Text.Encoding]::ASCII.GetString($raw, 0, 8)
+    $ownerCount = [BitConverter]::ToUInt32($raw, 16)
+    if ($magic -cne ("SDGOUF2" + [char]0) -or
+        [BitConverter]::ToUInt32($raw, 8) -ne 2 -or [BitConverter]::ToUInt32($raw, 12) -ne 64 -or
+        $ownerCount -eq 0 -or $ownerCount -gt 512 -or
+        [BitConverter]::ToUInt32($raw, 20) -ne $raw.Length - 64 -or
+        [BitConverter]::ToUInt64($raw, 56) -ne 0) {
+        throw 'Invalid conditional form graph header'
+    }
+    $hash = [Security.Cryptography.SHA256]::Create()
+    try {
+        $payload = $hash.ComputeHash($raw, 64, $raw.Length - 64)
+        if ([BitConverter]::ToString($payload) -cne [BitConverter]::ToString($raw, 24, 32)) {
+            throw 'Conditional form graph payload hash mismatch'
+        }
+    } finally { $hash.Dispose() }
+}
+
 function Read-Package([string]$Root) {
     $manifestPath = Join-Path $Root "manifest.json"
     if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
@@ -445,6 +468,10 @@ function Read-Package([string]$Root) {
 
     $catalogEntry = $copyByTarget["sdgo\mods\unit_catalog\catalog.bin"]
     Assert-CatalogHeader $catalogEntry.source
+    $graphPath = 'sdgo\mods\unit_catalog\form-graphs.bin'
+    if ($copyByTarget.ContainsKey($graphPath)) {
+        Assert-ClientFormGraphHeader $copyByTarget[$graphPath].source
+    }
     return [pscustomobject]@{
         manifest = $manifest
         copy = @($copy | Sort-Object target_relative)

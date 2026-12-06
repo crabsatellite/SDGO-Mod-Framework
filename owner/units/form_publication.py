@@ -10,6 +10,9 @@ import json
 import struct
 
 
+CLIENT_GRAPH = 'client/sdgo/mods/unit_catalog/form-graphs.bin'
+
+
 def requires_graph(family):
     return bool(family.get('form_routes')) or len(family['forms'])>2 or family.get('behavior_profile') in (
         'native-directed-forms-v1','native-three-stage-forms-v1','native-entry-forms-v1')
@@ -20,7 +23,7 @@ def build(families, plans, catalog, revision):
     if not any(requires_graph(family) for family in families):return {}
     from .indexes import catalog_records
     from . import batch_server
-    from .form_graph_runtime import EVENT_SCHEMA, event_routes
+    from .form_graph_runtime import EVENT_SCHEMA, compile_files, event_routes
     records={identity:raw for identity,(kind,raw) in catalog_records(catalog).items() if kind==2}
     by_key={family['family_key']:family for family in families}
     if len(by_key)!=len(families):raise ValueError('形态图机体族标识重复')
@@ -78,7 +81,25 @@ def build(families, plans, catalog, revision):
     batch_server._validate_plan(plan)
     batch_server._validate_graphs(graphs,plan,{2:records})
     def encode(value):return json.dumps(value,ensure_ascii=False,indent=2).encode('utf-8')
-    return {'server-plan.json':encode(plan),'form-graph-requests.json':encode(graphs),
-        batch_server.CATALOG:catalog,
-        'package/manifest.json':encode({'schema_version':1,'revision':revision,
-            'files':{'client/sdgo/mods/unit_catalog/catalog.bin':hashlib.sha256(catalog).hexdigest()}})}
+    members = {'server-plan.json': encode(plan), 'form-graph-requests.json': encode(graphs),
+               batch_server.CATALOG: catalog}
+    client_files = {batch_server.CATALOG.removeprefix('package/'): hashlib.sha256(catalog).hexdigest()}
+    client_owners = []
+    for request in requests:
+        if request['schema'] != EVENT_SCHEMA:
+            continue
+        client_owners.append({
+            'owner': request['owner'], 'revision_sha256': hashlib.sha256(revision.encode('utf-8')).hexdigest(),
+            'roots': request['roots'], 'event_routes': request['event_routes'],
+            'nodes': [{**record, 'target': targets[record['id']], 'origin': 'owned', 'server_sha256': '0' * 64}
+                      for record in request['records']],
+        })
+    if client_owners:
+        # Client declarations bind final installed records. The zero server
+        # digest carries no SQL authority, which only the server installer can supply.
+        candidate, _ = compile_files({'owners': client_owners, 'server_fingerprint': '0' * 64,
+                                      'native_actor_accepted': False, 'ordinary_publication_allowed': False})
+        members['package/' + CLIENT_GRAPH] = candidate
+        client_files[CLIENT_GRAPH] = hashlib.sha256(candidate).hexdigest()
+    members['package/manifest.json'] = encode({'schema_version': 1, 'revision': revision, 'files': client_files})
+    return members

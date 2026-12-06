@@ -10,7 +10,7 @@ from unittest.mock import patch
 import zipfile
 
 from owner.units import batch_server,form_publication
-from owner.units.compiler import native_catalog
+from owner.units.compiler import native_catalog, publish
 from owner.units.form_graph_runtime import EVENT_SCHEMA
 from owner.units.project import export_project
 from owner.units.workspace import Workspace
@@ -31,6 +31,7 @@ class FormPublicationTests(unittest.TestCase):
         targets={26001:26002,26002:26003,26003:26002,26004:26003}
         family,plan,catalog=self.fixture(targets)
         members=form_publication.build([family],[plan],catalog,'a'*64)
+        self.assertNotIn('package/' + form_publication.CLIENT_GRAPH, members)
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             for name,raw in members.items():
@@ -65,6 +66,14 @@ class FormPublicationTests(unittest.TestCase):
         self.assertEqual(EVENT_SCHEMA, request['schema'])
         self.assertEqual([{'root': 26001, 'routes': routes}], request['event_routes'])
         self.assertEqual(set(targets), {node['id'] for node in request['records']})
+        sidecar = published['package/' + form_publication.CLIENT_GRAPH]
+        self.assertEqual((b'SDGOUF2\0', 2, 64, 1, len(sidecar) - 64), struct.unpack_from('<8s4I', sidecar))
+        self.assertEqual(hashlib.sha256(sidecar[64:]).digest(), sidecar[24:56])
+        self.assertEqual(hashlib.sha256(sidecar).hexdigest(),
+                         json.loads(published['package/manifest.json'])['files'][form_publication.CLIENT_GRAPH])
+        for record in request['records']:
+            self.assertIn(bytes.fromhex(record['client_sha256']) + bytes(32), sidecar)
+        self.assertFalse(any('authority' in name for name in published))
 
         with tempfile.TemporaryDirectory() as folder:
             first = Workspace(Path(folder)/'first', baseline=Baseline(), repository=Repository())
@@ -127,6 +136,26 @@ class FormPublicationTests(unittest.TestCase):
                     self.assertEqual(4,len(request['records']))
                     self.assertEqual(publication.revision,state['draft']['release']['revision'])
                     self.assertTrue(all(row['client_sha256']==hashlib.sha256(publication.records[2][row['id']]).hexdigest() for row in request['records']))
+                checked_fixture = workspace.read()
+                checked_fixture['drafts'][identity]['published']['form_routes'] = [
+                    {'from': 26001, 'to': 26002, 'event': {'kind': 'skill_active', 'skill': 71341}},
+                    {'from': 26002, 'to': 26003, 'event': {'kind': 'manual'}},
+                    {'from': 26003, 'to': 26004, 'event': {'kind': 'manual'}},
+                    {'from': 26004, 'to': 26001, 'event': {'kind': 'skill_inactive', 'skill': 71341}},
+                ]
+                transaction = root/'conditional-package'; transaction.mkdir()
+                with patch('owner.units.presentation.capsule_card',return_value=png()):
+                    conditional = publish(workspace, checked_fixture, identity, transaction)
+                graph_path = form_publication.CLIENT_GRAPH
+                with zipfile.ZipFile(conditional['client_zip']) as client_zip, zipfile.ZipFile(conditional['server_zip']) as server_zip:
+                    client_graph = client_zip.read(graph_path)
+                    self.assertEqual(client_graph, server_zip.read('package/'+graph_path))
+                    self.assertEqual(client_zip.read(batch_server.CATALOG.removeprefix('package/')),
+                                     server_zip.read(batch_server.CATALOG))
+                    self.assertEqual(hashlib.sha256(client_graph).hexdigest(),
+                                     json.loads(client_zip.read('manifest.json'))['files'][graph_path])
+                    self.assertIn(b'form-graphs.bin', client_zip.read('client/sdgo/mods/unit_catalog/mod.ini'))
+                    self.assertFalse(any('authority' in name or 'form-graph-requests' in name for name in client_zip.namelist()))
                 path=Path(state['draft']['release']['server_zip']);path.write_bytes(b'modified')
                 with self.assertRaisesRegex(ValueError,'被修改'):workspace.export_server(identity)
             finally:workspace.close()

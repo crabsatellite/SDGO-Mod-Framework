@@ -139,6 +139,15 @@ $result=Read-Package $Package
             self.assertEqual(0,accepted.returncode,accepted.stdout+accepted.stderr)
             self.assertIn('blueprint-availability.bin',accepted.stdout)
             self.assertIn('blueprint-availability.json',accepted.stdout)
+            graph=module/'form-graphs.bin'
+            message=b'conditional payload fixture'
+            header=struct.pack('<8s4I',b'SDGOUF2\0',2,64,1,len(message))+hashlib.sha256(message).digest()+bytes(8)
+            graph.write_bytes(header+message);manifest();accepted=run()
+            self.assertEqual(0,accepted.returncode,accepted.stdout+accepted.stderr)
+            self.assertIn('form-graphs.bin',accepted.stdout)
+            graph.write_bytes(header+message[:-1]+b'!');manifest();rejected=run()
+            self.assertNotEqual(0,rejected.returncode);self.assertIn('Conditional form graph payload hash mismatch',rejected.stderr)
+            graph.unlink();manifest()
             (module/'blueprint-availability.bin').write_bytes(b'tampered')
             rejected=run();self.assertNotEqual(0,rejected.returncode);self.assertIn('Package hash mismatch',rejected.stderr)
             (module/'blueprint-availability.bin').write_bytes(files['blueprint-availability.bin'])
