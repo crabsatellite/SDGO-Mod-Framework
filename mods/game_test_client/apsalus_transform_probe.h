@@ -33,6 +33,8 @@ inline int Poll(const SdgoGameTestContextV1* context, const SdgoApi* api, SdgoMo
     static auto manager = reinterpret_cast<void**>(api->Symbol(mod, "game.unit_manager"));
     static auto find = reinterpret_cast<Find>(api->Symbol(mod, "um.find_object"));
     static auto request = reinterpret_cast<Request>(api->Symbol(mod, "test.apsalus_transform_request"));
+    static auto lockInput = reinterpret_cast<InputBusiness>(api->Symbol(mod, "test.player_secondary_input"));
+    static const int automaticMask = directed ? api->SettingInt(mod, "UnitTransformAutomaticMask", 0) : 0;
     static auto moveInput = reinterpret_cast<InputBusiness>(api->Symbol(mod, "test.apsalus_move_input"));
     static auto fireInput = reinterpret_cast<InputBusiness>(api->Symbol(mod, "test.apsalus_primary_input"));
     static auto weaponInput = reinterpret_cast<WeaponInput>(api->Symbol(mod, "test.player_weapon_input"));
@@ -40,6 +42,8 @@ inline int Poll(const SdgoGameTestContextV1* context, const SdgoApi* api, SdgoMo
     static unsigned issuedBank = 0;
     static sdgo_test::transforms::Path path{};
     static bool expectsNotice = false;
+    static bool awaitingAutomatic = false;
+    static uint64_t automaticSampleAt = 0;
     static uint64_t issuedAt = 0;
     static uint64_t admissionAt = 0, lastRequestAt = 0, deniedObservationAt = 0;
     static unsigned controlsVerified = 0;
@@ -108,6 +112,11 @@ inline int Poll(const SdgoGameTestContextV1* context, const SdgoApi* api, SdgoMo
             : sdgo_test::transforms::Build(id, steps, !directed || legacy, readRecord, path, error, self);
         if (!valid) {
             context->Assert(0,error?error:"native transform path step count is outside 1..16");return SDGO_GAME_TEST_FAIL;
+        }
+        if (automaticMask < 0 || (automaticMask &&
+            (!expectsNotice || !lockInput || (static_cast<unsigned>(automaticMask) >> path.steps)))) {
+            context->Assert(0, "automatic native steps require a sealed path and original secondary input");
+            return SDGO_GAME_TEST_FAIL;
         }
         initialId=id;
         for(unsigned i=0;i<path.steps;++i){char message[160];
@@ -209,6 +218,49 @@ inline int Poll(const SdgoGameTestContextV1* context, const SdgoApi* api, SdgoMo
         return SDGO_GAME_TEST_WAIT;
     }
     if (issued > completed) {
+        if (awaitingAutomatic && id == path.ids[completed]) {
+            // Earn the ordinary skill through real ranged combat. The two
+            // original consumers own targeting, aim and damage. Never call
+            // the transform request for a declared automatic step.
+            void* nativeInput = input.NativeInput();
+            auto* attack = *reinterpret_cast<unsigned char**>(unit + 0x9cc);
+            if (!nativeInput || !attack) return SDGO_GAME_TEST_WAIT;
+            const auto elapsed = context->elapsed_ms - issuedAt;
+            if (elapsed > 105000) {
+                context->Assert(0, "the automatic transform did not commit under normal combat input");
+                return SDGO_GAME_TEST_FAIL;
+            }
+            if (mode == 0) {
+                constexpr int rangedSlot = 1;
+                battle_ai::native::Capabilities caps{};
+                if (battle_ai::native::ReadCapabilities(unit, caps) && caps.selectedSlot != rangedSlot) {
+                    input.HoldGameplay(14u + rangedSlot, false);
+                    input.HoldGameplay(14u + rangedSlot, true);
+                    weaponInput(unit, nativeInput, 0);
+                } else {
+                    input.HoldGameplay(14u + rangedSlot, false);
+                }
+                const bool firing = elapsed % 1400 >= 360 && elapsed % 1400 < 1170;
+                input.HoldGameplay(0, elapsed % 4200 < 300);
+                input.HoldGameplay(9, firing);
+                input.HoldGameplay(10, elapsed % 1400 < 360);
+                moveInput(unit, nativeInput);
+                lockInput(unit, nativeInput);
+                fireInput(unit, nativeInput);
+            }
+            reinterpret_cast<NativeTick>((*reinterpret_cast<void***>(move))[1])(move, unit + 0xdc0);
+            reinterpret_cast<NativeTick>((*reinterpret_cast<void***>(attack))[1])(attack, unit + 0xdc0);
+            if (!automaticSampleAt || context->elapsed_ms - automaticSampleAt >= 2500) {
+                char sample[160];
+                sprintf_s(sample, "automatic form wait unit=%u target=%u hp=%u/%u sp=%u", id,
+                          path.ids[completed + 1], *reinterpret_cast<unsigned*>(unit+0x38),
+                          *reinterpret_cast<unsigned*>(unit+0x3c), *reinterpret_cast<unsigned*>(unit+0xbc8));
+                context->Observe(sample);
+                automaticSampleAt = context->elapsed_ms;
+            }
+            return SDGO_GAME_TEST_WAIT;
+        }
+        if (awaitingAutomatic) for (const unsigned action : {0u, 9u, 10u, 15u}) input.HoldGameplay(action, false);
         // In the isolated input desktop, the accepted request can remain
         // queued behind a walking state after the preceding control test.
         // Continue the same original FSM dispatch used above; do not replace
@@ -217,15 +269,17 @@ inline int Poll(const SdgoGameTestContextV1* context, const SdgoApi* api, SdgoMo
         if (mode == 0 && completed<path.steps && id == path.ids[completed+1] &&
             (path.ids[completed]!=path.ids[completed+1] || unit[0xe34]!=issuedBank)) {
             if (expectsNotice && !packetObserver.SawExpectedNotice()) {
-                if (context->elapsed_ms - issuedAt <= 3000) return SDGO_GAME_TEST_WAIT;
+                if (context->elapsed_ms - issuedAt <= (awaitingAutomatic ? 105000u : 3000u)) return SDGO_GAME_TEST_WAIT;
                 context->Assert(0, "the new form became visible without its expected original server notice");
                 return SDGO_GAME_TEST_FAIL;
             }
             ++completed;
             char message[192];sprintf_s(message,"native transform committed step=%u expected=%u actual=%u mode=%u bank=%u",completed,path.ids[completed],id,mode,unit[0xe34]);
             context->Observe(message);
-            context->Assert(1, "original transform request committed its other form and released movement mode");
-        } else if (context->elapsed_ms - issuedAt > 3000) {
+            context->Assert(1, awaitingAutomatic ? "the automatic route committed without a test-issued transform request"
+                                                : "original transform request committed its other form and released movement mode");
+            awaitingAutomatic = false;
+        } else if (context->elapsed_ms - issuedAt > (awaitingAutomatic ? 105000u : 3000u)) {
             char message[384];sprintf_s(message,"admitted native transform failed its record-derived commit after three seconds: expected=%u actual=%u mode=%u bank=%u controller_target=%u state_offset=%08X queued_offset=%08X",path.ids[completed+1],id,mode,unit[0xe34],*reinterpret_cast<unsigned*>(move+0x2b0),static_cast<unsigned>(*reinterpret_cast<uintptr_t*>(move+4)-reinterpret_cast<uintptr_t>(move)),static_cast<unsigned>(*reinterpret_cast<uintptr_t*>(move+8)-reinterpret_cast<uintptr_t>(move)));
             context->Assert(0,message);
             return SDGO_GAME_TEST_FAIL;
@@ -242,6 +296,14 @@ inline int Poll(const SdgoGameTestContextV1* context, const SdgoApi* api, SdgoMo
             std::uint32_t pilot = 0;
             std::memcpy(&pilot, unit + 0x2b68, sizeof(pilot));
             packetObserver.ExpectNotice(pilot, path.ids[completed + 1]);
+        }
+        if ((static_cast<unsigned>(automaticMask) & (1u << completed)) != 0) {
+            ++issued;
+            issuedAt = context->elapsed_ms;
+            issuedBank = previousBank;
+            awaitingAutomatic = true;
+            automaticSampleAt = 0;
+            return SDGO_GAME_TEST_WAIT;
         }
         const unsigned result = request(move);
         // AL is the native admission result. A denied local request has not

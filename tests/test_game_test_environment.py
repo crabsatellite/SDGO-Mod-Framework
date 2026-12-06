@@ -386,6 +386,18 @@ class CandidateAdmissionTests(unittest.TestCase):
             with self.subTest(path=invalid), self.assertRaises(self.gt.GameTestError):
                 self.fixture.prepare('invalid-explicit-path', play_unit_uid=17, unit_transform_steps=3,
                                      unit_transform_path=invalid)
+        with self.assertRaisesRegex(self.gt.GameTestError, 'require GameTest client 0.1.49'):
+            self.fixture.prepare('old-automatic-transform', play_unit_uid=17, unit_transform_steps=3,
+                                 unit_transform_path=(101, 103, 102, 101), unit_transform_auto_steps=(1, 3))
+        self.transform_sdk('0.1.49')
+        automatic = self.fixture.prepare('automatic-transform', play_unit_uid=17, unit_transform_steps=3,
+                                         unit_transform_path=(101, 103, 102, 101), unit_transform_auto_steps=(1, 3))
+        settings = self.gt.read_ini(automatic / 'client' / path)['settings']
+        self.assertEqual('5', settings['UnitTransformAutomaticMask'])
+        for auto_steps in ((0,), (4,), (2, 2), (True,), [1]):
+            with self.subTest(auto_steps=auto_steps), self.assertRaises(self.gt.GameTestError):
+                self.fixture.prepare('invalid-automatic-path', play_unit_uid=17, unit_transform_steps=3,
+                                     unit_transform_path=(101, 103, 102, 101), unit_transform_auto_steps=auto_steps)
         ordinary=self.fixture.prepare('ordinary-path');config=self.gt.read_ini(ordinary/'client/sdgo/mods/game_test_client/mod.ini')
         self.assertEqual('0',config['settings']['UnitDirectedTransforms'])
 

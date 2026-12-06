@@ -7228,8 +7228,10 @@ void RegisterPlannedCases() {
     // multi-hop probe a bounded budget for every requested form.
     if(sdgo_test::api->SettingInt(sdgo_test::mod,"UnitDirectedTransforms",0)){
         const int steps=sdgo_test::api->SettingInt(sdgo_test::mod,"UnitTransformSteps",3);
+        const int automaticMask=sdgo_test::api->SettingInt(sdgo_test::mod,"UnitTransformAutomaticMask",0);
         if(steps>=1&&steps<=16)for(auto& test:plannedCases)
-            if(test.poll==&AiSpawn)test.timeout_ms=60000u+15000u*static_cast<unsigned>(steps);
+            if(test.poll==&AiSpawn)test.timeout_ms=60000u+15000u*static_cast<unsigned>(steps)+
+                (automaticMask>0 ? 110000u : 0u);
     }
     provider.count = static_cast<uint32_t>(plannedCases.size());
     provider.cases = plannedCases.data();
