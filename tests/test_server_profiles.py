@@ -4,7 +4,7 @@ import copy,json,unittest
 from manager import server_profiles as p,storage,updates
 from tests.test_runtime_layers import DualRuntime
 from tests.test_manager_updates import fake_exe
-from manager import profile_publish,transfers
+from manager import owner_channel,profile_publish,transfers
 
 
 def fixture_download(url,target,entry,stop=None,progress=None):
@@ -220,6 +220,14 @@ class Profiles(unittest.TestCase):
         (self.game/'sdgo/core.dll').write_bytes(b'unpublished core with unchanged metadata')
         with self.assertRaisesRegex(ValueError,'框架程序与所选发布包不同'):
             profile_publish.snapshot({**self.host,'runtime_mode':'owner'},self.source,self.framework)
+
+    def test_profile_snapshot_allows_content_above_legacy_archive_limit(self):
+        plan=self.controller.plan(self.host);self.controller.install(self.host,plan['digest'])
+        with patch.object(owner_channel,'MAX_CONTENT_EXPANDED',16):
+            with self.assertRaisesRegex(ValueError,'整合包超过文件数量或大小限制'):
+                owner_channel.snapshot({**self.host,'runtime_mode':'owner'},{'publisher_id':self.source['source_id'],'label':'x','feeds':[]},[])
+            _,manifest=profile_publish.snapshot({**self.host,'runtime_mode':'owner'},self.source,self.framework)
+        self.assertGreater(sum(entry['bytes']for entry in manifest['files'].values()),16)
 
     def test_publication_network_commands_do_not_have_total_transfer_deadlines(self):
         from types import SimpleNamespace

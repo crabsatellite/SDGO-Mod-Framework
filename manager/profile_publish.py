@@ -34,7 +34,7 @@ def snapshot(host,source,framework,extras=(),personal_settings=(),previous=None,
     # Existing providers already register their exact generated outputs and
     # receipts. Reuse that inventory instead of diffing an entire client tree.
     legacy={'publisher_id':source['source_id'],'label':source['label'],'feeds':[]}
-    files,_,_=owner_channel.snapshot(host,legacy,list(extras),max_file_bytes=512*1024*1024,include_game_base=False)
+    files,_,_=owner_channel.snapshot(host,legacy,list(extras),max_file_bytes=512*1024*1024,include_game_base=False,max_expanded_bytes=16*1024**3)
     official=runtime_layers.program_files(framework);catalog=storage.read_json(Path(framework['bundle'])/'client/sdgo/catalog.json')
     for name in('d3d9.dll','sdgo/core.dll'):
         if name not in official or not(root/name).is_file()or owner_channel.file_hash(root/name)!=official[name]['sha256']:raise ValueError('框架程序与所选发布包不同；先审阅并采用对应程序：'+name)

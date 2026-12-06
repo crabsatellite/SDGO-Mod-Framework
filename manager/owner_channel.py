@@ -227,7 +227,7 @@ def preserve_local_ini(incoming,previous,scope):
     return updates.serialize_ini(result)
 
 
-def snapshot(host,source,extras,max_file_bytes=64*1024*1024,include_game_base=True):
+def snapshot(host,source,extras,max_file_bytes=64*1024*1024,include_game_base=True,max_expanded_bytes=None):
     root=Path(host['path']).resolve()
     if host['role']!='client':raise ValueError('玩家整合包从已配置的客户端生成')
     if updates.running(root/'GOnline.exe'):raise ValueError('关闭这个客户端后再生成发布快照')
@@ -327,7 +327,8 @@ def snapshot(host,source,extras,max_file_bytes=64*1024*1024,include_game_base=Tr
     global_scope={'mods':sorted(public_ids),'features':sorted(features),'categories':sorted(categories)}
     files[GLOBAL]=shared_ini(files[GLOBAL],global_scope);public_file(GLOBAL,files[GLOBAL])
     files[BINDING]=storage.json_bytes(source)
-    if len(files)>10000 or sum(map(len,files.values()))>MAX_CONTENT_EXPANDED:raise ValueError('整合包超过文件数量或大小限制')
+    limit=MAX_CONTENT_EXPANDED if max_expanded_bytes is None else max_expanded_bytes
+    if len(files)>10000 or sum(map(len,files.values()))>limit:raise ValueError('整合包超过文件数量或大小限制')
     expected={n:{'bytes':len(b),'sha256':updates.digest(b)} for n,b in sorted(files.items())}
     host_id=updates.host_key(root/'GOnline.exe')
     game_base={}
