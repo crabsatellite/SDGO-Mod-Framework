@@ -40,8 +40,8 @@ inline int Poll(const SdgoGameTestContextV1* context, const SdgoApi* api, SdgoMo
     static const bool verifyRespawn = directed && api->SettingInt(mod, "UnitTransformRespawn", 0) == 1;
     static bool finalFormCaptured = false, deathObserved = false, recoveryObserved = false;
     static uint64_t finalFormAt = 0;
-    if (verifyRespawn && (!automaticMask || !captureForm)) {
-        context->Assert(0, "transform respawn proof requires an automatic route and its native frame observer");
+    if (verifyRespawn && !captureForm) {
+        context->Assert(0, "transform respawn proof requires its native frame observer");
         return SDGO_GAME_TEST_FAIL;
     }
     static auto moveInput = reinterpret_cast<InputBusiness>(api->Symbol(mod, "test.apsalus_move_input"));

@@ -1095,7 +1095,7 @@ private:
             r.result=D3DERR_NOTAVAILABLE;
         if (SUCCEEDED(r.result) && r.result!=D3D_OK)InterlockedIncrement(&owner->nonOkSuccessChecks_);
         InterlockedExchange(&owner->lastCooperativeResult_,r.result);
-        if (FAILED(r.result) && owner->api_ && owner->api_->Log)
+        if (FAILED(r.result) && owner->api_ && owner->api_->Log && (dispatched<=8 || dispatched%5000==0))
             owner->api_->Log(owner->mod_,SDGO_LOG_WARN,
                 "quiet D3D9 TestCooperativeLevel #%ld caller=%p thread=%lu hr=0x%08lX",
                 callNumber,reinterpret_cast<void*>(returnAddress),

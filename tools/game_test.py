@@ -3768,8 +3768,8 @@ def prepare(
             len(set(unit_transform_auto_steps)) != len(unit_transform_auto_steps)):
         raise GameTestError('automatic native steps require an explicit path and unique valid step numbers')
     if (type(unit_transform_respawn) is not bool or
-            (unit_transform_respawn and (not unit_transform_auto_steps or not capture_native_frames))):
-        raise GameTestError('transform respawn proof requires an automatic path and native frame capture')
+            (unit_transform_respawn and (unit_transform_path is None or not capture_native_frames))):
+        raise GameTestError('transform respawn proof requires an explicit path and native frame capture')
     if unit_transform_steps is not None:
         if type(unit_transform_steps)is not int or not 1<=unit_transform_steps<=16:
             raise GameTestError('native directed transform steps must be an integer from 1 to 16')

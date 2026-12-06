@@ -71,6 +71,7 @@ void ObserveOptionalDialogue(const SdgoGameTestContextV1* context,bool finish=fa
 #include "onboarding_actions.h"
 #include "onboarding_gate.h"
 #include "friend_session.h"
+#include "friend_heal_probe.h"
 #include "fps_test_actions.h"
 
 #include "sdgo/oc_custom_client_observer.h"
@@ -3237,6 +3238,10 @@ void FriendStorageWrite(FILE* file) {
     for(unsigned i=0;i<units.size();++i)
         fprintf(file,"[storage_inventory_unit%u]\nuid=%llu\nunit=%u\nslot=%u\n",i,
             static_cast<unsigned long long>(units[i].uid),units[i].unit_id,units[i].slot);
+}
+friends::FriendHealProbe friendHealProbe;
+int FriendBattleProbeAction(const SdgoGameTestContextV1* context,uint32_t operation,uint32_t targetId,uint32_t param,const char* body) {
+    return friendHealProbe.Execute(context,operation,targetId,param,body);
 }
 int __cdecl ClaimStoragePage(const SdgoGameTestContextV1* context) {
     static bool verifyingInventory=false;
@@ -7586,6 +7591,7 @@ SDGO_MOD_ENTRY {
     if (!sdgo_test::Open(api, mod, "client")) return 0;
     sdgo_test::beforeFinish=[] {
         StopMissionCampaignInputs();
+        friendHealProbe.ReleaseAll();
         PublishQuietSocketReceipt(true);
     };
     const bool loaded = LoadPlan();
@@ -7705,6 +7711,8 @@ SDGO_MOD_ENTRY {
         } else friendSession.BindPvp(&pvpSession);
         friendSession.BindRoomTitle(&ApplyFriendRoomCommand);
         friendSession.BindStorageActions(&FriendStorageAction,&FriendStorageWrite);
+        if (friendHealProbe.Bind(api,mod,&scoreboardInput))
+            friendSession.BindBattleProbe(&FriendBattleProbeAction);
         friendSession.BindFrameCapture(
             [](const wchar_t* path){return quietGraphics.RequestFrameCapture(path);},
             []()->HRESULT{HRESULT result=E_PENDING;

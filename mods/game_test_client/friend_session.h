@@ -63,6 +63,11 @@ class FriendSession {
     uint32_t storageOperation_=0;
     bool storageCommand_=false,storagePending_=false;
     int storageResult_=SDGO_GAME_TEST_WAIT;
+    int (*battleProbeAction_)(const SdgoGameTestContextV1*,uint32_t,uint32_t,uint32_t,const char*)=nullptr;
+    uint32_t battleProbeOperation_=0,battleProbeTarget_=0,battleProbeParam_=0;
+    std::string battleProbeBody_;
+    bool battleProbeCommand_=false,battleProbePending_=false;
+    int battleProbeResult_=SDGO_GAME_TEST_WAIT;
     static std::string Utf8(const char* value) {
         wchar_t wide[512]{};char encoded[2048]{};
         if(!MultiByteToWideChar(CP_ACP,0,value,-1,wide,512) ||
@@ -96,6 +101,10 @@ class FriendSession {
         if(storageCommand_) {
             state.result=storageResult_==SDGO_GAME_TEST_PASS?FriendActions::kReady:FriendActions::kNativeFault;
             state.command_sequence=sequence_;state.operation=0;state.request_sent=state.reply_consumed=0;
+            state.request_opcode=state.reply_opcode=state.reply_status=0;
+        } else if(battleProbeCommand_) {
+            state.result=battleProbeResult_==SDGO_GAME_TEST_PASS?FriendActions::kReady:FriendActions::kNativeFault;
+            state.command_sequence=sequence_;state.operation=battleProbeOperation_;state.request_sent=state.reply_consumed=0;
             state.request_opcode=state.reply_opcode=state.reply_status=0;
         } else if(captureCommand_) {
             state.result=SUCCEEDED(captureResult_)?FriendActions::kReady:FriendActions::kNativeFault;
@@ -247,6 +256,9 @@ public:
     void BindStorageActions(int (*action)(const SdgoGameTestContextV1*,uint32_t),void (*write)(FILE*)) {
         storageAction_=action;storageWrite_=write;
     }
+    void BindBattleProbe(int (*action)(const SdgoGameTestContextV1*,uint32_t,uint32_t,uint32_t,const char*)) {
+        battleProbeAction_=action;
+    }
     // room_create may carry a room-system command in its body ("", "!oc",
     // "!g1" or "!g2"); the callback applies it to the sealed room title.
     bool (*roomTitle_)(const char*)=nullptr;
@@ -284,6 +296,17 @@ public:
             storagePending_=false;if(storageResult_==SDGO_GAME_TEST_PASS)++completed_;
             Write(context,true);
             return storageResult_==SDGO_GAME_TEST_PASS?SDGO_GAME_TEST_WAIT:SDGO_GAME_TEST_FAIL;
+        }
+        if(battleProbePending_) {
+            battleProbeResult_=battleProbeAction_(context,battleProbeOperation_,battleProbeTarget_,battleProbeParam_,battleProbeBody_.c_str());
+            if(battleProbeResult_==SDGO_GAME_TEST_WAIT && GetTickCount64()-commandAt_<240000) {
+                if(GetTickCount64()-lastWrite_>=250)Write(context,false);
+                return SDGO_GAME_TEST_WAIT;
+            }
+            if(battleProbeResult_==SDGO_GAME_TEST_WAIT)battleProbeResult_=SDGO_GAME_TEST_FAIL;
+            battleProbePending_=false;if(battleProbeResult_==SDGO_GAME_TEST_PASS)++completed_;
+            Write(context,true);
+            return battleProbeResult_==SDGO_GAME_TEST_PASS?SDGO_GAME_TEST_WAIT:SDGO_GAME_TEST_FAIL;
         }
         if(capturePending_) {
             captureResult_=captureStatus_();
@@ -364,6 +387,20 @@ public:
             if(!storageAction_){context->Assert(0,"native storage adapter is absent");return SDGO_GAME_TEST_FAIL;}
             storageOperation_=!wcscmp(op,L"storage_open")?1:!wcscmp(op,L"storage_claim")?2:3;storageResult_=SDGO_GAME_TEST_WAIT;
             storagePending_=true;commandAt_=GetTickCount64();Write(context,false);return SDGO_GAME_TEST_WAIT;
+        }
+        battleProbeCommand_=!wcscmp(op,L"unit_heal_witness")||!wcscmp(op,L"ally_combat_assist")||!wcscmp(op,L"ally_repair_assist");
+        if(battleProbeCommand_) {
+            if(!battleProbeAction_){context->Assert(0,"native battle coop probe is absent");return SDGO_GAME_TEST_FAIL;}
+            battleProbeOperation_=!wcscmp(op,L"unit_heal_witness")?1:!wcscmp(op,L"ally_combat_assist")?2:3;
+            battleProbeTarget_=GetPrivateProfileIntW(L"command",L"target_id",0,commandPath.c_str());
+            battleProbeParam_=GetPrivateProfileIntW(L"command",L"page",0,commandPath.c_str());
+            char bodyText[256]{};
+            if(!Text(commandPath.c_str(),L"body",bodyText,sizeof(bodyText))) {
+                context->Assert(0,"battle coop probe input is malformed");return SDGO_GAME_TEST_FAIL;
+            }
+            battleProbeBody_=bodyText;
+            battleProbeResult_=SDGO_GAME_TEST_WAIT;
+            battleProbePending_=true;commandAt_=GetTickCount64();Write(context,false);return SDGO_GAME_TEST_WAIT;
         }
         captureCommand_=!wcscmp(op,L"capture");
         if(captureCommand_) {

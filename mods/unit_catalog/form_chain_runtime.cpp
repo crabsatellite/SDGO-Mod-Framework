@@ -31,6 +31,7 @@ constexpr std::uint32_t kUnitKind=2,kWeaponKind=10;
 
 using Swap=void(__fastcall*)(std::uint8_t*,void*);
 using Destroy=void(__fastcall*)(std::uint8_t*,void*);
+using DeleteListNode=void(__cdecl*)(void*);
 using WeaponTables=void(__thiscall*)(void*);
 // CUnit::CreateModel(this, record, &model): thiscall on the battle unit (it reads this+0xD4).
 using ModelCreate=void(__thiscall*)(void*,const std::uint8_t*,void**);
@@ -44,6 +45,10 @@ GridData g_data=nullptr;GridFind g_find=nullptr;
 Swap g_swap=nullptr;Destroy g_destroy=nullptr;
 WeaponTables g_weaponTables=nullptr;ModelCreate g_modelCreate=nullptr;
 const void* g_respawnSwapContinuation=nullptr;
+const void* g_attachmentUpdate=nullptr;
+const void* g_boneVtable=nullptr;
+const void* g_basePropVtable=nullptr;
+DeleteListNode g_deleteListNode=nullptr;
 CRITICAL_SECTION g_lock;
 std::map<std::uint8_t*,Chain>* g_chains=nullptr; // Allocated at attach; never destroyed with the process.
 bool g_installed=false;
@@ -197,6 +202,25 @@ struct RespawnPair {
     void* alternateModel=nullptr;
 };
 
+bool IsOrphanedSceneChild(const std::uint8_t* owner, const std::uint8_t* child) {
+    if (!child) return true;
+    __try {
+        if (Read<const void*>(child, 0xf8) != owner) return true;
+        const auto* table = Read<const std::uint8_t*>(child, 0);
+        return !table || table == g_basePropVtable || Read<const void*>(table, 0x1c) == nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return true;
+    }
+}
+
+std::uint8_t* ReadPtr(const std::uint8_t* base, std::size_t offset) {
+    __try {
+        return Read<std::uint8_t*>(base, offset);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
 bool ReadRespawnPair(std::uint8_t* unit, RespawnPair& pair) {
     DeckSnapshot deck;
     if (!ReadDeck(unit,&deck)) return false;
@@ -221,9 +245,75 @@ bool ReadRespawnPair(std::uint8_t* unit, RespawnPair& pair) {
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
+unsigned UnlinkDestroyedBoneEffects(std::uint8_t* owner, unsigned depth = 0) {
+    if (!owner || depth > 4) return 0;
+    constexpr std::size_t kList=0xfc,kCount=0x100,kPrev=4,kChild=8;
+    unsigned removed=0;
+    __try {
+        auto* list=Read<std::uint8_t*>(owner,kList);
+        const auto count=Read<unsigned>(owner,kCount);
+        if (!list || count>256) return 0;
+        auto* node=Read<std::uint8_t*>(list,0);
+        for (unsigned i=0; node && node!=list && i<count; ++i) {
+            auto* next=Read<std::uint8_t*>(node,0);
+            auto* previous=Read<std::uint8_t*>(node,kPrev);
+            if (!next || !previous || Read<std::uint8_t*>(next,kPrev)!=node ||
+                Read<std::uint8_t*>(previous,0)!=node) break;
+            auto* child=Read<std::uint8_t*>(node,kChild);
+            if (IsOrphanedSceneChild(owner, child)) {
+                // The derived effect lifetime has already ended or moved to another owner.
+                // Use the original scene-list unlink, without destroying the payload twice.
+                Write(previous,0,next);
+                Write(next,kPrev,previous);
+                g_deleteListNode(node);
+                ++removed;
+                Write(owner,kCount,count-removed);
+            } else {
+                const auto* table=Read<const std::uint8_t*>(child,0);
+                if (table && (table==g_boneVtable ||
+                              (g_attachmentUpdate && Read<const void*>(table,0x1c)==g_attachmentUpdate))) {
+                    removed+=UnlinkDestroyedBoneEffects(child,depth+1);
+                }
+            }
+            node=next;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_api->Log(g_mod,SDGO_LOG_WARN,"unit form respawn could not finish bone effect reconciliation");
+    }
+    return removed;
+}
+
+void ReconcileDormantModelEffects(std::uint8_t* model) {
+    if (!model || !g_basePropVtable || !g_deleteListNode || (!g_boneVtable && !g_attachmentUpdate)) return;
+    unsigned removed=UnlinkDestroyedBoneEffects(model);
+    __try {
+        const auto* list=Read<const std::uint8_t*>(model,0x2dc);
+        if (list) {
+            const auto* node=Read<const std::uint8_t*>(list,0);
+            for (unsigned i=0; node && node!=list && i<256; ++i) {
+                auto* attachment=Read<std::uint8_t*>(node,8);
+                const auto* table=attachment ? Read<const std::uint8_t*>(attachment,0) : nullptr;
+                if (table && (table==g_boneVtable ||
+                              (g_attachmentUpdate && Read<const void*>(table,0x1c)==g_attachmentUpdate))) {
+                    removed+=UnlinkDestroyedBoneEffects(attachment);
+                }
+                node=Read<const std::uint8_t*>(node,0);
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_api->Log(g_mod,SDGO_LOG_WARN,"unit form respawn could not inspect dormant model attachments");
+    }
+    if (removed) g_api->Log(g_mod,SDGO_LOG_INFO,"unit form respawn unlinked %u destroyed effect references",removed);
+}
+
 bool RestoreRespawnPair(std::uint8_t* unit, void* edx) {
     RespawnPair pair;
-    if (!ReadRespawnPair(unit,pair) || !BindAlternate(unit,pair.rootRecord,pair.rootModel,1)) return false;
+    if (!ReadRespawnPair(unit,pair)) return false;
+    auto* rootModel=static_cast<std::uint8_t*>(pair.rootModel);
+    auto* alternateModel=static_cast<std::uint8_t*>(pair.alternateModel);
+    ReconcileDormantModelEffects(rootModel);
+    ReconcileDormantModelEffects(alternateModel);
+    if (!BindAlternate(unit,pair.rootRecord,pair.rootModel,1)) return false;
     // Keep the selected deck models with their original owner. The temporary
     // model remains in the actor's cache when it leaves the live pair.
     conditional_forms::Forget(unit);
@@ -287,6 +377,7 @@ void __fastcall OnSwap(std::uint8_t* unit,void* edx){
         g_api->Log(g_mod, SDGO_LOG_ERROR, "unit form confirmed target %u could not be bound to the native pair", confirmed);
         return;
     }
+    ReconcileDormantModelEffects(Read<std::uint8_t*>(unit, kAlternateModel));
     g_swap(unit,edx);
     conditional_forms::Commit(unit, confirmed);
     g_api->Log(g_mod,SDGO_LOG_INFO,"unit form chain: swap returned unit=%p current=%p alternate=%p trans=%u",unit,
@@ -317,24 +408,44 @@ void __fastcall OnDestroy(std::uint8_t* unit,void* edx){
     LeaveCriticalSection(&g_lock);
     unit_form_models::Cleanup cleanup;
     DeckSnapshot snapshot;
-    if(known&&ReadDeck(unit,&snapshot)){
-        std::vector<unit_form_models::Pair> deck(snapshot.pairs,snapshot.pairs+snapshot.count);
-        std::vector<std::uintptr_t> cached;
-        for(const auto& entry:chain.models)cached.push_back(reinterpret_cast<std::uintptr_t>(entry.second.model));
-        cleanup=unit_form_models::Plan(deck,snapshot.selected,
-            {reinterpret_cast<std::uintptr_t>(snapshot.current),reinterpret_cast<std::uintptr_t>(snapshot.alternate)},cached);
-        if(cleanup.result==unit_form_models::Result::handed_over&&!HandOverPair(unit,&snapshot))cleanup={};
-        if(cleanup.result==unit_form_models::Result::handed_over){
-            InterlockedIncrement64(&g_unitsRestored);
-            g_api->Log(g_mod,SDGO_LOG_INFO,"unit form chain: live pair %p/%p handed to the original destructor; detached=%u",
-                snapshot.current,snapshot.alternate,static_cast<unsigned>(cleanup.detached.size()));
+    if(known){
+        std::vector<std::uint8_t*> models;
+        const auto addModel=[&models](void* address){
+            auto* ptr=static_cast<std::uint8_t*>(address);
+            if(!ptr)return;
+            for(const auto* existing:models)if(existing==ptr)return;
+            models.push_back(ptr);
+        };
+        addModel(ReadPtr(unit,kCurrentModel));
+        addModel(ReadPtr(unit,kAlternateModel));
+        if(ReadDeck(unit,&snapshot)){
+            addModel(snapshot.current);
+            addModel(snapshot.alternate);
+            for(std::size_t i=0;i<snapshot.count;++i){
+                addModel(reinterpret_cast<void*>(snapshot.pairs[i].base));
+                addModel(reinterpret_cast<void*>(snapshot.pairs[i].alternate));
+            }
+            std::vector<unit_form_models::Pair> deck(snapshot.pairs,snapshot.pairs+snapshot.count);
+            std::vector<std::uintptr_t> cached;
+            for(const auto& entry:chain.models)cached.push_back(reinterpret_cast<std::uintptr_t>(entry.second.model));
+            cleanup=unit_form_models::Plan(deck,snapshot.selected,
+                {reinterpret_cast<std::uintptr_t>(snapshot.current),reinterpret_cast<std::uintptr_t>(snapshot.alternate)},cached);
+            if(cleanup.result==unit_form_models::Result::handed_over&&!HandOverPair(unit,&snapshot))cleanup={};
+            if(cleanup.result==unit_form_models::Result::handed_over){
+                InterlockedIncrement64(&g_unitsRestored);
+                g_api->Log(g_mod,SDGO_LOG_INFO,"unit form chain: live pair %p/%p handed to the original destructor; detached=%u",
+                    snapshot.current,snapshot.alternate,static_cast<unsigned>(cleanup.detached.size()));
+            }
         }
+        for(const auto& entry:chain.models)addModel(entry.second.model);
+        for(auto* model:models)ReconcileDormantModelEffects(model);
     }
     if(known&&cleanup.result==unit_form_models::Result::refused)
             g_api->Log(g_mod,SDGO_LOG_WARN,"unit form chain: deck entry did not match the live pair; destructor left unchanged");
     g_destroy(unit,edx);
     for(auto address:cleanup.detached){
         auto* detached=reinterpret_cast<void*>(address);
+        ReconcileDormantModelEffects(static_cast<std::uint8_t*>(detached));
         // Native model deleting destructor(flag=1). Its cleanup reads model
         // fields and scene parents, not the expired unit back-reference.
         // Keep exceptions observable rather than hiding an ownership fault.
@@ -356,6 +467,10 @@ bool Attach(const SdgoApi* api,SdgoMod* mod,const unit_catalog::Catalog& catalog
     g_modelCreate=reinterpret_cast<ModelCreate>(api->Symbol(mod,"unit_catalog.unit_model_create"));
     const auto* respawnCall=static_cast<const std::uint8_t*>(api->Symbol(mod,"unit_catalog.unit_respawn_swap_call"));
     if (respawnCall) g_respawnSwapContinuation=respawnCall+5;
+    g_attachmentUpdate=api->Symbol(mod,"unit_catalog.model_attachment_update");
+    g_boneVtable=api->Symbol(mod,"unit_catalog.bone_vtable");
+    g_basePropVtable=api->Symbol(mod,"unit_catalog.base_prop_vtable");
+    g_deleteListNode=reinterpret_cast<DeleteListNode>(api->Symbol(mod,"crt.operator_delete"));
     // Chains are optional: a client whose symbols differ keeps the catalog without them.
     if(!g_weaponTables||!g_modelCreate){api->Log(mod,SDGO_LOG_WARN,"unit form chain symbols differ; directed chains disabled");return true;}
     InitializeCriticalSection(&g_lock);
