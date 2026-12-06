@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "hooks.h"
+#include "crash_reporter.h"
 #include "log.h"
 #include "ini_string.h"
 #include "sdgo/sdgo_api.h"
@@ -23,6 +24,7 @@ struct SdgoMod
 {
     std::string id;
     std::string name;
+    std::string tier;
     std::string version;
     std::string category;
     std::string feature;
@@ -55,12 +57,27 @@ namespace
     std::wstring g_executable;
     SRWLOCK g_runtimeLock=SRWLOCK_INIT;
 
+    void SyncCrashModInventory() noexcept {
+        try {
+            std::vector<sdgo::crash::CrashModInfo> items;
+            items.reserve(g_mods.size());
+            for (const auto* mod : g_mods) {
+                items.push_back({
+                    mod->tier, mod->id, mod->name, mod->version,
+                    mod->configurationRevision, mod->manifest, mod->dllPath,
+                    mod->enabled, mod->active, mod->module});
+            }
+            sdgo::crash::UpdateMods(items);
+        } catch (...) {}
+    }
+
     void WriteRuntimeState() noexcept {
         try {
         std::vector<sdgo::runtime::ModState> states;
         for(const auto* mod:g_mods)states.push_back({mod->id,mod->version,mod->configurationRevision,mod->configurationFiles,mod->enabled,mod->active});
         sdgo::runtime::Write(g_root,g_executable,g_hostKey,states);
         }catch(...){/* Status diagnostics must not interrupt a native process. */}
+        SyncCrashModInventory();
     }
 
     std::string Narrow(const std::wstring& text)
@@ -450,6 +467,8 @@ namespace
                     }
                 }
                 SdgoMod* candidate = ReadManifest(directory, entry.cFileName);
+                candidate->tier = wcscmp(modRoot, L"mods") == 0 ? "official"
+                    : (wcscmp(modRoot, L"owner-mods") == 0 ? "owner" : "local");
                 const bool duplicate = std::any_of(g_mods.begin(), g_mods.end(), [candidate](const SdgoMod* existing) {
                     return existing->id == candidate->id;
                 });
@@ -536,6 +555,24 @@ extern "C" __declspec(dllexport) int __cdecl SdgoCoreInit(const SdgoBoot* boot)
     if (!sdgo::hooks::Initialize(error)) {
         sdgo::log::Writef("core", SDGO_LOG_ERROR, "hook engine unavailable (%s); no mods loaded", error.c_str());
         return 0;
+    }
+
+    {
+        sdgo::crash::CrashConfig crashCfg{};
+        crashCfg.root = g_root;
+        crashCfg.executablePath = g_executable;
+        crashCfg.hostKey = g_hostKey;
+#ifdef SDGO_FRAMEWORK_VERSION
+        crashCfg.frameworkVersion = SDGO_FRAMEWORK_VERSION;
+#else
+        crashCfg.frameworkVersion = "unknown";
+#endif
+        crashCfg.isClientHost = _strnicmp(g_hostKey.c_str(), "GOnline-", 8) == 0;
+        wchar_t envBuf[64]{};
+        crashCfg.gameTestMode = GetEnvironmentVariableW(L"SDGO_GAME_TEST_RUN", envBuf, _countof(envBuf)) > 0;
+        if (GetEnvironmentVariableW(L"SDGO_CRASH_FORCE_DIALOG", envBuf, _countof(envBuf)) > 0)
+            crashCfg.forceDialog = wcscmp(envBuf, L"1") == 0;
+        sdgo::crash::Install(crashCfg);
     }
 
     g_api.size = sizeof(SdgoApi);
