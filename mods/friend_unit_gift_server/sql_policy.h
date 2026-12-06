@@ -447,7 +447,7 @@ BEGIN
     SELECT @LockedAccount=AccountNumber,@Expand=ExpandSlotCount
     FROM dbo.tbl_Users WITH(UPDLOCK,HOLDLOCK)
     WHERE AccountNumber=@ActorAccount;
-    IF @@ROWCOUNT<>1 OR @Expand<0 OR @Expand>1176
+    IF @@ROWCOUNT<>1 OR @Expand<0 OR @Expand>5976
     BEGIN SET @ResultCode=3; GOTO gift_finish; END;
     SET @Capacity=24+@Expand;
     SELECT @UnitCount=COUNT(*) FROM dbo.tbl_UserUnits WITH(UPDLOCK,HOLDLOCK)
@@ -572,7 +572,7 @@ BEGIN
     SELECT @LockedAccount=AccountNumber,@Expand=ExpandSlotCount
     FROM dbo.tbl_Users WITH(UPDLOCK,HOLDLOCK)
     WHERE AccountNumber=@Sender;
-    IF @@ROWCOUNT<>1 OR @Expand<0 OR @Expand>1176
+    IF @@ROWCOUNT<>1 OR @Expand<0 OR @Expand>5976
     BEGIN SET @ResultCode=3; SET @ResultState=2; GOTO gift_finish; END;
     SET @Capacity=24+@Expand;
     SELECT @UnitCount=COUNT(*) FROM dbo.tbl_UserUnits WITH(UPDLOCK,HOLDLOCK)

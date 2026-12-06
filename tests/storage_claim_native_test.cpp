@@ -151,10 +151,23 @@ int main() {
     // Hidden page while preflights are out: stop, absorb, no claim.
     fixture::Setup();Start();DeliverUntil([]{return g_batch.Waiting(Operation::Check);});storage_fixture::Put<uint8_t>(dialog.data(),0x162,0);Step();
     while(!pending.empty())Deliver();Step();assert(grants==0 && pending.empty() && !g_batch.Busy());
-    // A claim without an answer is Unknown; the button stays inert until late grants arrive.
+    // A claim without an answer is Unknown; the button stays inert until late grants arrive,
+    // while native tab/manual events remain unblocked and a fresh native list reconciles Unknown.
     fixture::Setup();Start();DeliverUntil([]{return g_batch.Waiting(Operation::Claim);});const auto unanswered=pending.size();
     g_batch.Tick(GetTickCount64()+20000,10000);assert(g_batch.phase()==Phase::Unknown);const auto before=sends;Click();assert(sends==before);
+    const auto manualBefore=manual;UIEvent(nullptr,nullptr,service.data(),0x101,0,nullptr);assert(manual==manualBefore+1);
     while(!pending.empty())Deliver();Step();assert(grants==static_cast<int>(unanswered) && !g_batch.Busy() && pending.empty());
+    // Reopening storage (Init) clears leftover Unknown state instead of locking out future claims.
+    fixture::Setup();Start();DeliverUntil([]{return g_batch.Waiting(Operation::Claim);});
+    g_batch.Tick(GetTickCount64()+20000,10000);assert(g_batch.phase()==Phase::Unknown && g_batch.Outstanding());
+    pending.clear();rewards.erase(rewards.begin());
+    std::vector<uint8_t> freshList(64,0);Receive(service.data(),nullptr,0,0,0,0x7BD,freshList.data());
+    assert(!g_batch.Outstanding() && g_batch.phase()==Phase::Stopped);
+    fixture::Setup();Start();DeliverUntil([]{return g_batch.Waiting(Operation::Claim);});
+    g_batch.Tick(GetTickCount64()+20000,10000);assert(g_batch.phase()==Phase::Unknown);
+    g_init=reinterpret_cast<NativeInit>(&fixture::FakeInit);Init(service.data(),nullptr);
+    assert(!g_batch.Outstanding() && g_batch.phase()==Phase::Idle);
+    if(g_timer){KillTimer(nullptr,g_timer);g_timer=0;}
     // A replaced connection retires every preflight in flight; late replies never reach native auto-claim.
     fixture::Setup();Start();DeliverUntil([]{return g_batch.Waiting(Operation::Check);});const auto retired=pending.size();
     storage_fixture::Put(connection.data(),0x14,8);Step();assert(!g_batch.Busy() && g_retiredChecks.size()==retired);

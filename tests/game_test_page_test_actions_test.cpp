@@ -24,7 +24,7 @@ uint64_t g_runHash = 0;
 SdgoHangarGameTestSnapshotV1 g_snapshot = {};
 std::vector<SdgoHangarGameTestUnitV1> g_units;
 std::vector<std::string> g_messages;
-std::array<uint32_t, 7> g_actionCalls = {};
+std::array<uint32_t, 9> g_actionCalls = {};
 uint32_t g_gbRemoved = 0;
 uint32_t g_itemRemoved = 0;
 bool g_exchange = false;
@@ -124,6 +124,8 @@ void ResetFixture(
     g_snapshot.generation = 7;
     g_snapshot.capacity = 120;
     g_snapshot.active_slot = 5;
+    g_snapshot.keep_copies = 2;
+    g_snapshot.include_high_level = 0;
     g_snapshot.unit_count =
         static_cast<uint32_t>(g_units.size());
     g_snapshot.runner_state =
@@ -237,6 +239,19 @@ int __cdecl FakeHangarAction(
             return 0;
         g_exchange = false;
         g_snapshot.busy = 0;
+        g_snapshot.armed = 0;
+        break;
+    case SDGO_HANGAR_GAME_TEST_ACTION_TOGGLE_KEEP:
+        if (!g_exchange || g_snapshot.busy)
+            return 0;
+        g_snapshot.keep_copies =
+            (g_snapshot.keep_copies == 2) ? 1 : (g_snapshot.keep_copies == 1) ? 3 : 2;
+        g_snapshot.armed = 0;
+        break;
+    case SDGO_HANGAR_GAME_TEST_ACTION_TOGGLE_HIGH_LEVEL:
+        if (!g_exchange || g_snapshot.busy)
+            return 0;
+        g_snapshot.include_high_level = g_snapshot.include_high_level ? 0 : 1;
         g_snapshot.armed = 0;
         break;
     default:
@@ -791,6 +806,32 @@ void TestUnsafeAndDriftFailures()
             PageTestActions::kInventoryChanged,
         "unit UID/ID/slot drift aborts the page scenario");
 }
+
+void TestOptionTogglesAndConfirm()
+{
+    ResetFixture(2, 0);
+    auto context = Context();
+    PageTestActions pages;
+    pages.Bind(AllExports());
+    Check(
+        pages.PollHangarRead(&context) ==
+            PageTestActions::kReadReady,
+        "option toggle test captures baseline");
+    Check(pages.PollHangarOptionsOpen(&context) == PageTestActions::kActionAccepted, "options opens dialog");
+    Check(pages.PollHangarOptionsOpen(&context) == PageTestActions::kPreviewStepDone, "options open completes");
+    Check(pages.PollHangarOptionsOpen(&context) == PageTestActions::kActionAccepted, "options toggles keep");
+    Check(pages.PollHangarOptionsOpen(&context) == PageTestActions::kPreviewStepDone, "options keep=1 observed");
+    Check(pages.PollHangarOptionsOpen(&context) == PageTestActions::kActionAccepted, "options toggles high level");
+    Check(pages.PollHangarOptionsOpen(&context) == PageTestActions::kPreviewStepDone, "options high_level=1 observed");
+    Check(pages.PollHangarOptionsOpen(&context) == PageTestActions::kActionAccepted, "options previews GB");
+    Check(pages.PollHangarOptionsOpen(&context) == PageTestActions::kOptionsOpened, "options preview ready with keep=1 high_level=1");
+    Check(pages.PollHangarOptionsClose(&context) == PageTestActions::kActionAccepted, "options close issues Cancel");
+    Check(pages.PollHangarOptionsClose(&context) == PageTestActions::kOptionsClosed, "options close completes cleanly");
+    Check(pages.PollHangarCommitGB(&context) == PageTestActions::kActionAccepted, "post-options GB opens cleanly");
+    Check(pages.PollHangarCommitGB(&context) == PageTestActions::kPreviewStepDone, "post-options GB open done");
+    Check(pages.PollHangarCommitGB(&context) == PageTestActions::kActionAccepted, "post-options GB preview requested");
+    Check(pages.PollHangarCommitGB(&context) == PageTestActions::kPreviewStepDone, "post-options GB preview observed");
+}
 }
 
 int main()
@@ -804,6 +845,7 @@ int main()
     TestExplicitGbCommitRequiresTwoConfirmsAndRelog();
     TestSortRefreshesLive();
     TestUnsafeAndDriftFailures();
+    TestOptionTogglesAndConfirm();
     if (g_failures) {
         std::fprintf(
             stderr,

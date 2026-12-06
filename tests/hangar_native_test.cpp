@@ -248,6 +248,47 @@ int main(){
     assert(page_fixture::Get<uint32_t>(closedConfirm,0x18C)==0 && page_fixture::Shown(L"UnitDeleteBtn"));
     HandleButton(fixture::grid.data(),page_fixture::Pointer(L"ModHangarOpen"));
     assert(g_ui.Exchange() && !g_ui.Armed() && !g_hasPreview && fixture::sends==beforeChange);
+    // Toggling KeepCopies (2 -> 1) and IncludeHighLevel enables high-level unlocked duplicates to preview.
+    fixture::owned={fixture::Make(201,10,1),fixture::Make(202,10,2),fixture::Make(203,20,8)};
+    fixture::owned[0].level=5;fixture::owned[1].level=9;fixture::owned[1].full[16]=9;fixture::owned[0].full[16]=5;
+    HandleButton(fixture::grid.data(),page_fixture::Pointer(L"ModHangarKeepCopies"));
+    assert(g_keep==1 && page_fixture::children.at(L"ModHangarKeepCopies")->text==L"保留: 1台");
+    HandleButton(fixture::grid.data(),page_fixture::Pointer(L"ModHangarGB"));
+    assert(g_hasPreview && g_preview.removed==0);
+    HandleButton(fixture::grid.data(),page_fixture::Pointer(L"ModHangarHighLevel"));
+    assert(g_includeHighLevel && !g_hasPreview && page_fixture::children.at(L"ModHangarHighLevel")->text==L"含高等级: 开");
+    HandleButton(fixture::grid.data(),page_fixture::Pointer(L"ModHangarGB"));
+    assert(g_hasPreview && g_preview.removed==1 && g_preview.actions[0].first==201); // keeps level-9 202
+    HandleButton(fixture::grid.data(),page_fixture::Pointer(L"ModHangarHighLevel"));
+    HandleButton(fixture::grid.data(),page_fixture::Pointer(L"ModHangarKeepCopies")); // cycles back 1->3->4->5->2
+    while(g_keep!=2)HandleButton(fixture::grid.data(),page_fixture::Pointer(L"ModHangarKeepCopies"));
+    assert(!g_includeHighLevel && g_keep==2);
+    // Destroy popup BGIcon dimmer fix: rejected PushModal must not leave black BGIcon visible.
+    {
+        struct FakeModalMgr { uint8_t pad[0x58]; uint32_t count; };
+        FakeModalMgr fakeMgr{}; void* mgrPtr=&fakeMgr; g_modalMgr=&mgrPtr;
+        std::array<uint8_t,0x100> destroyDlg{}; std::array<uint8_t,0x200> bgIcon{};
+        void* bgPtr=bgIcon.data(); fixture::Put(destroyDlg.data(),0xBC,bgPtr);
+        static bool allowPush=false;
+        struct FakeDestroy {
+            static void __fastcall Init(void* s,void*){ auto* bg=Read<uint8_t*>(s,0xBC); bg[0x162]=1; }
+            static uint32_t __stdcall Event(void* s,uint32_t,uintptr_t,void*){
+                auto* bg=Read<uint8_t*>(s,0xBC); bg[0x162]=1;
+                if(allowPush){ auto* m=static_cast<FakeModalMgr*>(*g_modalMgr); ++m->count; }
+                return 0;
+            }
+        };
+        g_destroyInit=reinterpret_cast<DestroyPopupInitFn>(&FakeDestroy::Init); g_destroyEvent=&FakeDestroy::Event;
+        DestroyPopupInit(destroyDlg.data(),nullptr);
+        assert(bgIcon[0x162]==0); // init never leaves BGIcon visible
+        allowPush=false; fakeMgr.count=1;
+        DestroyPopupUIEvent(destroyDlg.data(),0x101,0,nullptr);
+        assert(bgIcon[0x162]==0); // rejected modal clears dimmer
+        allowPush=true;
+        DestroyPopupUIEvent(destroyDlg.data(),0x101,0,nullptr);
+        assert(bgIcon[0x162]==1); // successful push keeps modal dim active
+        g_destroyInit=nullptr; g_destroyEvent=nullptr; g_modalMgr=nullptr;
+    }
     HandleButton(fixture::grid.data(),page_fixture::Pointer(L"ModHangarCancel"));
     assert(!g_ui.Exchange() && page_fixture::Shown(L"UnitDeleteBtn"));
 

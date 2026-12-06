@@ -12,7 +12,9 @@ enum SdgoHangarGameTestActionV1 {
     SDGO_HANGAR_GAME_TEST_ACTION_GB = 3,
     SDGO_HANGAR_GAME_TEST_ACTION_ITEM = 4,
     SDGO_HANGAR_GAME_TEST_ACTION_CONFIRM = 5,
-    SDGO_HANGAR_GAME_TEST_ACTION_CANCEL = 6
+    SDGO_HANGAR_GAME_TEST_ACTION_CANCEL = 6,
+    SDGO_HANGAR_GAME_TEST_ACTION_TOGGLE_KEEP = 7,
+    SDGO_HANGAR_GAME_TEST_ACTION_TOGGLE_HIGH_LEVEL = 8
 };
 
 enum SdgoHangarGameTestUnitFlagsV1 {
@@ -121,7 +123,8 @@ typedef struct SdgoHangarGameTestSnapshotV1 {
     uint32_t live_result;
     uint32_t live_pages;
     uint32_t live_cleared;
-    uint32_t reserved[1];
+    uint16_t keep_copies;
+    uint16_t include_high_level;
 } SdgoHangarGameTestSnapshotV1;
 
 enum {

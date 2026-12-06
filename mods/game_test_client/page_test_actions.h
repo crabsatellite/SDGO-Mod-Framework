@@ -39,6 +39,8 @@ public:
         kGbSubmittedRelogRequired = 13,
         kGbCommittedLive = 14,
         kSortRefreshed = 15,
+        kOptionsOpened = 16,
+        kOptionsClosed = 17,
 
         kInvalidContext = 0x100,
         kSnapshotCallFailed = 0x101,
@@ -59,6 +61,7 @@ public:
         kLiveRefreshFailed = 0x110,
         kSortLayoutMismatch = 0x111,
         kGbLayoutMismatch = 0x112,
+        kOptionsMismatch = 0x113,
     };
 
     enum Step : uint32_t
@@ -76,6 +79,10 @@ public:
         kStepArmGb = 10,
         kStepSubmitGb = 11,
         kStepSort = 12,
+        kStepToggleKeep = 13,
+        kStepToggleHighLevel = 14,
+        kStepOptionsPreview = 15,
+        kStepOptionsCancel = 16,
     };
 
     enum Scope : uint32_t
@@ -548,6 +555,147 @@ public:
         return Publish(kSortRefreshed);
     }
 
+    Result PollHangarOptionsOpen(
+        const SdgoGameTestContextV1* context)
+    {
+        Result prepared = PrepareRun(context);
+        if (IsTerminalFailure(prepared) ||
+            prepared == kHangarUnavailable)
+            return Publish(prepared);
+        if (!readReady_) {
+            const Result read = PollHangarRead(context);
+            return Publish(
+                read == kReadReady
+                    ? kWaitingAction
+                    : read);
+        }
+        switch (optionsStage_) {
+        case kOptOpen:
+            optionsStage_ = kOptWaitOpen;
+            return Publish(
+                IssueAccepted(
+                    context,
+                    kStepOpen,
+                    SDGO_HANGAR_GAME_TEST_ACTION_OPEN));
+        case kOptWaitOpen: {
+            const Result completed =
+                CompleteAccepted(
+                    context,
+                    kStepOpen,
+                    0,
+                    false);
+            if (completed != kPreviewStepDone)
+                return Publish(completed);
+            optionsStage_ = kOptToggleKeep;
+            return Publish(kPreviewStepDone);
+        }
+        case kOptToggleKeep:
+            optionsStage_ = kOptWaitKeep;
+            return Publish(
+                IssueAccepted(
+                    context,
+                    kStepToggleKeep,
+                    SDGO_HANGAR_GAME_TEST_ACTION_TOGGLE_KEEP));
+        case kOptWaitKeep: {
+            const Result completed =
+                CompleteAccepted(
+                    context,
+                    kStepToggleKeep,
+                    0,
+                    false);
+            if (completed != kPreviewStepDone)
+                return Publish(completed);
+            if (currentSnapshot_.keep_copies != 1)
+                return Publish(kOptionsMismatch);
+            optionsStage_ = kOptToggleHighLevel;
+            return Publish(kPreviewStepDone);
+        }
+        case kOptToggleHighLevel:
+            optionsStage_ = kOptWaitHighLevel;
+            return Publish(
+                IssueAccepted(
+                    context,
+                    kStepToggleHighLevel,
+                    SDGO_HANGAR_GAME_TEST_ACTION_TOGGLE_HIGH_LEVEL));
+        case kOptWaitHighLevel: {
+            const Result completed =
+                CompleteAccepted(
+                    context,
+                    kStepToggleHighLevel,
+                    0,
+                    false);
+            if (completed != kPreviewStepDone)
+                return Publish(completed);
+            if (currentSnapshot_.include_high_level != 1)
+                return Publish(kOptionsMismatch);
+            optionsStage_ = kOptPreviewGb;
+            return Publish(kPreviewStepDone);
+        }
+        case kOptPreviewGb:
+            optionsStage_ = kOptWaitPreviewGb;
+            return Publish(
+                IssueAccepted(
+                    context,
+                    kStepOptionsPreview,
+                    SDGO_HANGAR_GAME_TEST_ACTION_GB));
+        case kOptWaitPreviewGb: {
+            const Result completed =
+                CompleteAccepted(
+                    context,
+                    kStepOptionsPreview,
+                    0,
+                    true);
+            if (completed != kPreviewStepDone)
+                return Publish(completed);
+            gbPreviewRemoved_ = currentSnapshot_.preview_removed;
+            if (!gbPreviewRemoved_)
+                return Publish(kGbCandidateMissing);
+            optionsStage_ = kOptDone;
+            return Publish(kOptionsOpened);
+        }
+        case kOptDone:
+            return Publish(kOptionsOpened);
+        default:
+            return Publish(kOptionsMismatch);
+        }
+    }
+
+    Result PollHangarOptionsClose(
+        const SdgoGameTestContextV1* context)
+    {
+        Result prepared = PrepareRun(context);
+        if (IsTerminalFailure(prepared) ||
+            prepared == kHangarUnavailable)
+            return Publish(prepared);
+        if (optionsStage_ == kOptClosed)
+            return Publish(kOptionsClosed);
+        if (optionsStage_ == kOptDone) {
+            optionsStage_ = kOptWaitClose;
+            return Publish(
+                IssueAccepted(
+                    context,
+                    kStepOptionsCancel,
+                    SDGO_HANGAR_GAME_TEST_ACTION_CANCEL));
+        }
+        if (optionsStage_ == kOptWaitClose) {
+            const Result completed =
+                CompleteAccepted(
+                    context,
+                    kStepOptionsCancel,
+                    0,
+                    true);
+            if (completed != kPreviewStepDone)
+                return Publish(completed);
+            if (currentSnapshot_.armed)
+                return Publish(kCancelStillVisible);
+            optionsStage_ = kOptClosed;
+            previewStage_ = kStepOpen;
+            previewReady_ = false;
+            return Publish(kOptionsClosed);
+        }
+        return Publish(kOptionsMismatch);
+    }
+
     Result PollStorageBinding(
         const SdgoGameTestContextV1* context)
     {
@@ -702,12 +850,18 @@ public:
             return "gb-committed-live";
         case kSortRefreshed:
             return "sort-refreshed";
+        case kOptionsOpened:
+            return "options-opened";
+        case kOptionsClosed:
+            return "options-closed";
         case kLiveRefreshFailed:
             return "live-refresh-failed";
         case kSortLayoutMismatch:
             return "sort-layout-mismatch";
         case kGbLayoutMismatch:
             return "gb-layout-mismatch";
+        case kOptionsMismatch:
+            return "options-mismatch";
         case kInvalidContext:
             return "invalid-context";
         case kSnapshotCallFailed:
@@ -772,6 +926,14 @@ public:
             return "arm-gb";
         case kStepSubmitGb:
             return "submit-gb";
+        case kStepToggleKeep:
+            return "toggle-keep";
+        case kStepToggleHighLevel:
+            return "toggle-high-level";
+        case kStepOptionsPreview:
+            return "options-preview";
+        case kStepOptionsCancel:
+            return "options-cancel";
         default:
             return "none";
         }
@@ -801,6 +963,20 @@ private:
     static constexpr uint32_t kWaitArmGb = 0x1006;
     static constexpr uint32_t kWaitSubmitGb = 0x1007;
     static constexpr uint32_t kCommitComplete = 0x1008;
+    enum OptionsStage : uint32_t
+    {
+        kOptOpen = 0,
+        kOptWaitOpen = 1,
+        kOptToggleKeep = 2,
+        kOptWaitKeep = 3,
+        kOptToggleHighLevel = 4,
+        kOptWaitHighLevel = 5,
+        kOptPreviewGb = 6,
+        kOptWaitPreviewGb = 7,
+        kOptDone = 8,
+        kOptWaitClose = 9,
+        kOptClosed = 10,
+    };
 
     static bool IsTerminalFailure(Result result)
     {
@@ -858,6 +1034,7 @@ private:
         storageReceiptPublished_ = false;
         previewStage_ = kStepNone;
         cancelStage_ = kStepNone;
+        optionsStage_ = kOptOpen;
         pendingStep_ = kStepNone;
         pendingActionSequence_ = 0;
         gbPreviewRemoved_ = 0;
@@ -1287,6 +1464,7 @@ private:
     uint64_t runHash_ = 0;
     uint32_t previewStage_ = kStepNone;
     uint32_t cancelStage_ = kStepNone;
+    uint32_t optionsStage_ = kOptOpen;
     Step pendingStep_ = kStepNone;
     uint32_t pendingActionSequence_ = 0;
     uint32_t gbPreviewRemoved_ = 0;

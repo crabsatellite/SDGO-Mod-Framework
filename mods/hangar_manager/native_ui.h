@@ -6,7 +6,7 @@
 #include <vector>
 
 namespace sdgo::hangar::ui {
-enum class Action { None, Sort, Open, GB, Item, Confirm, Cancel, Previous, Next };
+enum class Action { None, Sort, Open, GB, Item, Confirm, Cancel, Previous, Next, ToggleKeep, ToggleHighLevel };
 struct NativeString {
     union { wchar_t small[8]; const wchar_t* pointer; } data{};
     uint32_t length=0,capacity=7;
@@ -43,6 +43,7 @@ public:
     void Rows(std::vector<std::wstring>);
     void State(bool busy,bool confirm);
     void Page(int delta);
+    void Options(int keep,bool includeHighLevel);
     Action Click(void* control) const;
     void* ControlFor(Action action) const;
     void BeforeNativeRefresh();
@@ -66,7 +67,8 @@ private:
     int width_=0,height_=0;
     int contentLeft_=0,contentTop_=0,contentWidth_=0;
     size_t page_=0;
-    bool exchange_=false,busy_=false,confirm_=false,armed_=false,published_=false;
+    int keep_=2;
+    bool exchange_=false,busy_=false,confirm_=false,armed_=false,published_=false,includeHighLevel_=false;
     bool Add(const wchar_t*,const wchar_t*,Action,int,int,int,int,bool);
     void Text(Control&,const std::wstring&,uint32_t color);
     void Render();

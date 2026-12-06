@@ -30,8 +30,9 @@
 
 1. 打开 **SDGO Mod Manager**，在顶部**「当前目录」**选择客户端，进入左侧**「游戏功能」**。
 2. 确认「机库整理与回收 · 客户端」开关已开启，点击「设置」。
-3. 按需要修改偏好：
-   - **「每种机体至少保留份数（台，1–20）」**（`KeepCopies`，`1–20`，默认 `2`）：每种机体编号至少保留多少台。
+3. 按需要修改偏好（亦可在游戏内「重复兑换」页面直接切换）：
+   - **「每种机体至少保留份数（台，1–20）」**（`KeepCopies`，`1–20`，默认 `2`，游戏内按钮「保留: N台」）：每种机体编号至少保留多少台。
+   - **「包含高等级未锁机体（优先保留最高等级）」**（`IncludeHighLevel`，默认关闭，游戏内按钮「含高等级: 关/开」）：开启后可纳入未锁定的高等级重复机体，优先拆解低等级保留最高等级；已锁定/出击/舰队/租赁机体仍受保护。
    - **「回收后整理机库」**（`SortAfterExchange`，默认开启）：兑换完成后自动整理可移动机体。
 4. 点击「保存设置」，然后重启客户端生效。
 
@@ -70,9 +71,10 @@
 
 - **导出规则与独立脚本安装：** 服主可通过只读脚本从数据库导出最新的基础预览表：`python export_hangar_rules.py --server-ini "D:\Server\StoreServer.ini" --output units.tsv`（需 `pyodbc`，或传 `--snapshot` 读取 JSON）。独立包也可关闭客户端后执行 `powershell -ExecutionPolicy Bypass -File install_hangar.ps1 -GameDir "D:\Games\SDGO"`（加 `-RefreshRules` 更新规则表）。支持客户端为 `GOnline-54BE1568-00C97000`。
 - **协议与当场刷新：** 整理和 GB 批量请求借用原生邮件发送 `0x0891`（345 字节），服务端从自身会话派生账号并写入回执。World 的 `CRequest::ReqSendMsg` 同步执行后返回 `0x06AD`（已提交）或 `0x079F`（被拒绝）。客户端从 `hangar.packet_prehandler` 复制回包，通过原生 `REQ_UNIT_SLOT_PAGE` `0x04FF`（调用 `sp_GetUserUnitPage_V2`）逐页读取 `0x08F2` 并交给 `CUnitInfo::SyncFullData` 写入，再用 `hangar.slot_clear` 清理空槽，最后重发 `0x06B3` 等待 `0x05C1` 重建出击机体记录与 GB 余额后重绘页面；若未能确认同步则保持原缓存并提示重新登录。
-- **容量越界防护与 SQL 审计：** 整理事务只更新 `tbl_UserUnits.UserUnitSlotNumber`，并将已登记容量按 6 格档位补到容纳现有机体的最小值（上限 `1200`），避免旧方式导入机体超出 `24 + ExpandSlotCount` 时导致原生登录槽位写入越界。安装服务端通道时还会加入跨账号删除防护触发器：禁止单条 SQL `DELETE` 删除多个 `AccountNumber` 的机体，并在同一事务中将允许删除的完整原始机体行、UTC 时间及受限长度的 SQL 会话/应用/主机信息写入专用审计表。
+- **容量越界防护与 SQL 审计：** 整理事务只更新 `tbl_UserUnits.UserUnitSlotNumber`，并将已登记容量按 6 格档位补到容纳现有机体的最小值（上限 `6000`），避免旧方式导入机体超出 `24 + ExpandSlotCount` 时导致原生登录槽位写入越界。安装服务端通道时还会加入跨账号删除防护触发器：禁止单条 SQL `DELETE` 删除多个 `AccountNumber` 的机体，并在同一事务中将允许删除的完整原始机体行、UTC 时间及受限长度的 SQL 会话/应用/主机信息写入专用审计表。
 - **道具回收协议：** 沿用原生拆解 `0x06D2`（19 字节，奖励选择 `1` 为 GB、`2` 为道具）和详情 `0x078B`（14 字节），按 `UserUnitNumber` 逐台处理。
-- **开发者设置（`mod.ini`，打开「开发者选项」后可见）：** `RequestIntervalMs`（`150`，`50–10000`）、`ReplyTimeoutMs`（`10000`，`1000–60000`）、`MaxSlots`（`1200`，`1–65535`）、`RulesFile`（`units.tsv`）。
+- **批量拆解遮罩保护（`1323.uir`）：** 监控 `CServiceModalIndexingPopup::InitUnitDestroyDlg` 与 `OnUIEvent`，在确认窗未能压栈或提前返回时自动隐藏异常残留的黑色 `BGIcon` 遮罩层。
+- **开发者设置（`mod.ini`，打开「开发者选项」后可见）：** `RequestIntervalMs`（`150`，`50–10000`）、`ReplyTimeoutMs`（`10000`，`1000–60000`）、`MaxSlots`（`6000`，`1–65535`）、`RulesFile`（`units.tsv`）。
 - **构建与测试：**
   ```powershell
   cmake -S . -B build/hangar -G "Visual Studio 17 2022" -A Win32

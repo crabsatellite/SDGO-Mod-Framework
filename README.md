@@ -88,7 +88,7 @@ Everyday frame-rate, display, hangar and claim controls.
 | [Native borderless display](docs/native-display.md) <!-- catalog: `native_display` --> | **Beta** · Native widescreen battles, independent HUD sizing, and custom local UI artwork |
 | [Hangar manager](docs/hangar-manager.md) <!-- catalog: `hangar_manager` --> | Sort the hangar, preview and exchange duplicate units on the unit-management page; results appear at once without a re-login; imported units included |
 | [Storage claim all](docs/storage-claim.md) <!-- catalog: `storage_claim` --> | Claim every item or gift across all pages in the current Storage tab with one confirmation |
-| [Automatic hangar capacity](docs/hangar-capacity.md) <!-- catalog: `hangar_capacity` --> | Raise every account to at least 1200 hangar slots at login (WorldServer) |
+| [Automatic hangar capacity](docs/hangar-capacity.md) <!-- catalog: `hangar_capacity` --> | Dynamically expand hangars from `1200` up to `6000` slots with headroom and cross-1200 paging (WorldServer) |
 | [Chinese shop localization and search](docs/shop-localization.md) <!-- catalog: `shop_localization` --> | Translate names, descriptions and previews with Chinese search; diagnose dictionary and content-text problems in Manager |
 | [Chinese sticker names](docs/sticker-localization.md) <!-- catalog: `sticker_localization` --> | Independent localization of stock sticker names and all exact stock shop labels; authored and unknown names stay unchanged |
 | [Chinese native interface text](docs/ui-localization.md) <!-- catalog: `ui_localization` --> | Translate stock Thai/Korean controls, acquisition descriptions and longer system messages; retain simple English and original artwork; custom text stays in content packages |
@@ -156,6 +156,7 @@ Repairs for crashes, freezes, disconnected sessions and incorrect displays in ex
 | [Chinese shop artwork labels](docs/shop-art-localization.md) <!-- catalog: `shop_art_localization` --> | Translate rank text baked into supported paint artwork |
 | [Agent relay log fix](docs/agent-relay-log-fix.md) <!-- catalog: `agent_relay_log_fix` --> | Fix an Agent relay log that reads invalid memory |
 | [Agent room-view error forwarding](docs/agent-room-view-error-fix.md) <!-- catalog: `agent_room_view_error_fix` --> | Fix unrelated error pop-ups during room actions (AgentServer) |
+| [Server network pool & Agent decrypt safety](docs/server-net-safety.md) <!-- catalog: `server_net_safety` --> | Serialize shared send-buffer pools on Agent/World and isolate per-thread Agent decrypt buffers for concurrent players |
 | [Local crash diagnostics bundle](docs/crash-reporting.md) | Capture MiniDump, flushed logs, sanitized report and mod-tier inventory into `sdgo\logs\crashes\*.zip` with a local report dialog |
 
 ## Developer tools

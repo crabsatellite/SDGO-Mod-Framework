@@ -350,33 +350,8 @@ class PolicySession {
                 return Fail(phase, PolicyStage::kGetResult, hr);
         }
     }
-public:
-    explicit PolicySession(unsigned timeout) : timeout_(timeout) {}
-
-    PolicyFailure Failure() const noexcept { return failure_; }
-
-    bool Open(void* connection) {
-        failure_ = {};
-        ComPtr<ICommandText> original;
-        if (!BorrowCommand(connection, original.put(), &failure_))
-            return false;
-        const HRESULT hr = original->GetDBSession(
-            __uuidof(IDBCreateCommand),
-            reinterpret_cast<IUnknown**>(factory_.put()));
-        if (FAILED(hr))
-            return Fail(
-                PolicyPhase::kOpen,
-                PolicyStage::kGetDbSession,
-                hr);
-        if (!factory_.get())
-            return Fail(
-                PolicyPhase::kOpen,
-                PolicyStage::kFactory,
-                E_NOINTERFACE);
-        return true;
-    }
-
-    bool Ensure(const std::wstring& sql) {
+    template<class Body>
+    bool WithCleanSession(Body&& body) {
         failure_ = {};
         if (!factory_.get())
             return Fail(
@@ -454,7 +429,7 @@ public:
         // An OLE DB command timeout/attention can bypass T-SQL CATCH. Since the
         // leased session had no caller transaction, rollback is ours alone.
         try {
-            if (!Exec(sql, PolicyPhase::kApply)) {
+            if (!body()) {
                 restore();
                 return false;
             }
@@ -486,6 +461,78 @@ public:
             }
             return false;
         }
+    }
+
+public:
+    explicit PolicySession(unsigned timeout) : timeout_(timeout) {}
+
+    PolicyFailure Failure() const noexcept { return failure_; }
+
+    bool Open(void* connection) {
+        failure_ = {};
+        ComPtr<ICommandText> original;
+        if (!BorrowCommand(connection, original.put(), &failure_))
+            return false;
+        const HRESULT hr = original->GetDBSession(
+            __uuidof(IDBCreateCommand),
+            reinterpret_cast<IUnknown**>(factory_.put()));
+        if (FAILED(hr))
+            return Fail(
+                PolicyPhase::kOpen,
+                PolicyStage::kGetDbSession,
+                hr);
+        if (!factory_.get())
+            return Fail(
+                PolicyPhase::kOpen,
+                PolicyStage::kFactory,
+                E_NOINTERFACE);
+        return true;
+    }
+
+    template<class Consumer>
+    bool RunQuery(const std::wstring& sql, Consumer&& onRowset) {
+        return WithCleanSession([&]() {
+            ComPtr<ICommandText> command;
+            if (!Create(sql, PolicyPhase::kApply, command))
+                return false;
+            ComPtr<IMultipleResults> results;
+            DBROWCOUNT affected = 0;
+            HRESULT hr = command->Execute(
+                nullptr,
+                __uuidof(IMultipleResults),
+                nullptr,
+                &affected,
+                reinterpret_cast<IUnknown**>(results.put()));
+            if (FAILED(hr))
+                return Fail(PolicyPhase::kApply, PolicyStage::kExecute, hr);
+            if (!results.get())
+                return Fail(PolicyPhase::kApply, PolicyStage::kResults, E_NOINTERFACE);
+            std::size_t index = 0;
+            for (;;) {
+                ComPtr<IRowset> rows;
+                hr = results->GetResult(
+                    nullptr,
+                    DBRESULTFLAG_DEFAULT,
+                    __uuidof(IRowset),
+                    &affected,
+                    reinterpret_cast<IUnknown**>(rows.put()));
+                if (hr == DB_S_NORESULT)
+                    return true;
+                if (FAILED(hr))
+                    return Fail(PolicyPhase::kApply, PolicyStage::kGetResult, hr);
+                if (rows.get()) {
+                    if (!onRowset(index, rows.get(), failure_))
+                        return false;
+                    ++index;
+                }
+            }
+        });
+    }
+
+    bool Ensure(const std::wstring& sql) {
+        return WithCleanSession([&]() {
+            return Exec(sql, PolicyPhase::kApply);
+        });
     }
 };
 } // namespace sdgo::hangar_capacity

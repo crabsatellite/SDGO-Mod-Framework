@@ -9,7 +9,7 @@ int main() {
            !ui.ControlFor(Action::None));
     assert(Shown(L"ModHangarSort") && Shown(L"ModHangarOpen"));
     assert(children.at(L"ModHangarSort")->text==L"一键整理" && children.at(L"ModHangarSort")->align==2);
-    for(const auto* name:{L"ModHangarSort",L"ModHangarOpen",L"ModHangarGB",L"ModHangarItem",L"ModHangarConfirm",L"ModHangarCancel"}) {
+    for(const auto* name:{L"ModHangarSort",L"ModHangarOpen",L"ModHangarGB",L"ModHangarItem",L"ModHangarKeepCopies",L"ModHangarConfirm",L"ModHangarCancel",L"ModHangarHighLevel"}) {
         const auto& c=*children.at(name);assert(c.skins.size()==3);
         for(size_t i=0;i<3;++i) {
             const auto& source=*children.at(L"UnitDeleteBtn")->skins[i];
@@ -29,7 +29,11 @@ int main() {
     assert(children.at(L"ModHangarNotice0")->text.size()<=42);
     assert(Get<float>(Pointer(L"ModHangarNotice0"),0x14C)==51);
     const auto count=creates;assert(ui.Attach(service.data()) && creates==count);
-    ui.Open();assert(!Shown(L"ModHangarSort") && !Shown(L"UnitDeleteBtn") && Shown(L"ModHangarGB"));
+    ui.Open();assert(!Shown(L"ModHangarSort") && !Shown(L"UnitDeleteBtn") && Shown(L"ModHangarGB") && Shown(L"ModHangarKeepCopies") && Shown(L"ModHangarHighLevel"));
+    ui.Options(1,true);
+    assert(children.at(L"ModHangarKeepCopies")->text==L"保留: 1台" && children.at(L"ModHangarHighLevel")->text==L"含高等级: 开");
+    ui.Options(2,false);
+    assert(children.at(L"ModHangarKeepCopies")->text==L"保留: 2台" && children.at(L"ModHangarHighLevel")->text==L"含高等级: 关");
     assert(!Enabled(L"ModHangarConfirm") && ui.Click(Pointer(L"ModHangarConfirm"))==Action::None);
     ui.Rows(std::vector<std::wstring>(20,L"槽位 5 [C] 合成重复机体"));ui.State(false,true);
     assert(Enabled(L"ModHangarNext") && !Enabled(L"ModHangarPrevious"));

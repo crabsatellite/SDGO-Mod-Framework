@@ -6,9 +6,12 @@
   "category": "gameplay",
   "hosts": ["world"],
   "presentation": "configurable",
-  "description": "在玩家登录读取容量前，为新旧账号保障至少 1200 格。",
-  "mechanism": "安装并启用在 WorldServer，按原生读取机库容量的请求自动执行，只增加不足的容量，不创建或删除机体。原生分页保持不变。默认关闭，由服主启用一次；正在运行的 WorldServer 要重启加载，已经登录的玩家重新登录后看到 1200 格。本版不做在线无限扩张。",
+  "description": "在玩家登录与读取容量前，按持有数量自动扩充并保障机库上限（默认至少 1200 格，并保持 240 格余量，最高可到 6000 格）。",
+  "mechanism": "安装并启用在 WorldServer，按原生读取机库容量的请求自动执行，按分账号锁和懒扩展槽位池增加不足的容量，并通过原生分页与换槽入口支持 1200 格以上分页和移动；不创建或删除机体。默认关闭，由服主启用一次。",
   "settings": [
+    {"id":"mintotalslots","key":"MinTotalSlots","label":"最低机库容量（格，1200–6000）","type":"integer","default":1200,"file":"mod.ini","section":"settings","audience":"user","activation":"restart_required","minimum":1200,"maximum":6000},
+    {"id":"headroomslots","key":"HeadroomSlots","label":"自动预留空位余量（格，0–1200）","type":"integer","default":240,"file":"mod.ini","section":"settings","audience":"user","activation":"restart_required","minimum":0,"maximum":1200},
+    {"id":"maxtotalslots","key":"MaxTotalSlots","label":"自动扩张上限（格，1200–6000）","type":"integer","default":3600,"file":"mod.ini","section":"settings","audience":"user","activation":"restart_required","minimum":1200,"maximum":6000},
     {"id":"locktimeoutms","key":"LockTimeoutMs","label":"容量事务锁等待上限（毫秒，0 = 不等待）","type":"integer","default":1000,"file":"mod.ini","section":"settings","audience":"developer","activation":"restart_required","minimum":0,"maximum":5000},
     {"id":"querytimeoutseconds","key":"QueryTimeoutSeconds","label":"容量命令超时上限（秒，1–10）","type":"integer","default":3,"file":"mod.ini","section":"settings","audience":"developer","activation":"restart_required","minimum":1,"maximum":10}
   ]

@@ -3,7 +3,7 @@ ALTER PROCEDURE dbo.sdgo_mod_HangarGBCommand
 AS
 BEGIN
  SET NOCOUNT ON; SET XACT_ABORT ON; SET @Result=5;
- DECLARE @Id uniqueidentifier,@Action char(1),@Tail varchar(250),@Keep int,@Count int,@Expected bigint,@Sort bit,@Part int,@Data varchar(224);
+ DECLARE @Id uniqueidentifier,@Action char(1),@Tail varchar(250),@Keep int,@Count int,@Expected bigint,@Sort bit,@AllowHighLv bit,@Part int,@Data varchar(224);
  BEGIN TRY
    IF LEFT(@Body,12)<>'!sdgo-gb-v1 ' OR LEN(@Body)<50 RETURN;
    SET @Id=CONVERT(uniqueidentifier,SUBSTRING(@Body,13,36));
@@ -11,16 +11,24 @@ BEGIN
    SET @Action=SUBSTRING(@Body,50,1);SET @Tail=SUBSTRING(@Body,52,250);
    IF @Action='H'
    BEGIN
-     DECLARE @Tokens varchar(250)=REPLACE(@Tail,' ','.');
-     SET @Keep=CONVERT(int,PARSENAME(@Tokens,4));SET @Count=CONVERT(int,PARSENAME(@Tokens,3));
-     SET @Expected=CONVERT(bigint,PARSENAME(@Tokens,2));SET @Sort=CONVERT(bit,PARSENAME(@Tokens,1));
-     IF @Keep IS NULL OR @Keep<1 OR @Keep>20 OR @Count IS NULL OR @Count<1 OR @Count>1200 OR @Expected IS NULL OR @Expected<1 OR @Expected>2147483647 OR @Sort IS NULL RETURN;
+     DECLARE @Trim varchar(250)=LTRIM(RTRIM(@Tail));
+     DECLARE @S1 int=CHARINDEX(' ',@Trim);
+     DECLARE @S2 int=CASE WHEN @S1>1 THEN CHARINDEX(' ',@Trim,@S1+1) ELSE 0 END;
+     DECLARE @S3 int=CASE WHEN @S2>@S1+1 THEN CHARINDEX(' ',@Trim,@S2+1) ELSE 0 END;
+     DECLARE @S4 int=CASE WHEN @S3>@S2+1 THEN CHARINDEX(' ',@Trim,@S3+1) ELSE 0 END;
+     IF @S1<2 OR @S2<=@S1+1 OR @S3<=@S2+1 OR @S4=@S3+1 OR (@S4>0 AND CHARINDEX(' ',@Trim,@S4+1)>0) RETURN;
+     SET @Keep=CONVERT(int,LEFT(@Trim,@S1-1));
+     SET @Count=CONVERT(int,SUBSTRING(@Trim,@S1+1,@S2-@S1-1));
+     SET @Expected=CONVERT(bigint,SUBSTRING(@Trim,@S2+1,@S3-@S2-1));
+     SET @Sort=CONVERT(bit,CASE WHEN @S4=0 THEN SUBSTRING(@Trim,@S3+1,20) ELSE SUBSTRING(@Trim,@S3+1,@S4-@S3-1) END);
+     SET @AllowHighLv=CONVERT(bit,CASE WHEN @S4=0 THEN '0' ELSE SUBSTRING(@Trim,@S4+1,20) END);
+     IF @Keep IS NULL OR @Keep<1 OR @Keep>20 OR @Count IS NULL OR @Count<1 OR @Count>6000 OR @Expected IS NULL OR @Expected<1 OR @Expected>2147483647 OR @Sort IS NULL OR @AllowHighLv IS NULL RETURN;
    END
    ELSE IF @Action='D'
    BEGIN
      DECLARE @Split int=CHARINDEX(' ',@Tail);IF @Split<2 OR LEN(@Tail)-@Split>224 RETURN;
      SET @Part=CONVERT(int,LEFT(@Tail,@Split-1));SET @Data=SUBSTRING(@Tail,@Split+1,224);
-     IF @Part<0 OR @Part>=150 OR LEN(@Data)<28 OR LEN(@Data)>224 OR LEN(@Data)%28<>0 OR @Data LIKE '%[^0-9A-Fa-f]%' RETURN;
+     IF @Part<0 OR @Part>=750 OR LEN(@Data)<28 OR LEN(@Data)>224 OR LEN(@Data)%28<>0 OR @Data LIKE '%[^0-9A-Fa-f]%' RETURN;
    END
    ELSE IF @Action<>'C' OR LEN(@Tail)<>0 RETURN;
  END TRY
@@ -47,8 +55,8 @@ BEGIN
    IF @Action='H'
    BEGIN
      IF EXISTS(SELECT 1 FROM dbo.sdgo_mod_HangarGBJob WHERE AccountNumber=@AccountNumber AND RequestId=@Id AND HeaderSet=1
-       AND (KeepCopies<>@Keep OR EntryCount<>@Count OR ExpectedGB<>@Expected OR SortAfter<>@Sort)) RAISERROR('Conflicting batch header',16,1);
-     UPDATE dbo.sdgo_mod_HangarGBJob SET HeaderSet=1,KeepCopies=@Keep,EntryCount=@Count,ExpectedGB=@Expected,SortAfter=@Sort
+       AND (KeepCopies<>@Keep OR EntryCount<>@Count OR ExpectedGB<>@Expected OR SortAfter<>@Sort OR AllowHighLevel<>@AllowHighLv)) RAISERROR('Conflicting batch header',16,1);
+     UPDATE dbo.sdgo_mod_HangarGBJob SET HeaderSet=1,KeepCopies=@Keep,EntryCount=@Count,ExpectedGB=@Expected,SortAfter=@Sort,AllowHighLevel=@AllowHighLv
        WHERE AccountNumber=@AccountNumber AND RequestId=@Id;
    END
    ELSE IF @Action='D'
@@ -57,7 +65,7 @@ BEGIN
      WHILE @Offset<=DATALENGTH(@Raw)
      BEGIN
        SET @Uid=CONVERT(bigint,SUBSTRING(@Raw,@Offset,8));SET @Type=CONVERT(int,SUBSTRING(@Raw,@Offset+8,4));SET @Slot=CONVERT(int,SUBSTRING(@Raw,@Offset+12,2));
-       IF @Uid<=0 OR @Type<=0 OR @Slot<1 OR @Slot>1200 RAISERROR('Invalid selected unit',16,1);
+       IF @Uid<=0 OR @Type<=0 OR @Slot<1 OR @Slot>6000 RAISERROR('Invalid selected unit',16,1);
        IF EXISTS(SELECT 1 FROM dbo.sdgo_mod_HangarGBSelection WHERE AccountNumber=@AccountNumber AND RequestId=@Id AND Position=@Position)
        BEGIN
          IF NOT EXISTS(SELECT 1 FROM dbo.sdgo_mod_HangarGBSelection WHERE AccountNumber=@AccountNumber AND RequestId=@Id AND Position=@Position AND UserUnitNumber=@Uid AND UnitNumber=@Type AND SlotNumber=@Slot)
@@ -68,7 +76,7 @@ BEGIN
      END;
    END
    ELSE UPDATE dbo.sdgo_mod_HangarGBJob SET CommitRequested=1 WHERE AccountNumber=@AccountNumber AND RequestId=@Id;
-   SELECT @Keep=KeepCopies,@Count=EntryCount,@Expected=ExpectedGB,@Sort=SortAfter
+   SELECT @Keep=KeepCopies,@Count=EntryCount,@Expected=ExpectedGB,@Sort=SortAfter,@AllowHighLv=AllowHighLevel
      FROM dbo.sdgo_mod_HangarGBJob WHERE AccountNumber=@AccountNumber AND RequestId=@Id AND HeaderSet=1 AND CommitRequested=1;
    IF @@ROWCOUNT>0 AND (SELECT COUNT(*) FROM dbo.sdgo_mod_HangarGBSelection WHERE AccountNumber=@AccountNumber AND RequestId=@Id)>=@Count
    BEGIN
@@ -81,7 +89,7 @@ BEGIN
      IF (SELECT COUNT(*) FROM #SelectedGB S JOIN #BeforeGB U ON U.UserUnitNumber=S.UserUnitNumber AND U.UnitNumber=S.UnitNumber AND U.UserUnitSlotNumber=S.SlotNumber)<>@Count
        RAISERROR('Inventory changed since preview',16,1);
      IF EXISTS(SELECT 1 FROM #BeforeGB U JOIN #SelectedGB S ON S.UserUnitNumber=U.UserUnitNumber
-       WHERE U.UserUnitNumber=@Active OR U.LockState<>0 OR U.BattleShipCount<>0 OR U.UnitLevelNumber>1 OR U.TimeLimit<>0 OR U.RunOut<>0 OR U.Forbidden<>0)
+       WHERE U.UserUnitNumber=@Active OR U.LockState<>0 OR U.BattleShipCount<>0 OR (@AllowHighLv=0 AND U.UnitLevelNumber>1) OR U.TimeLimit<>0 OR U.RunOut<>0 OR U.Forbidden<>0)
        RAISERROR('Selected unit is protected',16,1);
      IF EXISTS(SELECT S.UnitNumber FROM #SelectedGB S GROUP BY S.UnitNumber
        HAVING (SELECT COUNT(*) FROM #BeforeGB U WHERE U.UnitNumber=S.UnitNumber)-COUNT(*)<@Keep)
