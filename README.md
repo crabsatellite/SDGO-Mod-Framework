@@ -156,6 +156,7 @@ Repairs for crashes, freezes, disconnected sessions and incorrect displays in ex
 | [Chinese shop artwork labels](docs/shop-art-localization.md) <!-- catalog: `shop_art_localization` --> | Translate rank text baked into supported paint artwork |
 | [Agent relay log fix](docs/agent-relay-log-fix.md) <!-- catalog: `agent_relay_log_fix` --> | Fix an Agent relay log that reads invalid memory |
 | [Agent room-view error forwarding](docs/agent-room-view-error-fix.md) <!-- catalog: `agent_room_view_error_fix` --> | Fix unrelated error pop-ups during room actions (AgentServer) |
+| [Local crash diagnostics bundle](docs/crash-reporting.md) | Capture MiniDump, flushed logs, sanitized report and mod-tier inventory into `sdgo\logs\crashes\*.zip` with a local report dialog |
 
 ## Developer tools
 

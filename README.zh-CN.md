@@ -154,6 +154,7 @@
 | [商城图片文字汉化](docs/shop-art-localization.zh-CN.md) <!-- catalog: `shop_art_localization` --> | 汉化受支持涂料图片内的军衔文字 |
 | [中继日志修复](docs/agent-relay-log-fix.zh-CN.md) <!-- catalog: `agent_relay_log_fix` --> | 修复 Agent 中继日志读取无效内存 |
 | [Agent 房间视图错误转发修复](docs/agent-room-view-error-fix.zh-CN.md) <!-- catalog: `agent_room_view_error_fix` --> | 修复房间操作时弹出与实际情况无关的错误（AgentServer） |
+| [本地崩溃诊断包与详情窗口](docs/crash-reporting.zh-CN.md) | 异常退闪前将 `crash.dmp`、刷新后的日志与分层 Mod 清单脱敏打包至 `sdgo\logs\crashes\*.zip`，客户端弹出本地诊断详情窗口 |
 
 ## 开发诊断
 

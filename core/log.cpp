@@ -12,6 +12,8 @@ namespace
     bool g_lockReady = false;
     FILE* g_file = nullptr;
     int g_minLevel = SDGO_LOG_INFO;
+    std::wstring g_currentPath;
+    std::wstring g_previousPath;
 
     const char* LevelName(int level)
     {
@@ -40,6 +42,11 @@ void sdgo::log::Open(const std::wstring& dir, int minLevel)
         const std::wstring previous = name + L".prev.log";
         MoveFileExW(current.c_str(), previous.c_str(), MOVEFILE_REPLACE_EXISTING);
         g_file = _wfsopen(current.c_str(), L"w", _SH_DENYWR);
+        if (g_file) {
+            g_currentPath = current;
+            if (GetFileAttributesW(previous.c_str()) != INVALID_FILE_ATTRIBUTES)
+                g_previousPath = previous;
+        }
     }
 }
 
@@ -70,4 +77,29 @@ void sdgo::log::Writef(const char* source, int level, const char* fmt, ...)
     va_start(args, fmt);
     Write(source, level, fmt, args);
     va_end(args);
+}
+
+void sdgo::log::Flush() noexcept
+{
+    if (!g_lockReady)
+        return;
+    if (TryEnterCriticalSection(&g_lock)) {
+        if (g_file)
+            fflush(g_file);
+        LeaveCriticalSection(&g_lock);
+    }
+}
+
+std::vector<std::wstring> sdgo::log::GetSessionLogPaths()
+{
+    std::vector<std::wstring> paths;
+    if (!g_lockReady)
+        return paths;
+    EnterCriticalSection(&g_lock);
+    if (!g_currentPath.empty())
+        paths.push_back(g_currentPath);
+    if (!g_previousPath.empty())
+        paths.push_back(g_previousPath);
+    LeaveCriticalSection(&g_lock);
+    return paths;
 }
