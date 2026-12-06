@@ -4203,16 +4203,23 @@ static int __stdcall AiTagDeathCostThunk(uint8_t* unit, uint8_t* playerSlot, int
     return result;
 }
 
+// Both the death match branch (0x004D92AE push ecx; 0x004D92B1 jmp 0x004D92DF)
+// and the tag match branch (0x004D92DE push eax) converge at 0x004D92DF
+// (add edi, 0x48; push edi; call edx). Hooking 0x004D92DF avoids patching across
+// 0x004D92DF (the jmp target of 0x004D92B1) and reads/updates the pushed cost
+// at [esp + 0x24] below pushfd (4B) + pushad (32B). AiTagDeathCost returns
+// defaultCost untouched when ModeClassIndex(mode) != 4.
 static __declspec(naked) void TagDeathCostDetour()
 {
     __asm {
         pushfd
         pushad
+        mov eax, [esp + 0x24]
         push eax
         push edi
         push esi
         call AiTagDeathCostThunk
-        mov [esp + 0x1C], eax
+        mov [esp + 0x24], eax
         popad
         popfd
         jmp dword ptr [g_tagDeathCostResume]

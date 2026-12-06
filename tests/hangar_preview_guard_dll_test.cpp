@@ -61,6 +61,7 @@ enum Failure : uint32_t {
 
 using RowHook = void(__fastcall*)(void*, void*, void*);
 using SetHook = uint8_t(__fastcall*)(void*, void*, const void*, const void*);
+using ClearHook = void(__fastcall*)(void*, void*);
 using ParseHook = void*(__fastcall*)(void*, void*, void*, uint8_t);
 using LoadHook = uint8_t(__fastcall*)(void*, void*, const void*, const void*);
 using StatusHook = SdgoHangarPreviewGuardGetStatusV1Fn;
@@ -69,6 +70,8 @@ void* rowHook = nullptr;
 void* setHook = nullptr;
 void* parseHook = nullptr;
 void* loadHook = nullptr;
+void* viewClearHook = nullptr;
+void* viewSetHook = nullptr;
 void* vertex24BeforeHook = nullptr;
 void* vertex24AfterHook = nullptr;
 void* vertex32BeforeHook = nullptr;
@@ -88,6 +91,7 @@ std::array<uint8_t, 0x80> rowOwner{};
 std::array<uint8_t, 0x20> rowRecord{};
 std::array<uint8_t, 0x10> definition{};
 std::array<uint8_t, 0x80> renderer{};
+std::array<uint8_t, 0x280> view{};
 std::array<uint8_t, 0x20> parser{};
 std::array<uint8_t, 0x20> loader{};
 std::array<uint8_t, 0x20> nestedLoader{};
@@ -101,6 +105,7 @@ struct FakeObject {
 };
 
 FakeObject candidate{};
+FakeObject viewNextModel{};
 FakeObject root{};
 FakeObject nestedRoot{};
 FakeObject vertexResource{};
@@ -114,10 +119,21 @@ unsigned originalRows = 0;
 unsigned originalSets = 0;
 unsigned originalParses = 0;
 unsigned originalLoads = 0;
+unsigned originalViewClears = 0;
+unsigned originalViewSets = 0;
 unsigned candidateDeletes = 0;
 unsigned rootDeletes = 0;
 unsigned unlocks = 0;
 unsigned rendererLeaves = 0;
+unsigned viewRendererEnters = 0;
+unsigned viewRendererLeaves = 0;
+int viewLockDepth = 0;
+int deleteSawLockDepth = -1;
+bool deleteSawDetachedView = false;
+int originalViewClearDepth = -1;
+int originalViewSetDepth = -1;
+bool originalViewClearSawNull = false;
+bool originalViewSetSawNull = false;
 unsigned sourceCloses = 0;
 unsigned warnings = 0;
 unsigned infos = 0;
@@ -525,8 +541,46 @@ void* __fastcall DeleteCandidate(void* self, void*, unsigned deleting) {
     ++candidateDeletes;
     observedCandidateDelete = self;
     candidateDeleteFlag = deleting;
+    deleteSawLockDepth = viewLockDepth;
+    void* currentViewModel = nullptr;
+    std::memcpy(&currentViewModel, view.data() + 0x250, sizeof(currentViewModel));
+    deleteSawDetachedView = currentViewModel == nullptr;
     SetLastError(0xD311CA7Eu);
     return self;
+}
+
+void __fastcall EnterViewRenderer(void* self, void*) {
+    if (self == view.data()) ++viewLockDepth;
+    ++viewRendererEnters;
+}
+
+void __fastcall LeaveViewRenderer(void* self, void*) {
+    if (self == view.data()) --viewLockDepth;
+    ++viewRendererLeaves;
+    SetLastError(0xBAD0BEEFu);
+}
+
+void __fastcall OriginalViewClear(void* self, void*) {
+    ++originalViewClears;
+    originalViewClearDepth = viewLockDepth;
+    void* current = nullptr;
+    std::memcpy(&current, static_cast<uint8_t*>(self) + 0x250, sizeof(current));
+    originalViewClearSawNull = current == nullptr;
+    SetLastError(0xBAD0C1EAu);
+}
+
+uint8_t __fastcall OriginalViewSet(void* self, void*, const void* name, const void* animation) {
+    ++originalViewSets;
+    observedRenderer = self;
+    observedName = name;
+    observedAnimation = animation;
+    originalViewSetDepth = viewLockDepth;
+    void* current = nullptr;
+    std::memcpy(&current, static_cast<uint8_t*>(self) + 0x250, sizeof(current));
+    originalViewSetSawNull = current == nullptr;
+    Put(self, 0x250, &viewNextModel);
+    SetLastError(0x54028888u);
+    return 0x5Au;
 }
 
 void* __fastcall DeleteRoot(void* self, void*, unsigned deleting) {
@@ -741,6 +795,10 @@ void* Symbol(SdgoMod*, const char* key) {
         return reinterpret_cast<void*>(&CloseSource);
     if (!std::strcmp(key, "preview_guard.leave_renderer"))
         return reinterpret_cast<void*>(&LeaveRenderer);
+    if (!std::strcmp(key, "preview_guard.enter_view_renderer"))
+        return reinterpret_cast<void*>(&EnterViewRenderer);
+    if (!std::strcmp(key, "preview_guard.leave_view_renderer"))
+        return reinterpret_cast<void*>(&LeaveViewRenderer);
     if (!std::strcmp(key, "preview_guard.vertex24_continue"))
         return reinterpret_cast<void*>(&Vertex24Skip);
     if (!std::strcmp(key, "preview_guard.vertex32_continue"))
@@ -771,6 +829,16 @@ int HookCode(SdgoMod*, const char* key, void* detour, void** original) {
     if (!std::strcmp(key, "preview_guard.parse")) {
         parseHook = detour;
         *original = reinterpret_cast<void*>(&OriginalParse);
+        return 1;
+    }
+    if (!std::strcmp(key, "preview_guard.view_clear_model")) {
+        viewClearHook = detour;
+        *original = reinterpret_cast<void*>(&OriginalViewClear);
+        return 1;
+    }
+    if (!std::strcmp(key, "preview_guard.view_set_model")) {
+        viewSetHook = detour;
+        *original = reinterpret_cast<void*>(&OriginalViewSet);
         return 1;
     }
     return 0;
@@ -840,6 +908,7 @@ void ResetFixture(Scenario next, uint32_t unit, uint16_t slot = 0) {
     rowRecord.fill(0);
     definition.fill(0);
     renderer.fill(0);
+    view.fill(0);
     parser.fill(0);
     loader.fill(0);
     nestedLoader.fill(0);
@@ -851,12 +920,18 @@ void ResetFixture(Scenario next, uint32_t unit, uint16_t slot = 0) {
     Put(rowRecord.data(), 4, definition.data());
     Put(rowRecord.data(), 8, slot);
     candidate.table = candidateTable.data();
+    viewNextModel.table = candidateTable.data();
     root.table = rootTable.data();
     nestedRoot.table = rootTable.data();
     vertexResource.table = vertexResourceTable.data();
     indexResource.table = indexResourceTable.data();
     originalRows = originalSets = originalParses = originalLoads = 0;
+    originalViewClears = originalViewSets = 0;
     candidateDeletes = rootDeletes = unlocks = rendererLeaves = sourceCloses = 0;
+    viewRendererEnters = viewRendererLeaves = 0;
+    viewLockDepth = 0;
+    deleteSawLockDepth = originalViewClearDepth = originalViewSetDepth = -1;
+    deleteSawDetachedView = originalViewClearSawNull = originalViewSetSawNull = false;
     warnings = 0;
     observedRowOwner = observedRow = observedRenderer = nullptr;
     observedCandidateDelete = observedRootDelete = observedUnlock = observedLeave = nullptr;
@@ -1244,6 +1319,40 @@ void RunMainHangarCases(HMODULE dll) {
           "separate counters include eight rejected main previews and a later successful load");
 }
 
+void RunView3DCases() {
+    // 1. ClearViewModel acquires +0x274 lock, detaches +0x250 before NativeDelete,
+    //    calls original ClearModel with nullptr, releases lock, and preserves LastError.
+    ResetFixture(Scenario::Success, 74001);
+    Put(view.data(), 0x250, &candidate);
+    SetLastError(0x54017777u);
+    reinterpret_cast<ClearHook>(viewClearHook)(view.data(), nullptr);
+    Check(GetLastError() == 0x54017777u &&
+          viewRendererEnters == 1 && viewRendererLeaves == 1 && viewLockDepth == 0 &&
+          candidateDeletes == 1 && observedCandidateDelete == &candidate &&
+          deleteSawLockDepth == 1 && deleteSawDetachedView &&
+          originalViewClears == 1 && originalViewClearDepth == 1 && originalViewClearSawNull &&
+          *reinterpret_cast<void**>(view.data() + 0x250) == nullptr,
+          "view clear synchronizes +0x274 lock, detaches +0x250 before dtor, and preserves LastError");
+
+    // 2. SetViewModel acquires +0x274 lock, detaches prior model before dtor,
+    //    preserves newly installed +0x250 model, and forwards result & LastError.
+    ResetFixture(Scenario::Success, 74002);
+    Put(view.data(), 0x250, &candidate);
+    SetLastError(0x11112222u);
+    const uint8_t result = reinterpret_cast<SetHook>(viewSetHook)(
+        view.data(), nullptr, reinterpret_cast<void*>(0x11111111u),
+        reinterpret_cast<void*>(0x22222222u));
+    Check(result == 0x5Au && GetLastError() == 0x54028888u &&
+          viewRendererEnters == 1 && viewRendererLeaves == 1 && viewLockDepth == 0 &&
+          candidateDeletes == 1 && observedCandidateDelete == &candidate &&
+          deleteSawLockDepth == 1 && deleteSawDetachedView &&
+          originalViewSets == 1 && originalViewSetDepth == 1 && originalViewSetSawNull &&
+          observedName == reinterpret_cast<void*>(0x11111111u) &&
+          observedAnimation == reinterpret_cast<void*>(0x22222222u) &&
+          *reinterpret_cast<void**>(view.data() + 0x250) == &viewNextModel,
+          "view setter synchronizes +0x274 lock, detaches prior +0x250, and retains constructed model");
+}
+
 void Run(SdgoModLoadFn entry, HMODULE dll) {
     candidateTable[0] = reinterpret_cast<void*>(&DeleteCandidate);
     rootTable[0] = reinterpret_cast<void*>(&DeleteRoot);
@@ -1276,11 +1385,17 @@ void Run(SdgoModLoadFn entry, HMODULE dll) {
     Check(!entry(&api, mod), "loader rejects an API without the complete HookSite field");
     api.size = fullSize;
     missingSymbol = "preview_guard.vertex32_continue";
-    Check(!entry(&api, mod) && !rowHook && !setHook && !parseHook && !loadHook,
+    Check(!entry(&api, mod) && !rowHook && !setHook && !parseHook && !loadHook &&
+              !viewClearHook && !viewSetHook,
           "missing verified dependency refuses activation before hook mutation");
+    missingSymbol = "preview_guard.enter_view_renderer";
+    Check(!entry(&api, mod) && !rowHook && !setHook && !parseHook && !loadHook &&
+              !viewClearHook && !viewSetHook,
+          "missing view renderer lock dependency refuses activation before hook mutation");
     missingSymbol = nullptr;
 
     Check(entry(&api, mod) && rowHook && setHook && parseHook && loadHook &&
+              viewClearHook && viewSetHook &&
               vertex24BeforeHook && vertex24AfterHook &&
               vertex32BeforeHook && vertex32AfterHook &&
               indexBeforeHook && indexAfterHook &&
@@ -1420,6 +1535,7 @@ void Run(SdgoModLoadFn entry, HMODULE dll) {
           "nested successful load restores the outer frame and closes only its rejected source");
 
     RunMainHangarCases(dll);
+    RunView3DCases();
     VerifyObserverValidation();
 }
 
