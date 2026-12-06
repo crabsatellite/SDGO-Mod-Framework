@@ -76,6 +76,68 @@ int __fastcall Inbound(void*, void*, int, int, int, int, void*) {
     return 73;
 }
 
+void* recordedSlotTarget = nullptr;
+void* recordedSlotField = nullptr;
+int recordedSlotCost = -1;
+uint32_t deadBranchAfterEbx = 0, deadBranchAfterEsi = 0, deadBranchAfterEdi = 0;
+
+void __fastcall RecordSlotCost(void* slotTarget, void*, void* slotField, int cost) {
+    recordedSlotTarget = slotTarget;
+    recordedSlotField = slotField;
+    recordedSlotCost = cost;
+}
+
+__declspec(naked) void InvokeDeathMatchBranch(
+    void* entry, void* slotTarget, void* unit, void* playerSlot, int defaultCost) {
+    __asm {
+        push ebp
+        mov ebp, esp
+        push ebx
+        push esi
+        push edi
+        mov eax, [ebp+0Ch]
+        mov esi, [ebp+10h]
+        mov edi, [ebp+14h]
+        mov ecx, [ebp+18h]
+        mov ebx, 13572468h
+        call dword ptr [ebp+8]
+        mov deadBranchAfterEbx, ebx
+        mov deadBranchAfterEsi, esi
+        mov deadBranchAfterEdi, edi
+        pop edi
+        pop esi
+        pop ebx
+        pop ebp
+        ret
+    }
+}
+
+__declspec(naked) void InvokeTagMatchBranch(
+    void* entry, void* slotTarget, void* vtblFn, void* unit, void* playerSlot, int defaultCost) {
+    __asm {
+        push ebp
+        mov ebp, esp
+        push ebx
+        push esi
+        push edi
+        mov ecx, [ebp+0Ch]
+        mov edx, [ebp+10h]
+        mov esi, [ebp+14h]
+        mov edi, [ebp+18h]
+        mov eax, [ebp+1Ch]
+        mov ebx, 24681357h
+        call dword ptr [ebp+8]
+        mov deadBranchAfterEbx, ebx
+        mov deadBranchAfterEsi, esi
+        mov deadBranchAfterEdi, edi
+        pop edi
+        pop esi
+        pop ebx
+        pop ebp
+        ret
+    }
+}
+
 uint8_t* __cdecl App() { return app.data(); }
 bool __cdecl Network() { return network; }
 bool __fastcall Observer(void*, void*) { return observer; }
@@ -1318,6 +1380,88 @@ int main() {
         Put(humanUnit.data(), kUnitData, humanUnitData.data());
         CHECK(AiTagDeathCost(humanUnit.data(), slots[2].data(), 710) == 500);
         CHECK(AiMapDeathCost(humanUnit.data(), slots[2].data(), 5) == 500);
+    }
+
+    SCENARIO("dead_unit_tag_cost at merge target avoids Death Match EB 2C clobber and passes scaled costs");
+    {
+        auto* code = static_cast<uint8_t*>(
+            VirtualAlloc(nullptr, 0x100, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+        CHECK(code != nullptr);
+        std::memset(code, 0x90, 0x100);
+        // Exact GOnline.exe 0x004D92A9..0x004D92B2 (death match) and 0x004D92DE..0x004D92E4 (tag match).
+        const uint8_t dmBytes[] = {0x8B, 0x10, 0x8B, 0x52, 0x24, 0x51, 0x8B, 0xC8, 0xEB, 0x2C};
+        const uint8_t tagBytes[] = {0x50, 0x83, 0xC7, 0x48, 0x57, 0xFF, 0xD2};
+        std::memcpy(code + 0x00, dmBytes, sizeof(dmBytes));
+        std::memcpy(code + 0x35, tagBytes, sizeof(tagBytes));
+        code[0x3C] = 0xC3; // return to Invoke* harness after call edx
+        // Verify EB 2C lands at offset 0x36 (0x004D92DF), not 0x35 (0x004D92DE).
+        CHECK(0x0A + static_cast<int>(static_cast<int8_t>(code[0x09])) == 0x36);
+
+        void* dmTarget = code + 0x00;
+        void* tagTarget = code + 0x36;
+        CHECK(MH_CreateHook(dmTarget, reinterpret_cast<void*>(&DeathCostDetour),
+                            &g_deathCostResume) == MH_OK);
+        CHECK(MH_CreateHook(tagTarget, reinterpret_cast<void*>(&TagDeathCostDetour),
+                            &g_tagDeathCostResume) == MH_OK);
+        CHECK(MH_EnableHook(dmTarget) == MH_OK);
+        CHECK(MH_EnableHook(tagTarget) == MH_OK);
+        // Leading 1-byte `push eax` at 0x35 must remain untouched when hooking 0x36.
+        CHECK(code[0x35] == 0x50);
+
+        std::array<void*, 16> slotVtable{};
+        slotVtable[9] = reinterpret_cast<void*>(&fixture::RecordSlotCost);
+        void* slotVtablePtr = slotVtable.data();
+        void* slotTarget = &slotVtablePtr;
+
+        // 1. Death Match AI death via DM entry -> jmp 0x36 -> TagDeathCostDetour pass-through -> RecordSlotCost.
+        Spawn(1, 2);
+        const auto dmBot = g_botTable[0];
+        packet.fill(0);
+        StartEntry(0, dmBot.pilotId, 1, {100});
+        ReadStartDecks(packet.data());
+        g_startDecks[0].lifeCost[0] = 334;
+        fixture::recordedSlotTarget = nullptr;
+        fixture::recordedSlotField = nullptr;
+        fixture::recordedSlotCost = -1;
+        fixture::InvokeDeathMatchBranch(
+            dmTarget, slotTarget, dmBot.unit, slots[0].data(), 100);
+        CHECK(fixture::recordedSlotTarget == slotTarget);
+        CHECK(fixture::recordedSlotField == slots[0].data() + 0x48);
+        CHECK(fixture::recordedSlotCost == 334);
+        CHECK(fixture::deadBranchAfterEbx == 0x13572468u);
+        CHECK(fixture::deadBranchAfterEsi == reinterpret_cast<uintptr_t>(dmBot.unit));
+        CHECK(fixture::deadBranchAfterEdi == reinterpret_cast<uintptr_t>(slots[0].data() + 0x48));
+
+        // 2. Tag Match AI death via 0x35 (`push eax`) -> 0x36 TagDeathCostDetour -> scaled 200 -> RecordSlotCost.
+        Spawn(4, 7);
+        Bot& tagBot = g_botTable[0];
+        tagBot.units = 4;
+        tagBot.form = 0;
+        std::array<uint8_t, 0x200> tagUnitData{};
+        tagUnitData[0x139] = 2;
+        Put(tagBot.unit, kUnitData, tagUnitData.data());
+        Put(slots[1].data(), kSlotRecordCopy, ais.data());
+        Put<int32_t>(ais.data(), kRecordTagCost, 10);
+        Put<int32_t>(slots[1].data(), kSlotScore, 1000);
+        fixture::recordedSlotTarget = nullptr;
+        fixture::recordedSlotField = nullptr;
+        fixture::recordedSlotCost = -1;
+        fixture::InvokeTagMatchBranch(
+            code + 0x35, slotTarget, slotVtable[9], tagBot.unit, slots[1].data(), 400);
+        CHECK(fixture::recordedSlotTarget == slotTarget);
+        CHECK(fixture::recordedSlotField == slots[1].data() + 0x48);
+        CHECK(fixture::recordedSlotCost == 200);
+        CHECK(fixture::deadBranchAfterEbx == 0x24681357u);
+        CHECK(fixture::deadBranchAfterEsi == reinterpret_cast<uintptr_t>(tagBot.unit));
+        CHECK(fixture::deadBranchAfterEdi == reinterpret_cast<uintptr_t>(slots[1].data() + 0x48));
+
+        CHECK(MH_DisableHook(tagTarget) == MH_OK);
+        CHECK(MH_DisableHook(dmTarget) == MH_OK);
+        CHECK(MH_RemoveHook(tagTarget) == MH_OK);
+        CHECK(MH_RemoveHook(dmTarget) == MH_OK);
+        g_deathCostResume = nullptr;
+        g_tagDeathCostResume = nullptr;
+        CHECK(VirtualFree(code, 0, MEM_RELEASE) != 0);
     }
 
     SCENARIO("battle start packet replaces prior decks and catches unreadable input");

@@ -39,12 +39,15 @@ using SetFn=uint8_t(__thiscall*)(void*,const void*,const void*);
 using ParseFn=void*(__thiscall*)(void*,void*,uint8_t);
 using LoadFn=uint8_t(__thiscall*)(void*,const void*,const void*);
 using CloseFn=int(__cdecl*)(void*);
+using EnterFn=void(__thiscall*)(void*);
 using LeaveFn=void(__thiscall*)(void*);
+using ClearFn=void(__thiscall*)(void*);
 using DeleteFn=void*(__thiscall*)(void*,unsigned);
 using UnlockFn=long(__stdcall*)(void*);
 RowFn original_row=nullptr;SetFn original_set=nullptr;ParseFn original_parse=nullptr;
-LoadFn original_load=nullptr;
+LoadFn original_load=nullptr;ClearFn original_view_clear=nullptr;SetFn original_view_set=nullptr;
 CloseFn close_source=nullptr;
+EnterFn enter_view_renderer=nullptr;LeaveFn leave_view_renderer=nullptr;
 LeaveFn leave_renderer=nullptr;void* row_set_return=nullptr;
 void* hangar_set_return=nullptr;
 void* vertex24_site=nullptr;void* vertex24_after_site=nullptr;
@@ -76,6 +79,36 @@ void NativeDelete(void* object) {
 }
 void Unlock(void* object) {
     reinterpret_cast<UnlockFn>(Read<void**>(object)[12])(object);
+}
+struct ViewLock {
+    void* view=nullptr;
+    explicit ViewLock(void* target):view(target){if(view&&enter_view_renderer)enter_view_renderer(view);}
+    ~ViewLock(){if(view&&leave_view_renderer)leave_view_renderer(view);}
+};
+// Synchronize CUIRenderView3D model replacement/clear on its +0x274 recursive
+// critical section and detach [self+0x250] before running ~CModelObs so a
+// render/update or tooltip caller cannot observe a partially destroyed object.
+void __fastcall ClearViewModel(void* self,void*) {
+    if(!self)return;
+    const auto error=GetLastError();
+    {
+        ViewLock lock(self);
+        if(void* existing=Read<void*>(self,0x250)){Write<void*>(self,0x250,nullptr);NativeDelete(existing);}
+        original_view_clear(self);
+    }
+    SetLastError(error);
+}
+uint8_t __fastcall SetViewModel(void* self,void*,const void* name,const void* animation) {
+    if(!self)return 0;
+    RestorePointer<Scope> restore{current,current};current=nullptr;
+    uint8_t result=0;DWORD error=0;
+    {
+        ViewLock lock(self);
+        if(void* existing=Read<void*>(self,0x250)){Write<void*>(self,0x250,nullptr);NativeDelete(existing);}
+        result=original_view_set(self,name,animation);
+        error=GetLastError();
+    }
+    SetLastError(error);return result;
 }
 
 void __fastcall Row(void* self,void*,void* row) {
@@ -383,6 +416,8 @@ SDGO_MOD_ENTRY {
        !Bind(hangar_set_return,"preview_guard.hangar_set_return")||
        !Bind(close_source,"preview_guard.close_source")||
        !Bind(leave_renderer,"preview_guard.leave_renderer")||
+       !Bind(enter_view_renderer,"preview_guard.enter_view_renderer")||
+       !Bind(leave_view_renderer,"preview_guard.leave_view_renderer")||
        !Bind(vertex24_continue,"preview_guard.vertex24_continue")||
        !Bind(vertex32_continue,"preview_guard.vertex32_continue")||
        !Bind(model_cleanup,"preview_guard.model_cleanup")||!Bind(row_thumbnail,"preview_guard.row_thumbnail"))return 0;
@@ -390,6 +425,8 @@ SDGO_MOD_ENTRY {
        !api->HookCode(mod,"preview_guard.set_model",reinterpret_cast<void*>(&SetModel),reinterpret_cast<void**>(&original_set))||
        !api->HookCode(mod,"preview_guard.load_model",reinterpret_cast<void*>(&LoadModel),reinterpret_cast<void**>(&original_load))||
        !api->HookCode(mod,"preview_guard.parse",reinterpret_cast<void*>(&Parse),reinterpret_cast<void**>(&original_parse))||
+       !api->HookCode(mod,"preview_guard.view_clear_model",reinterpret_cast<void*>(&ClearViewModel),reinterpret_cast<void**>(&original_view_clear))||
+       !api->HookCode(mod,"preview_guard.view_set_model",reinterpret_cast<void*>(&SetViewModel),reinterpret_cast<void**>(&original_view_set))||
        !Site("preview_guard.vertex24_before",reinterpret_cast<void*>(&Vertex24Before),&vertex24_site)||
        !Site("preview_guard.vertex24_after",reinterpret_cast<void*>(&Vertex24After),&vertex24_after_site)||
        !Site("preview_guard.vertex32_before",reinterpret_cast<void*>(&Vertex32Before),&vertex32_site)||
