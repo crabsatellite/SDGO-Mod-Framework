@@ -7,6 +7,7 @@
 #include "sdgo/unit_form_runtime_state.h"
 #include "human_build_capture.h"
 #include "native_form_gate.h"
+#include "combat_mechanics_gate.h"
 
 namespace {
 using namespace sdgo::skill_identity;
@@ -111,6 +112,9 @@ SDGO_MOD_ENTRY {
     if(graphs&&!g_graphs.nativeDefinitions.empty()&&!unit_catalog_server::InstallFormGate(
             api,mod,g_graphs.bindings,&g_graphs.nativeDefinitions,g_capture.get(),g_lookup,error)){
         api->Log(mod,SDGO_LOG_ERROR,"unit form native preflight rejected: %s",error.c_str());return 0;}
+    if(!unit_catalog_server::InstallCombatMechanicsGate(
+            api,mod,(sdgo/L"install-state"/L"unit-combat-mechanics-authority.bin").wstring(),error)){
+        api->Log(mod,SDGO_LOG_ERROR,"unit combat mechanics gate rejected: %s",error.c_str());return 0;}
     if(skills){
     g_state.size=sizeof(g_state);g_state.version=1;
     for(const auto& owner:g_input.candidates)g_state.bindings+=static_cast<std::uint32_t>(owner.skills.size());

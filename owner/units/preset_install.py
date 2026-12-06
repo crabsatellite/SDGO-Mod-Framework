@@ -14,7 +14,7 @@ from manager import storage
 
 RECEIPT='preset-install.json'
 ALLOWED={'catalog.bin','definitions.json','resources.zdx','resources.zpk','resource-overlay.ini',
-         'skill-atlases.bin','stage-rules.bin','blueprint-availability.json','blueprint-availability.bin'}
+         'skill-atlases.bin','stage-rules.bin','combat-mechanics.bin','blueprint-availability.json','blueprint-availability.bin'}
 
 def sha(raw):return hashlib.sha256(raw).hexdigest()
 

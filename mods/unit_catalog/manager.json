@@ -40,6 +40,8 @@
     "presets/definitions.json",
     "presets/skill-atlases.bin",
     "presets/stage-rules.bin",
+    "combat-mechanics.bin",
+    "presets/combat-mechanics.bin",
     "presets/resource-overlay.ini"
   ],
   "retirement": {

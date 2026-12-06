@@ -444,6 +444,7 @@ sdgo_add_mod(unit_catalog DESCRIPTION "confirmed unit family content"
                      mods/unit_catalog/skill_atlas_runtime.cpp
                      mods/unit_catalog/form_chain_runtime.cpp
                      mods/unit_catalog/conditional_form_runtime.cpp
+                     mods/unit_catalog/combat_mechanics_runtime.cpp
                      mods/unit_catalog/stage_runtime.cpp
                      support/native_resource_overlay/native_resource_overlay.cpp
                      support/native_resource_overlay/native_resource_overlay.def
@@ -560,7 +561,7 @@ if(BUILD_TESTING)
              COMMAND map_boundary_server_dll_test $<TARGET_FILE:map_catalog_server>)
 endif()
 sdgo_add_mod(unit_catalog_server SERVER DESCRIPTION "owned imported-unit runtime bindings"
-             SOURCES mods/unit_catalog_server/server.cpp mods/unit_catalog_server/human_build_capture.cpp mods/unit_catalog_server/native_form_gate.cpp
+             SOURCES mods/unit_catalog_server/server.cpp mods/unit_catalog_server/human_build_capture.cpp mods/unit_catalog_server/native_form_gate.cpp mods/unit_catalog_server/combat_mechanics_gate.cpp
              FILES symbols.fragment.ini LIBS sdgo_skill_identity sdgo_human_unit_capture sdgo_unit_form_preflight
                                              sdgo_unit_form_composition sdgo_native_unit_form_commit)
 
@@ -2357,7 +2358,8 @@ if(BUILD_TESTING)
     sdgo_strict(native_unit_form_gate_probe)
     # Test build of the server Mod with the same protocol-defined form composition as the shipped one.
     add_library(unit_catalog_server_form_test SHARED EXCLUDE_FROM_ALL mods/unit_catalog_server/server.cpp
-        mods/unit_catalog_server/human_build_capture.cpp mods/unit_catalog_server/native_form_gate.cpp)
+        mods/unit_catalog_server/human_build_capture.cpp mods/unit_catalog_server/native_form_gate.cpp
+        mods/unit_catalog_server/combat_mechanics_gate.cpp)
     target_compile_definitions(unit_catalog_server_form_test PRIVATE SDGO_TEST_NATIVE_FORM_REBIND=1)
     target_link_libraries(unit_catalog_server_form_test PRIVATE sdgo_skill_identity sdgo_human_unit_capture
         sdgo_unit_form_preflight sdgo_unit_form_composition sdgo_native_unit_form_commit)
@@ -2403,6 +2405,13 @@ if(BUILD_TESTING)
     target_link_libraries(unit_form_preflight_test PRIVATE sdgo_unit_form_preflight)
     sdgo_strict(unit_form_preflight_test)
     add_test(NAME unit_form_preflight_test COMMAND unit_form_preflight_test)
+    add_executable(unit_combat_mechanics_test tests/unit_combat_mechanics_test.cpp
+        mods/unit_catalog/combat_mechanics_runtime.cpp
+        mods/unit_catalog_server/combat_mechanics_gate.cpp)
+    target_include_directories(unit_combat_mechanics_test PRIVATE mods/unit_catalog mods/unit_catalog_server)
+    target_link_libraries(unit_combat_mechanics_test PRIVATE sdgo_api)
+    sdgo_strict(unit_combat_mechanics_test)
+    add_test(NAME unit_combat_mechanics_test COMMAND unit_combat_mechanics_test)
     add_executable(native_unit_form_commit_test tests/native_unit_form_commit_test.cpp)
     target_link_libraries(native_unit_form_commit_test PRIVATE sdgo_native_unit_form_commit)
     sdgo_strict(native_unit_form_commit_test)

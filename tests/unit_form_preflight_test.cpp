@@ -26,10 +26,16 @@ struct Fixture:UnitDefinitionLookup {
             owner.nodes.push_back({id,target,NodeOrigin::owned,std::string(64,'b'),std::string(64,'c')});
             BattleDefinition data{};Put(data,0,id);Put(data,0xc,target);Put(data,0x45,1);expected[id]=actual[id]=data;
         }
+        if (conditional) {
+            owner.nodes.push_back({15004,15002,NodeOrigin::owned,std::string(64,'b'),std::string(64,'c')});
+            BattleDefinition data{};Put(data,0,15004);Put(data,0xc,15002);Put(data,0x45,1);expected[15004]=actual[15004]=data;
+        }
         if (conditional) owner.families = {{15001, {
             {15001, 15002, {FormEventKind::manual}},
             {15002, 15003, {FormEventKind::skill_active, 81}},
             {15003, 15001, {FormEventKind::skill_inactive, 81}},
+            {15002, 15004, {FormEventKind::weapon_use, 3}},
+            {15004, 15002, {FormEventKind::elapsed_in_form, 30000}},
         }}};
         Authority authority;std::string error;graphs=GraphBindings::Build({owner},authority,error);assert(graphs);
         context.room=reinterpret_cast<void*>(0x10000);context.source=reinterpret_cast<void*>(0x20000);
@@ -76,6 +82,21 @@ int main(){
     assert(conditional.check({FormEventKind::skill_inactive,81}).decision==PreflightDecision::rejected);
     assert(conditional.check({FormEventKind::skill_active,82}).decision==PreflightDecision::rejected);
     assert(conditional.check({FormEventKind::skill_active,81}).decision==PreflightDecision::native_uncached);
+    assert(conditional.check({FormEventKind::weapon_use,2}).decision==PreflightDecision::rejected);
+    conditional.context.target=15004;
+    assert(conditional.check({FormEventKind::weapon_use,3}).decision==PreflightDecision::native_uncached);
+    conditional.context.current=15004;
+    conditional.context.forms[1]=15004;
+    conditional.context.targets[1]=15002;
+    conditional.context.definitions[1]=conditional.find(15004);
+    conditional.context.target=15002;
+    assert(conditional.check({FormEventKind::elapsed_in_form,29999}).decision==PreflightDecision::rejected);
+    assert(conditional.check({FormEventKind::elapsed_in_form,30000}).decision==PreflightDecision::native_uncached);
+    conditional.context.forms[1]=15002;
+    conditional.context.targets[1]=15003;
+    conditional.context.definitions[1]=conditional.find(15002);
+    conditional.context.current=15002;
+    conditional.context.target=15003;
     conditional.snapshot.unit.serial^=0x100000000ull;
     assert(conditional.check({FormEventKind::skill_active,81}).decision==PreflightDecision::rejected);
 }

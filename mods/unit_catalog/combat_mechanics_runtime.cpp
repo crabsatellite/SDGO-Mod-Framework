@@ -1,0 +1,898 @@
+#include <windows.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <set>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "combat_mechanics_runtime.h"
+#include "sdgo/unit_catalog_format.h"
+
+namespace sdgo::combat_mechanics_client {
+
+namespace {
+
+using namespace sdgo::combat_mechanics;
+
+using IdleUpdateFn = void(__thiscall*)(void* fsm, std::uint8_t* input);
+using StartAttackFn = void(__thiscall*)(void* fsm);
+using CreateFangFn = void(__thiscall*)(void* fsm, const char* nodeName);
+using FangInitFn = int(__thiscall*)(void* fang, void* initData);
+using FangDestroyFn = void*(__thiscall*)(void* fang);
+using HasSkillFeatureFn = std::uint8_t(__thiscall*)(void* unit, std::uint8_t feature);
+using NetSessionGetFn = void*(__cdecl*)();
+using NetSendPacketFn = int(__thiscall*)(void* socketObj, const void* data, int size, int flags);
+using UnitListEnsureFn = void*(__cdecl*)();
+using UnitByPilotIdFn = void*(__cdecl*)(std::uint32_t pilotId);
+using PilotIdLookupFn = std::uint32_t(__thiscall*)(void* playerManager, std::uint32_t slotOrId);
+using NtfStealFunnelFn = std::uint32_t(__cdecl*)(void* packet);
+
+constexpr std::uintptr_t kFsmIdleStateOffset = 0x20;
+constexpr std::uintptr_t kFsmStateOffset = 0x04;
+constexpr std::uintptr_t kFsmSlotIndexOffset = 0x240;
+constexpr std::uintptr_t kFsmWeaponPtrOffset = 0x248;
+constexpr std::uintptr_t kFsmLiveSlotOffset = 0x954;
+constexpr std::uintptr_t kFsmUnitOffset = 0xB2C;
+
+constexpr std::uintptr_t kLiveSlotAmmoOffset = 0x00;
+constexpr std::uintptr_t kLiveSlotWeaponPtrOffset = 0x0C;
+
+constexpr std::uintptr_t kInputPressEdgeOffset = 0x0D;
+constexpr std::uintptr_t kInputHeldOffset = 0x0E;
+constexpr std::uintptr_t kInputRepeatOffset = 0x1B;
+
+constexpr std::uintptr_t kUnitSceneObjOffset = 0x08;
+constexpr std::uintptr_t kUnitDeadByteOffset = 0x1C;
+constexpr std::uintptr_t kUnitHpOffset = 0x38;
+constexpr std::uintptr_t kUnitRecordOffset = 0x9C4;
+constexpr std::uintptr_t kUnitHurtStateOffset = 0x9D8;
+constexpr std::uintptr_t kUnitTeamOffset = 0xE34;
+constexpr std::uintptr_t kUnitPilotSlotOffset = 0x2B68;
+constexpr std::uintptr_t kUnitFangVecBeginOffset = 0x2D70;
+constexpr std::uintptr_t kUnitFangVecEndOffset = 0x2D74;
+constexpr std::uintptr_t kUnitLocalFlagOffset = 0x31E9;
+
+constexpr std::uintptr_t kSceneObjPosXOffset = 0x88;
+
+constexpr std::uintptr_t kFangDeadByteOffset = 0x1C;
+constexpr std::uintptr_t kFangWeaponOffset = 0x9C4;
+constexpr std::uintptr_t kFangOwnerOffset = 0x9D8;
+constexpr std::uintptr_t kFangTargetOffset = 0x9DC;
+constexpr std::uintptr_t kFangIndexOffset = 0xD8C;
+constexpr std::uintptr_t kFangSlotIndexOffset = 0xDE9;
+constexpr std::uintptr_t kFangBankIndexOffset = 0xDEA;
+
+constexpr std::int32_t kHurtRespawn = 6;
+constexpr std::uint8_t kFeatureHijackFunnel = 39;
+constexpr float kFeature39RadiusSq = 1200.0f * 1200.0f;
+
+const SdgoApi* g_api = nullptr;
+SdgoMod* g_mod = nullptr;
+GridData g_gridData = nullptr;
+GridFind g_gridFind = nullptr;
+CombatMechanicsBundle g_bundle;
+bool g_enabled = false;
+bool g_hooksInstalled = false;
+
+IdleUpdateFn g_idleUpdateOrig = nullptr;
+void* g_attackStartOrig = nullptr;
+CreateFangFn g_createFangOrig = nullptr;
+FangInitFn g_fangInitOrig = nullptr;
+FangDestroyFn g_fangDestroyOrig = nullptr;
+HasSkillFeatureFn g_hasSkillFeature = nullptr;
+NetSessionGetFn g_netSessionGet = nullptr;
+NetSendPacketFn g_netSendPacket = nullptr;
+UnitListEnsureFn g_unitListEnsure = nullptr;
+UnitByPilotIdFn g_unitByPilotId = nullptr;
+PilotIdLookupFn g_pilotIdLookup = nullptr;
+NtfStealFunnelFn g_ntfStealFunnelOrig = nullptr;
+
+void* g_ammoDecOrig[3]{};
+void* g_ammoDecCont[3]{};
+void* g_createFangIndexOrig = nullptr;
+void* g_createFangIndexCont = nullptr;
+
+SRWLOCK g_stateLock = SRWLOCK_INIT;
+std::unordered_map<const void*, HoldChargeState> g_fsmStates;
+std::unordered_map<const void*, std::uint32_t> g_pendingFangIndex;
+std::set<std::uint8_t*> g_activeFangs;
+std::set<std::uint8_t*> g_hijackRequested;
+std::set<std::uint8_t*> g_observedUnits;
+
+template <typename T>
+T ReadAt(const void* base, std::uintptr_t offset) {
+    T val{};
+    std::memcpy(&val, static_cast<const std::uint8_t*>(base) + offset, sizeof(T));
+    return val;
+}
+
+template <typename T>
+void WriteAt(void* base, std::uintptr_t offset, T val) {
+    std::memcpy(static_cast<std::uint8_t*>(base) + offset, &val, sizeof(T));
+}
+
+bool TryReadPosition(const void* actor, float outPos[3]) {
+    if (!actor) return false;
+    const auto* sceneObj = ReadAt<const void*>(actor, kUnitSceneObjOffset);
+    if (!sceneObj) return false;
+    outPos[0] = ReadAt<float>(sceneObj, kSceneObjPosXOffset);
+    outPos[1] = ReadAt<float>(sceneObj, kSceneObjPosXOffset + 4);
+    outPos[2] = ReadAt<float>(sceneObj, kSceneObjPosXOffset + 8);
+    return std::isfinite(outPos[0]) && std::isfinite(outPos[1]) && std::isfinite(outPos[2]);
+}
+
+bool IsUnitAlive(const void* unit) {
+    if (!unit) return false;
+    if (ReadAt<std::uint8_t>(unit, kUnitDeadByteOffset) != 0) return false;
+    if (ReadAt<std::int32_t>(unit, kUnitHpOffset) <= 0) return false;
+    if (ReadAt<std::int32_t>(unit, kUnitHurtStateOffset) == kHurtRespawn) return false;
+    return true;
+}
+
+std::uint32_t GetUnitId(const void* unit) {
+    if (!unit) return 0;
+    const auto* record = ReadAt<const void*>(unit, kUnitRecordOffset);
+    return record ? ReadAt<std::uint32_t>(record, 0) : 0;
+}
+
+const void* LookupWeaponRecord(std::uint32_t weaponId) {
+    if (!g_gridData || !g_gridFind || weaponId == 0) return nullptr;
+    void* grid = g_gridData();
+    if (!grid) return nullptr;
+    const std::uint8_t* record = nullptr;
+    if (!g_gridFind(grid, &record, weaponId, static_cast<int>(sdgo::unit_catalog::kWeaponType), 0)) {
+        return nullptr;
+    }
+    if (!record || ReadAt<std::uint32_t>(record, 0) != weaponId) return nullptr;
+    return record;
+}
+
+std::uint32_t ResolvePilotId(const void* unit) {
+    if (!unit) return 0;
+    const std::uint32_t raw = ReadAt<std::uint32_t>(unit, kUnitPilotSlotOffset);
+    if (g_unitListEnsure && g_pilotIdLookup) {
+        void* pm = g_unitListEnsure();
+        if (pm) {
+            const std::uint32_t resolved = g_pilotIdLookup(pm, raw);
+            if (resolved != 0) return resolved;
+        }
+    }
+    return raw;
+}
+
+bool HasActiveFangInSlot(const void* unit, std::uint32_t slotIndex) {
+    if (!unit) return false;
+    const auto begin = ReadAt<std::uintptr_t>(unit, kUnitFangVecBeginOffset);
+    const auto end = ReadAt<std::uintptr_t>(unit, kUnitFangVecEndOffset);
+    if (!begin || end <= begin || ((end - begin) % sizeof(void*)) != 0) return false;
+    const std::size_t count = (end - begin) / sizeof(void*);
+    if (count > 64) return false;
+    const auto* ptrs = reinterpret_cast<const std::uint8_t* const*>(begin);
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::uint8_t* fang = ptrs[i];
+        if (!fang) continue;
+        if (ReadAt<std::uint8_t>(fang, kFangDeadByteOffset) == 0 &&
+            ReadAt<std::uint8_t>(fang, kFangSlotIndexOffset) == static_cast<std::uint8_t>(slotIndex)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool HasSkillFeature39(void* unit) {
+    if (!unit || !g_hasSkillFeature) return false;
+    return g_hasSkillFeature(unit, kFeatureHijackFunnel) != 0;
+}
+
+void TrySendFangStealPacket(std::uint8_t* fang, std::uint8_t* stealerUnit, std::uint8_t* ownerUnit) {
+    if (!g_netSessionGet || !g_netSendPacket) return;
+    void* session = g_netSessionGet();
+    if (!session) return;
+    void* socketObj = ReadAt<void*>(session, 0x14);
+    if (!socketObj) return;
+
+    const std::uint32_t stealerPilot = ResolvePilotId(stealerUnit);
+    const std::uint32_t ownerPilot = ResolvePilotId(ownerUnit);
+    if (stealerPilot == 0 || ownerPilot == 0 || stealerPilot == ownerPilot) return;
+
+#pragma pack(push, 1)
+    struct ReqStealFunnelPacket {
+        std::uint16_t opcode = 0x0639;
+        std::uint32_t zero = 0;
+        std::uint32_t stealerPilotId = 0;
+        std::uint32_t originalOwnerPilotId = 0;
+        std::uint8_t fangIndex = 0;
+        std::uint8_t bankIndex = 0;
+        std::uint8_t slotIndex = 0;
+    };
+#pragma pack(pop)
+    static_assert(sizeof(ReqStealFunnelPacket) == 0x11, "Unexpected 0x0639 packet size");
+
+    ReqStealFunnelPacket pkt{};
+    pkt.stealerPilotId = stealerPilot;
+    pkt.originalOwnerPilotId = ownerPilot;
+    pkt.fangIndex = ReadAt<std::uint8_t>(fang, kFangIndexOffset);
+    pkt.bankIndex = ReadAt<std::uint8_t>(fang, kFangBankIndexOffset);
+    pkt.slotIndex = ReadAt<std::uint8_t>(fang, kFangSlotIndexOffset);
+
+    const std::int32_t count = ReadAt<std::int32_t>(session, 0x58);
+    const std::int32_t bytes = ReadAt<std::int32_t>(session, 0x5C);
+    WriteAt<std::int32_t>(session, 0x58, count + 1);
+    WriteAt<std::int32_t>(session, 0x5C, bytes + static_cast<std::int32_t>(sizeof(pkt)));
+    g_netSendPacket(socketObj, &pkt, static_cast<int>(sizeof(pkt)), 0);
+}
+
+void __fastcall IdleUpdateDetour(void* fsm, void* /*edx*/, std::uint8_t* input) {
+    if (!fsm || !input) {
+        g_idleUpdateOrig(fsm, input);
+        return;
+    }
+
+    auto* unit = ReadAt<std::uint8_t*>(fsm, kFsmUnitOffset);
+    if (unit) {
+        AcquireSRWLockExclusive(&g_stateLock);
+        g_observedUnits.insert(unit);
+        ReleaseSRWLockExclusive(&g_stateLock);
+    }
+
+    const bool localAlive = unit &&
+        ReadAt<std::uint8_t>(unit, kUnitLocalFlagOffset) != 0 &&
+        IsUnitAlive(unit);
+    if (!localAlive) {
+        AcquireSRWLockExclusive(&g_stateLock);
+        g_fsmStates.erase(fsm);
+        ReleaseSRWLockExclusive(&g_stateLock);
+        g_idleUpdateOrig(fsm, input);
+        return;
+    }
+
+    const std::uint32_t unitId = GetUnitId(unit);
+    const std::uint32_t slotIndex = ReadAt<std::uint32_t>(fsm, kFsmSlotIndexOffset);
+    auto* liveSlot = ReadAt<std::uint8_t*>(fsm, kFsmLiveSlotOffset);
+    const auto* rule = g_bundle.FindHoldCharge(unitId, slotIndex);
+    if (!liveSlot || !rule) {
+        AcquireSRWLockExclusive(&g_stateLock);
+        g_fsmStates.erase(fsm);
+        ReleaseSRWLockExclusive(&g_stateLock);
+        g_idleUpdateOrig(fsm, input);
+        return;
+    }
+
+    const bool fsmIdle =
+        ReadAt<std::uintptr_t>(fsm, kFsmStateOffset) ==
+        reinterpret_cast<std::uintptr_t>(fsm) + kFsmIdleStateOffset;
+    const std::int16_t ammo = ReadAt<std::int16_t>(liveSlot, kLiveSlotAmmoOffset);
+    const void* slotWeaponPtr = ReadAt<const void*>(liveSlot, kLiveSlotWeaponPtrOffset);
+    const void* resolvedCharged =
+        (rule->requiredHoldUpdates > 0) ? LookupWeaponRecord(rule->chargedWeaponId) : nullptr;
+    const bool pressEdge = input[kInputPressEdgeOffset] != 0;
+    const bool held = input[kInputHeldOffset] != 0;
+
+    HoldTickDecision decision{};
+    AcquireSRWLockExclusive(&g_stateLock);
+    HoldChargeState& state = g_fsmStates[fsm];
+    decision = StepHoldCharge(
+        state, rule, unit, unitId, slotIndex, liveSlot,
+        slotWeaponPtr, resolvedCharged, fsmIdle, ammo, pressEdge, held);
+    ReleaseSRWLockExclusive(&g_stateLock);
+
+    if (decision.swapWeapon && decision.swapTargetPtr) {
+        WriteAt<const void*>(fsm, kFsmWeaponPtrOffset, decision.swapTargetPtr);
+        WriteAt<const void*>(liveSlot, kLiveSlotWeaponPtrOffset, decision.swapTargetPtr);
+    }
+
+    const std::uint8_t saved0d = input[kInputPressEdgeOffset];
+    const std::uint8_t saved0e = input[kInputHeldOffset];
+    const std::uint8_t saved1b = input[kInputRepeatOffset];
+
+    if (decision.maskInput) {
+        input[kInputPressEdgeOffset] = 0;
+        input[kInputHeldOffset] = 0;
+        input[kInputRepeatOffset] = 0;
+    } else if (decision.forcePressEdge) {
+        input[kInputPressEdgeOffset] = 1;
+        input[kInputHeldOffset] = 0;
+        input[kInputRepeatOffset] = 0;
+    }
+
+    g_idleUpdateOrig(fsm, input);
+
+    if (decision.maskInput || decision.forcePressEdge) {
+        input[kInputPressEdgeOffset] = saved0d;
+        input[kInputHeldOffset] = saved0e;
+        input[kInputRepeatOffset] = saved1b;
+    }
+}
+
+bool __cdecl ShouldAllowAttackStart(void* fsm) {
+    if (!fsm) return true;
+
+    auto* unit = ReadAt<std::uint8_t*>(fsm, kFsmUnitOffset);
+    if (unit && IsUnitAlive(unit)) {
+        const std::uint32_t unitId = GetUnitId(unit);
+        const std::uint32_t slotIndex = ReadAt<std::uint32_t>(fsm, kFsmSlotIndexOffset);
+        const void* fsmWeapon = ReadAt<const void*>(fsm, kFsmWeaponPtrOffset);
+        const std::uint32_t weaponId = fsmWeapon ? ReadAt<std::uint32_t>(fsmWeapon, 0) : 0;
+
+        if (const auto* fangRule = g_bundle.FindFangVolley(unitId, weaponId)) {
+            if (fangRule->blockRelaunchWhileActive != 0 && HasActiveFangInSlot(unit, slotIndex)) {
+                return false;
+            }
+        }
+
+        const auto* holdRule = g_bundle.FindHoldCharge(unitId, slotIndex);
+        AcquireSRWLockExclusive(&g_stateLock);
+        HoldChargeState& state = g_fsmStates[fsm];
+        state.volleySeq = 0;
+        state.ammoDecrementsInCast = 0;
+        state.activeSingleCartridgeBurst =
+            holdRule && holdRule->singleCartridgeBurst != 0 &&
+            (weaponId == holdRule->chargedWeaponId ||
+             (holdRule->requiredHoldUpdates == 0 && weaponId == holdRule->baseWeaponId));
+        if (state.phase == 2) {
+            state.phase = 3;
+            state.pendingUpdates = 0;
+        }
+        ReleaseSRWLockExclusive(&g_stateLock);
+    }
+
+    return true;
+}
+
+__declspec(naked) void AttackStartSite() {
+    __asm {
+        pushfd
+        pushad
+        push esi
+        call ShouldAllowAttackStart
+        add esp, 4
+        test al, al
+        popad
+        jz abort_attack_start
+        popfd
+        jmp dword ptr [g_attackStartOrig]
+    abort_attack_start:
+        popfd
+        pop esi
+        pop ebx
+        mov esp, ebp
+        pop ebp
+        ret
+    }
+}
+
+bool __cdecl ShouldAllowAmmoDecrement(void* fsm) {
+    if (!fsm) return true;
+    auto* unit = ReadAt<const std::uint8_t*>(fsm, kFsmUnitOffset);
+    if (!unit || ReadAt<std::uint8_t>(unit, kUnitLocalFlagOffset) == 0) return true;
+
+    const std::uint32_t unitId = GetUnitId(unit);
+    const std::uint32_t slotIndex = ReadAt<std::uint32_t>(fsm, kFsmSlotIndexOffset);
+    const void* fsmWeapon = ReadAt<const void*>(fsm, kFsmWeaponPtrOffset);
+    const std::uint32_t weaponId = fsmWeapon ? ReadAt<std::uint32_t>(fsmWeapon, 0) : 0;
+    const auto* holdRule = g_bundle.FindHoldCharge(unitId, slotIndex);
+
+    bool allow = true;
+    AcquireSRWLockExclusive(&g_stateLock);
+    auto it = g_fsmStates.find(fsm);
+    if (it != g_fsmStates.end() && it->second.activeSingleCartridgeBurst) {
+        if (it->second.ammoDecrementsInCast > 0) {
+            allow = false;
+        } else {
+            ++it->second.ammoDecrementsInCast;
+        }
+    } else if (holdRule && holdRule->singleCartridgeBurst != 0 &&
+               (weaponId == holdRule->chargedWeaponId ||
+                (holdRule->requiredHoldUpdates == 0 && weaponId == holdRule->baseWeaponId))) {
+        HoldChargeState& state = g_fsmStates[fsm];
+        if (state.ammoDecrementsInCast > 0) {
+            allow = false;
+        } else {
+            ++state.ammoDecrementsInCast;
+        }
+    }
+    ReleaseSRWLockExclusive(&g_stateLock);
+    return allow;
+}
+
+__declspec(naked) void AmmoDecSite0() {
+    __asm {
+        pushfd
+        pushad
+        push esi
+        call ShouldAllowAmmoDecrement
+        add esp, 4
+        test al, al
+        popad
+        jz skip_dec0
+        popfd
+        jmp dword ptr [g_ammoDecOrig]
+    skip_dec0:
+        popfd
+        mov eax, dword ptr [esi + 0x954]
+        jmp dword ptr [g_ammoDecCont]
+    }
+}
+
+__declspec(naked) void AmmoDecSite1() {
+    __asm {
+        pushfd
+        pushad
+        push esi
+        call ShouldAllowAmmoDecrement
+        add esp, 4
+        test al, al
+        popad
+        jz skip_dec1
+        popfd
+        jmp dword ptr [g_ammoDecOrig + 4]
+    skip_dec1:
+        popfd
+        mov eax, dword ptr [esi + 0x954]
+        jmp dword ptr [g_ammoDecCont + 4]
+    }
+}
+
+__declspec(naked) void AmmoDecSite2() {
+    __asm {
+        pushfd
+        pushad
+        push esi
+        call ShouldAllowAmmoDecrement
+        add esp, 4
+        test al, al
+        popad
+        jz skip_dec2
+        popfd
+        jmp dword ptr [g_ammoDecOrig + 8]
+    skip_dec2:
+        popfd
+        mov eax, dword ptr [esi + 0x954]
+        jmp dword ptr [g_ammoDecCont + 8]
+    }
+}
+
+void __fastcall CreateFangDetour(void* fsm, void* /*edx*/, const char* nodeName) {
+    if (fsm) {
+        auto* unit = ReadAt<const std::uint8_t*>(fsm, kFsmUnitOffset);
+        const void* fsmWeapon = ReadAt<const void*>(fsm, kFsmWeaponPtrOffset);
+        const std::uint32_t unitId = GetUnitId(unit);
+        const std::uint32_t weaponId = fsmWeapon ? ReadAt<std::uint32_t>(fsmWeapon, 0) : 0;
+        if (const auto* rule = g_bundle.FindFangVolley(unitId, weaponId)) {
+            if (rule->volleyCount > 1) {
+                AcquireSRWLockExclusive(&g_stateLock);
+                HoldChargeState& state = g_fsmStates[fsm];
+                const std::uint32_t idx = NextFangVolleyIndex(state, rule->volleyCount);
+                g_pendingFangIndex[fsm] = idx;
+                ReleaseSRWLockExclusive(&g_stateLock);
+            }
+        }
+    }
+    g_createFangOrig(fsm, nodeName);
+    if (fsm) {
+        AcquireSRWLockExclusive(&g_stateLock);
+        g_pendingFangIndex.erase(fsm);
+        ReleaseSRWLockExclusive(&g_stateLock);
+    }
+}
+
+bool __cdecl TryOverrideCreateFangIndex(void* fsm, std::uint32_t* outIndex) {
+    if (!fsm || !outIndex) return false;
+    bool found = false;
+    AcquireSRWLockExclusive(&g_stateLock);
+    auto it = g_pendingFangIndex.find(fsm);
+    if (it != g_pendingFangIndex.end()) {
+        *outIndex = it->second;
+        found = true;
+    }
+    ReleaseSRWLockExclusive(&g_stateLock);
+    return found;
+}
+
+__declspec(naked) void CreateFangIndexSite() {
+    __asm {
+        push 0
+        pushfd
+        pushad
+        lea eax, [esp + 36]
+        push eax
+        push esi
+        call TryOverrideCreateFangIndex
+        add esp, 8
+        test al, al
+        popad
+        jz use_orig_idx
+        popfd
+        pop edi
+        jmp dword ptr [g_createFangIndexCont]
+    use_orig_idx:
+        popfd
+        add esp, 4
+        jmp dword ptr [g_createFangIndexOrig]
+    }
+}
+
+int __fastcall FangInitDetour(void* fang, void* /*edx*/, void* initData) {
+    const int ok = g_fangInitOrig(fang, initData);
+    if (ok && fang) {
+        AcquireSRWLockExclusive(&g_stateLock);
+        g_activeFangs.insert(static_cast<std::uint8_t*>(fang));
+        ReleaseSRWLockExclusive(&g_stateLock);
+    }
+    return ok;
+}
+
+void* __fastcall FangDestroyDetour(void* fang, void* /*edx*/) {
+    if (fang) {
+        auto* ptr = static_cast<std::uint8_t*>(fang);
+        AcquireSRWLockExclusive(&g_stateLock);
+        g_activeFangs.erase(ptr);
+        g_hijackRequested.erase(ptr);
+        ReleaseSRWLockExclusive(&g_stateLock);
+    }
+    return g_fangDestroyOrig(fang);
+}
+
+std::uint32_t __cdecl NtfStealFunnelDetour(void* packet) {
+    const std::uint32_t res = g_ntfStealFunnelOrig(packet);
+    if (!packet || !g_unitByPilotId) return res;
+
+    const auto* pkt = static_cast<const std::uint8_t*>(packet);
+    const std::uint32_t ownerPilotId = ReadAt<std::uint32_t>(pkt, 10);
+    const std::uint8_t fangIndex = pkt[0x0E];
+    const std::uint8_t slotIndex = pkt[0x10];
+
+    auto* ownerUnit = static_cast<std::uint8_t*>(g_unitByPilotId(ownerPilotId));
+    if (!ownerUnit) return res;
+
+    const std::uint32_t ownerUnitId = GetUnitId(ownerUnit);
+    AcquireSRWLockExclusive(&g_stateLock);
+    for (std::uint8_t* fang : g_activeFangs) {
+        if (!fang || ReadAt<std::uint8_t>(fang, kFangDeadByteOffset) != 0) continue;
+        if (ReadAt<const void*>(fang, kFangOwnerOffset) != ownerUnit) continue;
+        if (ReadAt<std::uint8_t>(fang, kFangIndexOffset) != fangIndex ||
+            ReadAt<std::uint8_t>(fang, kFangSlotIndexOffset) != slotIndex) {
+            continue;
+        }
+        const void* weapon = ReadAt<const void*>(fang, kFangWeaponOffset);
+        const std::uint32_t weaponId = weapon ? ReadAt<std::uint32_t>(weapon, 0) : 0;
+        const auto* rule = g_bundle.FindFangVolley(ownerUnitId, weaponId);
+        if (rule && rule->feature39Hijackable != 0) {
+            // Visually reflect the Fang toward its original launcher; battle damage credit
+            // continues to resolve server-side via funnelRecord[+0x14].
+            WriteAt<std::uint8_t*>(fang, kFangTargetOffset, ownerUnit);
+            g_hijackRequested.insert(fang);
+        }
+    }
+    ReleaseSRWLockExclusive(&g_stateLock);
+    return res;
+}
+
+bool LoadBundleFromDir(const std::wstring& dir, std::uint32_t catalogHash,
+                       CombatMechanicsBundle& out, bool& loaded) {
+    loaded = false;
+    if (dir.empty()) return true;
+    const std::wstring path = dir + L"\\combat-mechanics.bin";
+    const DWORD attrs = GetFileAttributesW(path.c_str());
+    if (attrs == INVALID_FILE_ATTRIBUTES) return true;
+
+    std::string error;
+    if (!out.Load(path, error, catalogHash)) {
+        if (g_api && g_mod) {
+            g_api->Log(g_mod, SDGO_LOG_ERROR, "combat-mechanics.bin refused: %s", error.c_str());
+        }
+        return false;
+    }
+    loaded = true;
+    return true;
+}
+
+void AppendBundleRules(const CombatMechanicsBundle& src, CombatMechanicsBundle& dst) {
+    dst.holdChargeRules.insert(dst.holdChargeRules.end(),
+                               src.holdChargeRules.begin(), src.holdChargeRules.end());
+    dst.fangVolleyRules.insert(dst.fangVolleyRules.end(),
+                               src.fangVolleyRules.begin(), src.fangVolleyRules.end());
+    dst.abcMantleRules.insert(dst.abcMantleRules.end(),
+                              src.abcMantleRules.begin(), src.abcMantleRules.end());
+    dst.hpFormLockRules.insert(dst.hpFormLockRules.end(),
+                               src.hpFormLockRules.begin(), src.hpFormLockRules.end());
+    dst.skillWeaponScaleRules.insert(dst.skillWeaponScaleRules.end(),
+                                     src.skillWeaponScaleRules.begin(), src.skillWeaponScaleRules.end());
+}
+
+} // namespace
+
+HoldTickDecision StepHoldCharge(
+    HoldChargeState& state,
+    const combat_mechanics::HoldChargeRule* rule,
+    const void* unit,
+    std::uint32_t unitId,
+    std::uint32_t slotIndex,
+    const void* liveSlotPtr,
+    const void* currentSlotWeaponPtr,
+    const void* resolvedChargedWeaponPtr,
+    bool fsmIdle,
+    std::int16_t ammo,
+    bool pressEdge,
+    bool held) {
+
+    HoldTickDecision decision{};
+
+    if (!rule || !unit || !liveSlotPtr ||
+        state.unit != unit || state.unitId != unitId ||
+        state.slotIndex != slotIndex || state.liveSlotPtr != liveSlotPtr) {
+        state = {};
+        if (!rule || !unit || !liveSlotPtr) return decision;
+        state.unit = unit;
+        state.unitId = unitId;
+        state.slotIndex = slotIndex;
+        state.liveSlotPtr = liveSlotPtr;
+        state.baseWeaponPtr = currentSlotWeaponPtr;
+        state.chargedWeaponPtr = resolvedChargedWeaponPtr;
+    } else if (resolvedChargedWeaponPtr) {
+        state.chargedWeaponPtr = resolvedChargedWeaponPtr;
+    }
+
+    if (rule->requiredHoldUpdates == 0) {
+        if (state.phase == 0 && currentSlotWeaponPtr &&
+            currentSlotWeaponPtr != state.chargedWeaponPtr) {
+            state.baseWeaponPtr = currentSlotWeaponPtr;
+        }
+        return decision;
+    }
+
+    if (state.phase >= 2) {
+        if (!fsmIdle) {
+            state.phase = 3;
+            decision.maskInput = true;
+            return decision;
+        }
+        if (state.phase == 3 || ammo <= 0 || ++state.pendingUpdates >= 3) {
+            if (state.baseWeaponPtr && currentSlotWeaponPtr != state.baseWeaponPtr) {
+                decision.swapWeapon = true;
+                decision.swapTargetPtr = state.baseWeaponPtr;
+            }
+            state.phase = 0;
+            state.holdUpdates = 0;
+            state.pendingUpdates = 0;
+            state.lastSwapWeaponPtr = state.baseWeaponPtr;
+            return decision;
+        }
+        decision.maskInput = true;
+        return decision;
+    }
+
+    if (!fsmIdle || ammo <= 0) {
+        if (state.phase == 1 && state.baseWeaponPtr && currentSlotWeaponPtr != state.baseWeaponPtr) {
+            decision.swapWeapon = true;
+            decision.swapTargetPtr = state.baseWeaponPtr;
+        }
+        state.phase = 0;
+        state.holdUpdates = 0;
+        return decision;
+    }
+
+    if (state.phase == 0 && currentSlotWeaponPtr &&
+        currentSlotWeaponPtr != state.chargedWeaponPtr) {
+        state.baseWeaponPtr = currentSlotWeaponPtr;
+    }
+
+    const bool activeHold = held || (state.phase == 0 && pressEdge);
+    if (activeHold) {
+        if (state.phase == 0) {
+            state.phase = 1;
+            state.holdUpdates = 0;
+        }
+        if (state.holdUpdates < rule->requiredHoldUpdates) {
+            ++state.holdUpdates;
+        }
+        decision.maskInput = true;
+        return decision;
+    }
+
+    if (state.phase == 1) {
+        const bool chargeComplete =
+            state.holdUpdates >= rule->requiredHoldUpdates && state.chargedWeaponPtr != nullptr;
+        const void* target = chargeComplete ? state.chargedWeaponPtr : state.baseWeaponPtr;
+        if (target && currentSlotWeaponPtr != target) {
+            decision.swapWeapon = true;
+            decision.swapTargetPtr = target;
+        }
+        state.lastSwapWeaponPtr = target;
+        state.phase = 2;
+        state.holdUpdates = 0;
+        state.pendingUpdates = 0;
+        decision.forcePressEdge = true;
+        return decision;
+    }
+
+    return decision;
+}
+
+std::uint32_t NextFangVolleyIndex(HoldChargeState& state, std::uint32_t volleyCount) {
+    if (volleyCount <= 1) return 0;
+    const std::uint32_t idx = state.volleySeq % volleyCount;
+    ++state.volleySeq;
+    return idx;
+}
+
+bool Attach(const SdgoApi* api, SdgoMod* mod,
+            const std::wstring& primaryDir, std::uint32_t primaryCatalogHash,
+            const std::wstring& presetDir, std::uint32_t presetCatalogHash,
+            GridData gridData, GridFind gridFind) {
+    g_api = api;
+    g_mod = mod;
+    g_gridData = gridData;
+    g_gridFind = gridFind;
+    g_enabled = false;
+    g_hooksInstalled = false;
+    g_bundle.Clear();
+
+    CombatMechanicsBundle primaryBundle;
+    CombatMechanicsBundle presetBundle;
+    bool hasPrimary = false;
+    bool hasPreset = false;
+    if (!LoadBundleFromDir(primaryDir, primaryCatalogHash, primaryBundle, hasPrimary)) return false;
+    if (!LoadBundleFromDir(presetDir, presetCatalogHash, presetBundle, hasPreset)) return false;
+
+    if (hasPrimary) AppendBundleRules(primaryBundle, g_bundle);
+    if (hasPreset) AppendBundleRules(presetBundle, g_bundle);
+
+    if (g_bundle.Empty()) return true;
+    g_enabled = true;
+
+    if (!api || !api->host_base) return true;
+    if (!api->HookSite || api->size < offsetof(SdgoApi, HookSite) + sizeof(api->HookSite)) {
+        api->Log(mod, SDGO_LOG_ERROR, "combat mechanics requires SdgoApi::HookSite");
+        return false;
+    }
+
+    g_hasSkillFeature = reinterpret_cast<HasSkillFeatureFn>(api->Symbol(mod, "unit_catalog.has_skill_feature"));
+    g_netSessionGet = reinterpret_cast<NetSessionGetFn>(api->Symbol(mod, "unit_catalog.net_session_get"));
+    g_netSendPacket = reinterpret_cast<NetSendPacketFn>(api->Symbol(mod, "unit_catalog.net_send_packet"));
+    g_unitListEnsure = reinterpret_cast<UnitListEnsureFn>(api->Symbol(mod, "unit_catalog.unit_list_ensure"));
+    g_unitByPilotId = reinterpret_cast<UnitByPilotIdFn>(api->Symbol(mod, "unit_catalog.unit_by_pilot_id"));
+    g_pilotIdLookup = reinterpret_cast<PilotIdLookupFn>(api->Symbol(mod, "unit_catalog.pilot_id_lookup"));
+
+    g_ammoDecCont[0] = api->Symbol(mod, "unit_catalog.ammo_dec_1_continue");
+    g_ammoDecCont[1] = api->Symbol(mod, "unit_catalog.ammo_dec_2_continue");
+    g_ammoDecCont[2] = api->Symbol(mod, "unit_catalog.ammo_dec_3_continue");
+    g_createFangIndexCont = api->Symbol(mod, "unit_catalog.create_fang_index_continue");
+
+    if (!g_hasSkillFeature || !g_netSessionGet || !g_netSendPacket ||
+        !g_unitListEnsure || !g_unitByPilotId || !g_pilotIdLookup ||
+        !g_ammoDecCont[0] || !g_ammoDecCont[1] || !g_ammoDecCont[2] ||
+        !g_createFangIndexCont) {
+        api->Log(mod, SDGO_LOG_ERROR, "combat mechanics required client symbols missing");
+        return false;
+    }
+
+    const bool ok =
+        api->HookCode(mod, "unit_catalog.attack_idle_update",
+                      reinterpret_cast<void*>(&IdleUpdateDetour),
+                      reinterpret_cast<void**>(&g_idleUpdateOrig)) &&
+        api->HookSite(mod, "unit_catalog.attack_start",
+                      reinterpret_cast<void*>(&AttackStartSite), &g_attackStartOrig) &&
+        api->HookSite(mod, "unit_catalog.ammo_dec_1",
+                      reinterpret_cast<void*>(&AmmoDecSite0), &g_ammoDecOrig[0]) &&
+        api->HookSite(mod, "unit_catalog.ammo_dec_2",
+                      reinterpret_cast<void*>(&AmmoDecSite1), &g_ammoDecOrig[1]) &&
+        api->HookSite(mod, "unit_catalog.ammo_dec_3",
+                      reinterpret_cast<void*>(&AmmoDecSite2), &g_ammoDecOrig[2]) &&
+        api->HookCode(mod, "unit_catalog.create_fang",
+                      reinterpret_cast<void*>(&CreateFangDetour),
+                      reinterpret_cast<void**>(&g_createFangOrig)) &&
+        api->HookSite(mod, "unit_catalog.create_fang_index",
+                      reinterpret_cast<void*>(&CreateFangIndexSite), &g_createFangIndexOrig) &&
+        api->HookCode(mod, "unit_catalog.fang_init",
+                      reinterpret_cast<void*>(&FangInitDetour),
+                      reinterpret_cast<void**>(&g_fangInitOrig)) &&
+        api->HookCode(mod, "unit_catalog.fang_destroy",
+                      reinterpret_cast<void*>(&FangDestroyDetour),
+                      reinterpret_cast<void**>(&g_fangDestroyOrig)) &&
+        api->HookCode(mod, "unit_catalog.ntf_steal_funnel",
+                      reinterpret_cast<void*>(&NtfStealFunnelDetour),
+                      reinterpret_cast<void**>(&g_ntfStealFunnelOrig));
+    if (!ok) {
+        api->Log(mod, SDGO_LOG_ERROR, "combat mechanics client hooks failed to install");
+        return false;
+    }
+    g_hooksInstalled = true;
+    return true;
+}
+
+bool Enabled() {
+    return g_enabled;
+}
+
+void Tick() {
+    if (!g_enabled || !g_hooksInstalled || g_bundle.fangVolleyRules.empty()) return;
+
+    struct HijackCandidate {
+        std::uint8_t* fang;
+        std::uint8_t* stealer;
+        std::uint8_t* owner;
+    };
+    std::vector<HijackCandidate> candidates;
+
+    AcquireSRWLockExclusive(&g_stateLock);
+    for (auto it = g_observedUnits.begin(); it != g_observedUnits.end();) {
+        if (!IsUnitAlive(*it)) it = g_observedUnits.erase(it);
+        else ++it;
+    }
+    for (std::uint8_t* fang : g_activeFangs) {
+        if (!fang || g_hijackRequested.count(fang) != 0) continue;
+        if (ReadAt<std::uint8_t>(fang, kFangDeadByteOffset) != 0) continue;
+        auto* owner = ReadAt<std::uint8_t*>(fang, kFangOwnerOffset);
+        if (!IsUnitAlive(owner)) continue;
+        const std::uint32_t ownerUnitId = GetUnitId(owner);
+        const void* weapon = ReadAt<const void*>(fang, kFangWeaponOffset);
+        const std::uint32_t weaponId = weapon ? ReadAt<std::uint32_t>(weapon, 0) : 0;
+        const auto* rule = g_bundle.FindFangVolley(ownerUnitId, weaponId);
+        if (!rule || rule->feature39Hijackable == 0) continue;
+
+        float fangPos[3]{};
+        if (!TryReadPosition(fang, fangPos)) continue;
+
+        const std::uint8_t ownerTeam = ReadAt<std::uint8_t>(owner, kUnitTeamOffset);
+        std::uint8_t* bestStealer = nullptr;
+        float bestDistSq = kFeature39RadiusSq;
+
+        auto consider = [&](std::uint8_t* unit) {
+            if (!unit || unit == owner || !IsUnitAlive(unit)) return;
+            if (ReadAt<std::uint8_t>(unit, kUnitLocalFlagOffset) == 0) return;
+            if (ReadAt<std::uint8_t>(unit, kUnitTeamOffset) == ownerTeam) return;
+            if (!HasSkillFeature39(unit)) return;
+            float unitPos[3]{};
+            if (!TryReadPosition(unit, unitPos)) return;
+            const float dx = fangPos[0] - unitPos[0];
+            const float dy = fangPos[1] - unitPos[1];
+            const float dz = fangPos[2] - unitPos[2];
+            const float distSq = dx * dx + dy * dy + dz * dz;
+            if (distSq < bestDistSq) {
+                bestDistSq = distSq;
+                bestStealer = unit;
+            }
+        };
+
+        auto* target = ReadAt<std::uint8_t*>(fang, kFangTargetOffset);
+        consider(target);
+        for (std::uint8_t* observed : g_observedUnits) {
+            consider(observed);
+        }
+        if (bestStealer) {
+            g_hijackRequested.insert(fang);
+            candidates.push_back({fang, bestStealer, owner});
+        }
+    }
+    ReleaseSRWLockExclusive(&g_stateLock);
+
+    for (const auto& c : candidates) {
+        TrySendFangStealPacket(c.fang, c.stealer, c.owner);
+    }
+}
+
+void Forget(const void* unit) {
+    if (!unit) return;
+    AcquireSRWLockExclusive(&g_stateLock);
+    g_observedUnits.erase(static_cast<std::uint8_t*>(const_cast<void*>(unit)));
+    for (auto it = g_fsmStates.begin(); it != g_fsmStates.end();) {
+        if (it->second.unit == unit) it = g_fsmStates.erase(it);
+        else ++it;
+    }
+    for (auto it = g_activeFangs.begin(); it != g_activeFangs.end();) {
+        if (ReadAt<const void*>(*it, kFangOwnerOffset) == unit) {
+            g_hijackRequested.erase(*it);
+            it = g_activeFangs.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    ReleaseSRWLockExclusive(&g_stateLock);
+}
+
+} // namespace sdgo::combat_mechanics_client

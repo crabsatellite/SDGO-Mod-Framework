@@ -11,10 +11,13 @@ using unit_forms::FormEventKind;
 using NativeFind = void*(__thiscall*)(void*, std::uint32_t);
 using NativeSend = void(__thiscall*)(void*, void*);
 
-constexpr std::size_t kCurrentRecord = 0x9c4, kMovement = 0x9c8, kMovementOwner = 0x21c;
+constexpr std::size_t kCurrentRecord = 0x9c4, kMovement = 0x9c8, kAttack = 0x9cc, kHurtState = 0x9d8;
+constexpr std::size_t kMovementOwner = 0x21c, kAlternateBank = 0xe34;
+constexpr std::size_t kAttackStandardBank = 0x24c, kAttackAlternateBank = 0x56c, kAttackSlotStride = 0xc8;
+constexpr std::size_t kAttackSlotWeapon = 0x0c, kWeaponSlotCount = 3;
 constexpr std::size_t kDeckBegin = 0x2ed0, kDeckEnd = 0x2ed4, kDeckIndex = 0x2ee0;
 constexpr std::size_t kDeckEntrySize = 0x60c, kObjectId = 4, kPilotId = 0x2b68;
-constexpr ULONGLONG kRequestLifetime = 10000;
+constexpr ULONGLONG kRequestLifetime = 10000, kWeaponEventLifetime = 8000;
 
 const SdgoApi* api = nullptr;
 SdgoMod* mod = nullptr;
@@ -49,8 +52,26 @@ struct Transition {
     bool acknowledged = false;
 };
 
+struct FormObservation {
+    std::uint32_t object = 0, pilot = 0, root = 0, current = 0;
+    ULONGLONG enteredMs = 0;
+    ULONGLONG weaponObservedMs = 0;
+    std::uint32_t weaponSlot = 0;
+    std::uint32_t weaponIds[kWeaponSlotCount]{};
+    std::int16_t ammo[kWeaponSlotCount]{-1, -1, -1};
+    bool primed = false;
+};
+
+struct WeaponSnapshot {
+    bool readable = false;
+    bool respawning = false;
+    std::uint32_t weaponIds[kWeaponSlotCount]{};
+    std::int16_t ammo[kWeaponSlotCount]{-1, -1, -1};
+};
+
 SRWLOCK stateLock = SRWLOCK_INIT;
 std::unordered_map<std::uint8_t*, Transition> transitions;
+std::unordered_map<std::uint8_t*, FormObservation> observations;
 thread_local Transition sending{};
 void *controllerOriginal = nullptr, *controllerContinue = nullptr;
 void *wireOriginal = nullptr, *wireContinue = nullptr;
@@ -130,8 +151,72 @@ int OrdinarySkill(const Actor& actor, std::uint32_t skill, const void* expected)
     }
 }
 
-std::uint32_t Selected(const Actor& actor, const std::vector<unit_forms::FormRoute>& routes,
-                       bool automatic) {
+WeaponSnapshot ReadWeapons(const Actor& actor) {
+    WeaponSnapshot snapshot;
+    __try {
+        if (!actor.unit) return snapshot;
+        if (Read<std::uint32_t>(actor.unit, kHurtState) == 6) {
+            snapshot.respawning = true;
+            return snapshot;
+        }
+        const auto* attack = Read<const std::uint8_t*>(actor.unit, kAttack);
+        if (!attack) return snapshot;
+        const std::size_t bank = Read<std::uint8_t>(actor.unit, kAlternateBank) ? kAttackAlternateBank : kAttackStandardBank;
+        for (std::size_t i = 0; i < kWeaponSlotCount; ++i) {
+            const auto* slot = attack + bank + i * kAttackSlotStride;
+            const auto* weapon = Read<const std::uint8_t*>(slot, kAttackSlotWeapon);
+            snapshot.weaponIds[i] = weapon ? Read<std::uint32_t>(weapon, 0) : 0;
+            snapshot.ammo[i] = Read<std::int16_t>(slot, 0);
+        }
+        snapshot.readable = true;
+        return snapshot;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return WeaponSnapshot{};
+    }
+}
+
+bool ObserveActor(const Actor& actor, ULONGLONG now, FormObservation& output) {
+    const WeaponSnapshot weapons = ReadWeapons(actor);
+    AcquireSRWLockExclusive(&stateLock);
+    if (weapons.respawning) {
+        observations.erase(actor.unit);
+        ReleaseSRWLockExclusive(&stateLock);
+        output = {};
+        return false;
+    }
+    auto& entry = observations[actor.unit];
+    if (entry.object != actor.object || entry.pilot != actor.pilot || entry.root != actor.root ||
+        entry.current != actor.current || now < entry.enteredMs) {
+        entry = {};
+        entry.object = actor.object;
+        entry.pilot = actor.pilot;
+        entry.root = actor.root;
+        entry.current = actor.current;
+        entry.enteredMs = now;
+    }
+    if (entry.weaponSlot && (now < entry.weaponObservedMs || now - entry.weaponObservedMs > kWeaponEventLifetime)) {
+        entry.weaponSlot = 0;
+        entry.weaponObservedMs = 0;
+    }
+    if (weapons.readable) {
+        for (std::size_t i = 0; i < kWeaponSlotCount; ++i) {
+            if (entry.primed && entry.weaponIds[i] && entry.weaponIds[i] == weapons.weaponIds[i] &&
+                weapons.ammo[i] >= 0 && weapons.ammo[i] < entry.ammo[i]) {
+                entry.weaponSlot = static_cast<std::uint32_t>(i + 1);
+                entry.weaponObservedMs = now;
+            }
+            entry.weaponIds[i] = weapons.weaponIds[i];
+            entry.ammo[i] = weapons.ammo[i];
+        }
+        entry.primed = true;
+    }
+    output = entry;
+    ReleaseSRWLockExclusive(&stateLock);
+    return true;
+}
+
+std::uint32_t Selected(const Actor& actor, const FormObservation& observation, ULONGLONG now,
+                       const std::vector<unit_forms::FormRoute>& routes, bool automatic) {
     std::uint32_t manual = 0, triggered = 0;
     for (const auto& route : routes) {
         if (route.from != actor.current) continue;
@@ -140,10 +225,20 @@ std::uint32_t Selected(const Actor& actor, const std::vector<unit_forms::FormRou
             manual = route.to;
             continue;
         }
-        if (kind != FormEventKind::skill_active && kind != FormEventKind::skill_inactive) continue;
-        const auto skill = route.event.value;
-        const int wanted = kind == FormEventKind::skill_active ? 1 : 0;
-        if (OrdinarySkill(actor, skill, Record(skill, 13)) == wanted) {
+        bool matched = false;
+        if (kind == FormEventKind::skill_active || kind == FormEventKind::skill_inactive) {
+            const auto skill = route.event.value;
+            const int wanted = kind == FormEventKind::skill_active ? 1 : 0;
+            matched = OrdinarySkill(actor, skill, Record(skill, 13)) == wanted;
+        } else if (kind == FormEventKind::weapon_use) {
+            matched = observation.weaponSlot && observation.weaponSlot == route.event.value &&
+                      now >= observation.weaponObservedMs &&
+                      now - observation.weaponObservedMs <= kWeaponEventLifetime;
+        } else if (kind == FormEventKind::elapsed_in_form) {
+            matched = observation.enteredMs && now >= observation.enteredMs &&
+                      now - observation.enteredMs >= route.event.value;
+        }
+        if (matched) {
             if (triggered && triggered != route.to) return 0;
             triggered = route.to;
         }
@@ -295,9 +390,12 @@ Admission Queue(void* controller, bool automatic) {
     const auto* routes = graph->eventRoutes(actor.root);
     if (!routes) return Admission::unmanaged;
     if (!Current(actor) || Lookup(actor).target) return Admission::refused;
-    const auto target = Selected(actor, *routes, automatic);
+    const ULONGLONG now = GetTickCount64();
+    FormObservation observation;
+    if (!ObserveActor(actor, now, observation)) return Admission::refused;
+    const auto target = Selected(actor, observation, now, *routes, automatic);
     if (!target || !Record(target, 2)) return Admission::refused;
-    return Save({actor, target, GetTickCount64()}) ? Admission::queued : Admission::refused;
+    return Save({actor, target, now}) ? Admission::queued : Admission::refused;
 }
 
 void Cancel(void* controller) {
@@ -330,6 +428,7 @@ void Forget(std::uint8_t* unit) {
     if (!enabled) return;
     AcquireSRWLockExclusive(&stateLock);
     transitions.erase(unit);
+    observations.erase(unit);
     ReleaseSRWLockExclusive(&stateLock);
 }
 

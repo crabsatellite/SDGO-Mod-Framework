@@ -1,6 +1,8 @@
 #include <windows.h>
 #include <intrin.h>
+#include <algorithm>
 #include <optional>
+#include <tuple>
 #include "native_form_gate.h"
 #include "sdgo/native_unit_form_composition.h"
 #include "sdgo/native_unit_form_commit.h"
@@ -38,6 +40,56 @@ public:
 } lookup;
 NativeBindings composer;
 volatile LONG compositionBusy=0;
+SRWLOCK timingLock = SRWLOCK_INIT;
+struct TimingKey {
+    std::uintptr_t room = 0, player = 0;
+    std::uint64_t roomEpoch = 0, generation = 0, serial = 0;
+    std::uint32_t root = 0, deck = 0;
+    bool operator<(const TimingKey& other) const noexcept {
+        return std::tie(room, roomEpoch, player, generation, deck, root, serial) <
+               std::tie(other.room, other.roomEpoch, other.player, other.generation, other.deck, other.root, other.serial);
+    }
+};
+struct TimingState {
+    std::uint32_t current = 0;
+    ULONGLONG enteredMs = 0;
+    ULONGLONG lastWeaponMs[3]{};
+};
+std::map<TimingKey, TimingState> timings;
+TimingKey MakeTimingKey(const HumanUnitCaptureSnapshot& snapshot) noexcept {
+    return {snapshot.room, snapshot.player, snapshot.roomEpoch, snapshot.generation,
+            snapshot.unit.serial, snapshot.unit.root, snapshot.unit.deck};
+}
+TimingState SyncTiming(const TimingKey& key, std::uint32_t currentForm, ULONGLONG now) {
+    AcquireSRWLockExclusive(&timingLock);
+    if (timings.size() >= 4096) {
+        for (auto it = timings.begin(); it != timings.end();) {
+            if (now >= it->second.enteredMs && now - it->second.enteredMs > 1800000ull)
+                it = timings.erase(it);
+            else ++it;
+        }
+        if (timings.size() >= 4096) timings.clear();
+    }
+    auto& state = timings[key];
+    if (state.current != currentForm || now < state.enteredMs) {
+        state.current = currentForm;
+        state.enteredMs = now;
+        for (auto& t : state.lastWeaponMs) t = 0;
+    }
+    const TimingState copy = state;
+    ReleaseSRWLockExclusive(&timingLock);
+    return copy;
+}
+void RecordCommittedTiming(const TimingKey& key, std::uint32_t destination, const FormEvent& event, ULONGLONG now) {
+    AcquireSRWLockExclusive(&timingLock);
+    auto& state = timings[key];
+    state.current = destination;
+    state.enteredMs = now;
+    for (auto& t : state.lastWeaponMs) t = 0;
+    if (event.kind == FormEventKind::weapon_use && event.value >= 1 && event.value <= 3)
+        state.lastWeaponMs[event.value - 1] = now;
+    ReleaseSRWLockExclusive(&timingLock);
+}
 struct CompositionLease {
     const bool held=InterlockedCompareExchange(&compositionBusy,1,0)==0;
     ~CompositionLease(){if(held)InterlockedExchange(&compositionBusy,0);}
@@ -72,7 +124,23 @@ SkillObservation ObserveOrdinarySkill(const void* address, std::uint32_t skill) 
     }
 }
 
-std::optional<FormEvent> ObserveRequest(const NativeTransformContext& context) {
+bool ObserveEquippedWeaponSlot(const NativeTransformContext& context, std::uint32_t slotIndex) noexcept {
+    __try {
+        if (!context.slot || slotIndex < 1 || slotIndex > 3 || context.active > 1) return false;
+        const auto* slot = static_cast<const std::uint8_t*>(context.slot);
+        const std::uint32_t selectedSlot = Read32(slot + 0x3c);
+        const std::uint32_t selectedWeapon = Read32(slot + 0x40);
+        const std::uint32_t expectedIdx = slotIndex - 1;
+        if (selectedSlot != expectedIdx || !selectedWeapon) return false;
+        const auto* bank = slot + kBankOffset + context.active * kBankBytes;
+        const auto* weaponDef = reinterpret_cast<const std::uint8_t*>(Read32(bank + 12 + expectedIdx * 0x94));
+        return weaponDef && Read32(weaponDef) == selectedWeapon;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+std::optional<FormEvent> ObserveRequest(const NativeTransformContext& context, const TimingState& timing, ULONGLONG now) {
     const auto* routes = graphs->eventRoutes(context.root);
     if (!routes || graphs->resolveTarget(context.root, context.current, context.target))
         return FormEvent{};
@@ -81,13 +149,38 @@ std::optional<FormEvent> ObserveRequest(const NativeTransformContext& context) {
     for (const auto& route : *routes) {
         if (route.from != context.current) continue;
         const auto kind = route.event.kind;
-        if (kind != FormEventKind::skill_active && kind != FormEventKind::skill_inactive) continue;
-        const auto observed = ObserveOrdinarySkill(context.slot, route.event.value);
-        const auto required = kind == FormEventKind::skill_active ? SkillObservation::active : SkillObservation::inactive;
-        if (observed != required) continue;
+        FormEvent matched{};
+        bool ok = false;
+        if (kind == FormEventKind::skill_active || kind == FormEventKind::skill_inactive) {
+            const auto observed = ObserveOrdinarySkill(context.slot, route.event.value);
+            const auto required = kind == FormEventKind::skill_active ? SkillObservation::active : SkillObservation::inactive;
+            if (observed == required) {
+                matched = route.event;
+                ok = true;
+            }
+        } else if (kind == FormEventKind::weapon_use) {
+            if (route.event.value >= 1 && route.event.value <= 3 &&
+                ObserveEquippedWeaponSlot(context, route.event.value)) {
+                const ULONGLONG prev = timing.lastWeaponMs[route.event.value - 1];
+                if (!prev || (now >= prev && now - prev >= 200ull)) {
+                    matched = route.event;
+                    ok = true;
+                }
+            }
+        } else if (kind == FormEventKind::elapsed_in_form) {
+            if (timing.current == context.current && now >= timing.enteredMs) {
+                const ULONGLONG elapsed = now - timing.enteredMs;
+                if (elapsed >= route.event.value) {
+                    matched = {FormEventKind::elapsed_in_form,
+                               static_cast<std::uint32_t>((std::min<ULONGLONG>)(elapsed, 600000ull))};
+                    ok = true;
+                }
+            }
+        }
+        if (!ok) continue;
         if (destination && destination != route.to) return {};
         destination = route.to;
-        if (destination == context.target) selected = route.event;
+        if (destination == context.target) selected = matched;
     }
     return selected;
 }
@@ -97,7 +190,8 @@ std::optional<FormEvent> ObserveRequest(const NativeTransformContext& context) {
 // The original handler then accepts it as a cached transform. The retired
 // form's ammo/cooldown state is discarded; the active bank, HP, skills and
 // inventory identity are untouched.
-bool ComposeInactive(const NativeTransformContext& context,const HumanUnitCaptureSnapshot& snapshot, FormEvent event){
+bool ComposeInactive(const NativeTransformContext& context,const HumanUnitCaptureSnapshot& snapshot,
+                     FormEvent event, const TimingState& timing, ULONGLONG now){
     // The native callbacks' cross-room reentrancy is not established. Refuse
     // a concurrent composition rather than wait while holding room locks.
     CompositionLease lease;
@@ -122,9 +216,11 @@ bool ComposeInactive(const NativeTransformContext& context,const HumanUnitCaptur
     const auto index=(reinterpret_cast<std::uintptr_t>(context.player)-reinterpret_cast<std::uintptr_t>(context.room)-0x3ce4)/0x1f54;
     if(!ReadNativeTransformContext(context.room,static_cast<std::uint32_t>(index),context.slot,context.target,current))
         return false;
-    const auto observed = ObserveRequest(current);
-    if (!observed || observed->kind != event.kind || observed->value != event.value ||
-        CheckUnitForm(*graphs,*expected,current,snapshot,lookup,event).decision!=PreflightDecision::native_uncached ||
+    const auto observed = ObserveRequest(current, timing, now);
+    const bool kindMatches = observed && observed->kind == event.kind &&
+        (event.kind == FormEventKind::elapsed_in_form ? observed->value >= event.value : observed->value == event.value);
+    if (!kindMatches ||
+        CheckUnitForm(*graphs,*expected,current,snapshot,lookup,*observed).decision!=PreflightDecision::native_uncached ||
         !capture->Current(snapshot)) return false;
     InterlockedExchange(&lastStage,5);
     // A matching record at a new address must not leave the freshly composed
@@ -165,7 +261,10 @@ int __cdecl Evaluate(const Registers* registers) {
                 HumanUnitCaptureSnapshot snapshot;
                 if(capture->Snapshot(context.room,context.player,context.deck,context.root,context.serial,snapshot)){
                     InterlockedIncrement64(&checks);
-                    const auto observed = ObserveRequest(context);
+                    const ULONGLONG now = GetTickCount64();
+                    const TimingKey timingKey = MakeTimingKey(snapshot);
+                    const TimingState timing = SyncTiming(timingKey, context.current, now);
+                    const auto observed = ObserveRequest(context, timing, now);
                     const auto policy = observed
                         ? CheckUnitForm(*graphs, *expected, context, snapshot, lookup, *observed)
                         : PreflightResult{PreflightDecision::rejected, "no observed conditional form event", 0};
@@ -177,7 +276,10 @@ int __cdecl Evaluate(const Registers* registers) {
                             // An uncached but allowed edge is composed into the inactive bank
                             // first; when that is not possible the original handler keeps
                             // its own uncached refusal, so nothing beyond the original happens.
-                            if(policy.decision==PreflightDecision::native_uncached&&composerReady)ComposeInactive(context,snapshot,*observed);
+                            bool committed = policy.decision == PreflightDecision::native_cached;
+                            if(policy.decision==PreflightDecision::native_uncached&&composerReady)
+                                committed = ComposeInactive(context,snapshot,*observed,timing,now);
+                            if (committed) RecordCommittedTiming(timingKey, context.target, *observed, now);
                             result=0;
                         }else {reason="captured unit lifecycle snapshot expired";InterlockedIncrement64(&stale);}
                     }

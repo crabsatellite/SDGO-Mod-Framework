@@ -2,6 +2,7 @@
 #include <intrin.h>
 #include "stage_runtime.h"
 #include "conditional_form_runtime.h"
+#include "combat_mechanics_runtime.h"
 #include "sdgo/unit_stage_rules.h"
 
 namespace sdgo::unit_stages {
@@ -66,7 +67,7 @@ unsigned char __fastcall Gate(void* move,void*){
 }
 void Advance(void* unit){
     if(unit!=Local())return;
-    Snapshot state;if(!ReadActor(unit,0,state)){if(actor==unit)Forget(unit);return;}
+    Snapshot state;if(!ReadActor(unit,0,state)){if(actor==unit)Forget(unit);conditional_forms::Forget(static_cast<std::uint8_t*>(unit));combat_mechanics_client::Forget(unit);return;}
     using conditional_forms::Admission;
     const auto route = conditional_forms::Queue(state.move, true);
     if (route == Admission::queued && !originalRequest(state.move)) conditional_forms::Cancel(state.move);
@@ -104,7 +105,7 @@ void Advance(void* unit){
 void __fastcall Tick(void* skill,void*,void* unit,std::uint32_t a,std::uint32_t b,std::uint32_t c){
     originalUpdate(skill,unit,a,b,c);
     const DWORD error=GetLastError();alignas(16) unsigned char fp[512];_fxsave(fp);
-    Advance(unit);_fxrstor(fp);SetLastError(error);
+    Advance(unit);combat_mechanics_client::Tick();_fxrstor(fp);SetLastError(error);
 }
 void __fastcall InputTick(void* unit,void*,void* input){
     originalPlayerInput(unit,input);
@@ -137,7 +138,8 @@ bool Attach(const SdgoApi* input,SdgoMod* module,const unit_catalog::Catalog& ca
     for(const auto& row:part.rules)if(policy.rules.count(row.first)){api->Log(mod,SDGO_LOG_ERROR,"unit stage rules cross content scopes");return false;}
     policy.rules.insert(part.rules.begin(),part.rules.end());policy.managed.insert(part.managed.begin(),part.managed.end());
     }
-    if ((policy.rules.empty() && !conditional_forms::Enabled()) || installed) return true;
+    if ((policy.rules.empty() && !conditional_forms::Enabled() &&
+         (!combat_mechanics_client::Enabled() || !api->host_base)) || installed) return true;
     manager=reinterpret_cast<void**>(api->Symbol(mod,"game.unit_manager"));find=reinterpret_cast<Find>(api->Symbol(mod,"um.find_object"));
     if(!manager||!find)return false;
     installed=api->HookCode(mod,"unit_catalog.stage_skill_update",reinterpret_cast<void*>(&Tick),reinterpret_cast<void**>(&originalUpdate))&&
