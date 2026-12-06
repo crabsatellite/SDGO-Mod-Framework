@@ -38,7 +38,7 @@ inline int Poll(const SdgoGameTestContextV1* context, const SdgoApi* api, SdgoMo
     static auto lockInput = reinterpret_cast<InputBusiness>(api->Symbol(mod, "test.player_secondary_input"));
     static const int automaticMask = directed ? api->SettingInt(mod, "UnitTransformAutomaticMask", 0) : 0;
     static const bool verifyRespawn = directed && api->SettingInt(mod, "UnitTransformRespawn", 0) == 1;
-    static bool finalFormCaptured = false, deathObserved = false;
+    static bool finalFormCaptured = false, deathObserved = false, recoveryObserved = false;
     static uint64_t finalFormAt = 0;
     if (verifyRespawn && (!automaticMask || !captureForm)) {
         context->Assert(0, "transform respawn proof requires an automatic route and its native frame observer");
@@ -76,6 +76,12 @@ inline int Poll(const SdgoGameTestContextV1* context, const SdgoApi* api, SdgoMo
     auto* unit = LocalPlayer(*manager, find, !observeLifeEnd);
     if (!unit) return SDGO_GAME_TEST_WAIT;
     const int liveHp = *reinterpret_cast<const int*>(unit+0x38);
+    const auto hurtState = *reinterpret_cast<const std::uint32_t*>(unit+0x9d8);
+    constexpr std::uint32_t kNativeRespawn = 6; // SyncUnitHurtState RESPAWN.
+    if (deathObserved && hurtState == kNativeRespawn && !recoveryObserved) {
+        recoveryObserved = true;
+        context->Observe("the registered local actor entered the native RESPAWN controller");
+    }
     if (liveHp <= 0) {
         if (observeLifeEnd) {
             if (!deathObserved) context->Observe("the live final-form actor reached native zero durability after firing");
@@ -88,11 +94,16 @@ inline int Poll(const SdgoGameTestContextV1* context, const SdgoApi* api, SdgoMo
         return SDGO_GAME_TEST_FAIL;
     }
     if (deathObserved) {
+        // Durability can briefly rise again before the server's respawn.
+        // Wait for the original recovery controller and completed readiness.
+        if (!recoveryObserved || hurtState == kNativeRespawn || !unit[0x31e9]) return SDGO_GAME_TEST_WAIT;
         const auto* definition = *reinterpret_cast<const unsigned char*const*>(unit + 0x9c4);
         const unsigned root = definition ? *reinterpret_cast<const unsigned*>(definition) : 0;
-        if (!unit[0x31e9]) return SDGO_GAME_TEST_WAIT;
         if (root != path.ids[0] || liveHp != *reinterpret_cast<const int*>(unit+0x3c)) {
-            context->Assert(0,"the original respawn did not restore the owned root form and full durability");
+            char message[192];
+            sprintf_s(message, "native recovery completed with form=%u expected=%u durability=%d/%d",
+                      root, path.ids[0], liveHp, *reinterpret_cast<const int*>(unit+0x3c));
+            context->Assert(0, message);
             return SDGO_GAME_TEST_FAIL;
         }
         context->Assert(1,"original respawn restored the ready root form and its full durability after death in the final form");

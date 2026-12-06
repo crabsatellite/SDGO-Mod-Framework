@@ -43,6 +43,7 @@ const unit_catalog::Catalog* g_catalog=nullptr;
 GridData g_data=nullptr;GridFind g_find=nullptr;
 Swap g_swap=nullptr;Destroy g_destroy=nullptr;
 WeaponTables g_weaponTables=nullptr;ModelCreate g_modelCreate=nullptr;
+const void* g_respawnSwapContinuation=nullptr;
 CRITICAL_SECTION g_lock;
 std::map<std::uint8_t*,Chain>* g_chains=nullptr; // Allocated at attach; never destroyed with the process.
 bool g_installed=false;
@@ -117,11 +118,11 @@ void* NativeModel(std::uint8_t* unit,std::uint32_t identity){
     }__except(EXCEPTION_EXECUTE_HANDLER){return nullptr;}
 }
 
-bool ApplyHop(std::uint8_t* unit,const std::uint8_t* record,void* model){
+bool BindAlternate(std::uint8_t* unit,const std::uint8_t* record,void* model,std::uint8_t bank){
     __try{
         Write(unit,kAlternateRecord,record);
         Write(unit,kAlternateModel,model);
-        Write<std::uint8_t>(unit,kTransform,0); // The native swap toggles it back to 1: B is A's alternate.
+        Write(unit,kTransform,bank);
         Write(unit,kAlternateStatA,Read<std::uint16_t>(record,kRecordStatA));
         Write(unit,kAlternateStatB,Read<std::uint16_t>(record,kRecordStatB));
         if(const auto* fatal=Record(Read<std::uint32_t>(record,kRecordFatalWeapon),kWeaponKind))
@@ -181,30 +182,67 @@ bool BindConfirmedTarget(std::uint8_t* unit, std::uint32_t target, bool& cached)
     }
 }
 
-void TraceManagedSwap(const std::uint8_t* unit, const void* continuation) {
+bool HasManagedModels(std::uint8_t* unit) {
     EnterCriticalSection(&g_lock);
-    const auto found = g_chains->find(const_cast<std::uint8_t*>(unit));
+    const auto found = g_chains->find(unit);
     const bool managed = found != g_chains->end() && !found->second.models.empty();
     LeaveCriticalSection(&g_lock);
-    if (!managed) return;
+    return managed;
+}
+
+struct RespawnPair {
+    const std::uint8_t* rootRecord=nullptr;
+    const std::uint8_t* alternateRecord=nullptr;
+    void* rootModel=nullptr;
+    void* alternateModel=nullptr;
+};
+
+bool ReadRespawnPair(std::uint8_t* unit, RespawnPair& pair) {
+    DeckSnapshot deck;
+    if (!ReadDeck(unit,&deck)) return false;
     __try {
+        if (Read<std::uint8_t>(unit,kTransform)!=1) return false;
         const auto* current = Read<const std::uint8_t*>(unit, kCurrentRecord);
-        const auto* alternate = Read<const std::uint8_t*>(unit, kAlternateRecord);
-        const auto rva = reinterpret_cast<std::uintptr_t>(continuation) - reinterpret_cast<std::uintptr_t>(g_api->host_base);
-        g_api->Log(g_mod, SDGO_LOG_INFO,
-                   "unit form swap context: return=%08X current=%u alternate=%u bank=%u hp=%u state=%u",
-                   static_cast<unsigned>(rva), current ? Read<std::uint32_t>(current, 0) : 0,
-                   alternate ? Read<std::uint32_t>(alternate, 0) : 0,
-                   static_cast<unsigned>(Read<std::uint8_t>(unit, kTransform)),
-                   Read<std::uint32_t>(unit, 0x38), Read<std::uint32_t>(unit, 0x9d8));
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        g_api->Log(g_mod, SDGO_LOG_WARN, "unit form swap context was unavailable");
+        const auto* root=Read<const std::uint8_t*>(deck.entry,0);
+        const auto* alternate=Read<const std::uint8_t*>(deck.entry,8);
+        const auto& models=deck.pairs[deck.selected];
+        if (!current || !root || !alternate || current==root || root==alternate ||
+            !models.base || !models.alternate || models.base==models.alternate ||
+            !deck.current || reinterpret_cast<void*>(models.base)==deck.current) return false;
+        const auto rootId=Read<std::uint32_t>(root,0);
+        const auto alternateId=Read<std::uint32_t>(alternate,0);
+        if (Record(rootId,kUnitKind)!=root || Record(alternateId,kUnitKind)!=alternate) return false;
+        // The stock pair already has the correct reverse orientation.
+        if (current==alternate && Read<const std::uint8_t*>(unit,kAlternateRecord)==root &&
+            deck.current==reinterpret_cast<void*>(models.alternate) &&
+            deck.alternate==reinterpret_cast<void*>(models.base)) return false;
+        pair={root,alternate,reinterpret_cast<void*>(models.base),reinterpret_cast<void*>(models.alternate)};
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
+bool RestoreRespawnPair(std::uint8_t* unit, void* edx) {
+    RespawnPair pair;
+    if (!ReadRespawnPair(unit,pair) || !BindAlternate(unit,pair.rootRecord,pair.rootModel,1)) return false;
+    // Keep the selected deck models with their original owner. The temporary
+    // model remains in the actor's cache when it leaves the live pair.
+    conditional_forms::Forget(unit);
+    unit_stages::Forget(unit);
+    g_swap(unit,edx);
+    if (Read<const std::uint8_t*>(unit,kCurrentRecord)==pair.rootRecord &&
+        Read<void*>(unit,kCurrentModel)==pair.rootModel && !Read<std::uint8_t>(unit,kTransform) &&
+        BindAlternate(unit,pair.alternateRecord,pair.alternateModel,0)) {
+        g_api->Log(g_mod,SDGO_LOG_INFO,"unit form respawn restored original deck pair: %u/%u",
+                   Read<std::uint32_t>(pair.rootRecord,0),Read<std::uint32_t>(pair.alternateRecord,0));
+    } else {
+        g_api->Log(g_mod,SDGO_LOG_ERROR,"unit form respawn did not restore the selected deck pair");
     }
+    return true;
 }
 
 void __fastcall OnSwap(std::uint8_t* unit,void* edx){
     InterlockedIncrement64(&g_swapsSeen);
-    TraceManagedSwap(unit, _ReturnAddress());
+    if (_ReturnAddress()==g_respawnSwapContinuation && HasManagedModels(unit) && RestoreRespawnPair(unit,edx)) return;
     const auto confirmed = conditional_forms::AcknowledgedTarget(unit);
     bool confirmedReady = false;
     if (confirmed && !BindConfirmedTarget(unit, confirmed, confirmedReady)) return;
@@ -235,7 +273,8 @@ void __fastcall OnSwap(std::uint8_t* unit,void* edx){
                 }
                 LeaveCriticalSection(&g_lock);
                 if(!model){InterlockedExchange(&g_lastRefusal,2);InterlockedIncrement64(&g_refused);}
-                else if(ApplyHop(unit,record,model)){
+                // The original swap enters bank one for the new alternate.
+                else if(BindAlternate(unit,record,model,0)){
                     confirmedReady = true;
                     InterlockedExchange(&g_lastRefusal,0);InterlockedIncrement64(&g_rebased);
                     g_api->Log(g_mod,SDGO_LOG_INFO,"unit form chain: %lu -> %lu rebased the alternate pair; swapping",
@@ -315,6 +354,8 @@ bool Attach(const SdgoApi* api,SdgoMod* mod,const unit_catalog::Catalog& catalog
     g_api=api;g_mod=mod;g_catalog=&catalog;g_data=data;g_find=find;
     g_weaponTables=reinterpret_cast<WeaponTables>(api->Symbol(mod,"unit_catalog.unit_weapon_tables"));
     g_modelCreate=reinterpret_cast<ModelCreate>(api->Symbol(mod,"unit_catalog.unit_model_create"));
+    const auto* respawnCall=static_cast<const std::uint8_t*>(api->Symbol(mod,"unit_catalog.unit_respawn_swap_call"));
+    if (respawnCall) g_respawnSwapContinuation=respawnCall+5;
     // Chains are optional: a client whose symbols differ keeps the catalog without them.
     if(!g_weaponTables||!g_modelCreate){api->Log(mod,SDGO_LOG_WARN,"unit form chain symbols differ; directed chains disabled");return true;}
     InitializeCriticalSection(&g_lock);
