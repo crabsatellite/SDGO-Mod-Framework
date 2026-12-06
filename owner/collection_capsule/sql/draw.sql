@@ -25,7 +25,7 @@ BEGIN
         IF @period<>'none' AND @limit>0 AND EXISTS(
           SELECT 1 FROM sdgo_collection_capsule.DrawQuota WITH(UPDLOCK,HOLDLOCK)
           WHERE AccountNumber=@v_AccountNum AND MachineID=@v_MachineID AND PeriodKind=@period AND PeriodStart=@periodStart AND DrawCount>=@limit)
-          RETURN 6006; -- ERR_PICK_EVENT_CAPSULE_ALREADY_USE; native caller refunds the precharge
+          RETURN 6006; -- mapped by WorldServer item-machine handler to 6040 (ERR_PICK_ITEMMACHINE_TYPE_2); native caller refunds the precharge
         -- Existing profiles can draw immediately; no complete-history proof.
         IF NOT EXISTS(SELECT 1 FROM dbo.tbl_Users WITH(HOLDLOCK)
                       WHERE AccountNumber=@v_AccountNum)
@@ -63,7 +63,7 @@ BEGIN
         ORDER BY u.UnitID;
         DECLARE @count int,@random bigint,@ceiling bigint,@unit int,@rank tinyint;
         SELECT @count=COUNT(*) FROM @choices;
-        IF @count=0 BEGIN RETURN 3002;END;
+        IF @count=0 BEGIN RETURN 3;END;
         IF EXISTS(SELECT 1 FROM @choices u WHERE NOT EXISTS(
             SELECT 1 FROM dbo.tbl_ItemCategory c WHERE c.RefIndex=u.UnitID AND c.CatalogueID/100000=11
               AND c.TimeLimit=0 AND c.Option1=1 AND c.Option2=2)) RETURN 3008;

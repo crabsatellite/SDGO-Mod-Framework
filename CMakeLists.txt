@@ -569,7 +569,7 @@ sdgo_add_mod(shop_art_localization DESCRIPTION "Chinese labels over verified sho
              SOURCES mods/shop_art_localization/shop_art_localization.cpp mods/shop_art_localization/native_ui.cpp
              FILES symbols.fragment.ini LIBS user32)
 sdgo_add_mod(ui_localization DESCRIPTION "Chinese native interface labels and system text"
-             SOURCES mods/ui_localization/ui_localization.cpp mods/ui_localization/system_text.cpp mods/ui_localization/acquisition_text.cpp
+             SOURCES mods/ui_localization/ui_localization.cpp mods/ui_localization/system_text.cpp mods/ui_localization/acquisition_text.cpp mods/ui_localization/network_error_text.cpp
              FILES symbols.fragment.ini LIBS user32)
 sdgo_add_mod(acquisition_sources DESCRIPTION "Native unit and blueprint acquisition sources"
              SOURCES mods/acquisition_sources/acquisition_sources.cpp
@@ -1497,6 +1497,13 @@ if(BUILD_TESTING)
     add_dependencies(ui_localization_acquisition_text_test shop_localization_origin_fixture shop_localization_legacy_origin_fixture)
     add_test(NAME ui_localization_acquisition_text COMMAND ui_localization_acquisition_text_test
              "$<TARGET_FILE:shop_localization_origin_fixture>" "$<TARGET_FILE:shop_localization_legacy_origin_fixture>")
+    add_executable(ui_localization_network_error_test tests/ui_localization_network_error_test.cpp
+                   mods/ui_localization/network_error_text.cpp)
+    target_include_directories(ui_localization_network_error_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(ui_localization_network_error_test PRIVATE sdgo_api)
+    sdgo_strict(ui_localization_network_error_test)
+    target_compile_options(ui_localization_network_error_test PRIVATE /UNDEBUG)
+    add_test(NAME ui_localization_network_error COMMAND ui_localization_network_error_test)
     add_executable(shop_catalog_mod_test tests/shop_catalog_mod_test.cpp)
     target_link_libraries(shop_catalog_mod_test PRIVATE sdgo_api)
     sdgo_strict(shop_catalog_mod_test)

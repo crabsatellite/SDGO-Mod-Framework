@@ -3990,6 +3990,7 @@ int __cdecl DrawCollection(const SdgoGameTestContextV1* context) {
 }
 int __cdecl DeliverCollection(const SdgoGameTestContextV1* context) {
     if(collectionExpectedStatus==6040) {
+        if(HoldReviewPage(context))return SDGO_GAME_TEST_WAIT;
         const auto state=collection.State();
         context->Assert(state.result_reply_status==6040 && state.original_reply_completed &&
             !state.dropbox_serial && !state.reward_item_category && !state.reward_amount,
