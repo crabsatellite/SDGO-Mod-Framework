@@ -474,5 +474,18 @@ class ReleaseTransport(unittest.TestCase):
             constraints['locked_framework']['sha256']='0'*64
             with patch.object(updates,'fetch',side_effect=fetch),self.assertRaisesRegex(ValueError,'锁定'):framework_source.load(controller,source,constraints)
 
+    def test_profile_certificate_skips_redundant_checks_and_detects_local_drift(self):
+        fixture=Profiles();fixture.setUp();self.addCleanup(fixture.doCleanups)
+        plan=fixture.controller.plan(fixture.host)
+        self.assertEqual(fixture.controller.install(fixture.host,plan['digest'])['status'],'installed')
+        self.assertTrue((fixture.game/'sdgo/local-state/client-runtime-cert.json').is_file())
+        with patch.object(p,'payload',side_effect=AssertionError('payload must not re-run when certified')), \
+             patch('manager.framework_source.load',side_effect=AssertionError('framework must not reload when certified')):
+            second=fixture.controller.plan(fixture.host)
+        self.assertEqual(second['status'],'current');self.assertEqual(second['changed_files'],0)
+        (fixture.game/'sprs/new-unit.spr').write_bytes(b'modified local content')
+        drifted=fixture.controller.plan(fixture.host)
+        self.assertEqual(drifted['status'],'available');self.assertEqual(drifted['files'],['sprs/new-unit.spr'])
+
 
 if __name__=='__main__':unittest.main()

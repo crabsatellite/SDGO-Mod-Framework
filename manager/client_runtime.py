@@ -12,6 +12,7 @@ from .target_locks import lease
 
 SOURCE='sdgo/client-source.json'
 RECEIPT='sdgo/local-state/client-runtime.json'
+RUNTIME_CERTIFICATE='sdgo/local-state/client-runtime-cert.json'
 SERVICE='manager.client_updates'
 PROTECTED=('config.xml','.git','ScreenShots','app_log','zoa_log','sdgo/logs','sdgo/local-mods',
            'sdgo/local-state','sdgo/backups','sdgo/install-receipts','sdgo/install-state')
@@ -680,6 +681,18 @@ class ClientRuntime:
                 storage.atomic(run/'transaction.json',storage.json_bytes(journal))
                 storage.atomic(marker,raw);journal['status']='complete'
                 storage.atomic(run/'transaction.json',storage.json_bytes(journal))
+                base_spec=plan.get('profile',{}).get('base',{})
+                base_stamps={}
+                if base_spec.get('executable'):
+                    base_stamps[base_spec['executable']]=updates.file_stamp(updates.child(root,base_spec['executable']))
+                for bname in base_spec.get('files',{}):
+                    base_stamps[bname]=updates.file_stamp(updates.child(root,bname))
+                cert_payload={'schema_version':1,'receipt_sha256':updates.digest(raw),'receipt_stamp':updates.file_stamp(marker),
+                              'source_id':plan['source_id'],'commit':plan['commit'],'profile':plan.get('profile'),
+                              'framework':receipt['framework'],'owner_programme':receipt.get('owner_programme'),
+                              'base_stamps':base_stamps,'entries':plan['entries'],'effective':plan['effective'],
+                              'effective_stamps':{n:updates.file_stamp(updates.child(root,n))for n in plan['effective']}}
+                storage.atomic(updates.child(root,RUNTIME_CERTIFICATE),storage.json_bytes(cert_payload))
                 return {'status':'installed','commit':plan['commit'],'verified_files':len(plan['entries']),'data_migrations':False}
             except BaseException:
                 failures=[]

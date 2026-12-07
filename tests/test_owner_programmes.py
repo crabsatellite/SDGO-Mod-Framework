@@ -246,5 +246,14 @@ class OwnerProgrammes(unittest.TestCase):
             self.controller.publish_programmes('client',str(directory),['local+'+(directory/p.MANIFEST).as_uri()],[],channel='stable')
         self.assertEqual(load.call_args.args[2]['locked_framework']['commit'],self.framework['commit'])
 
+    def test_programme_certificate_skips_repeat_manifest_reads(self):
+        with patch.object(p,'_read',wraps=p._read) as read_spy:
+            first=p.load(self.controller,self.published,self.lock)
+            self.assertGreater(read_spy.call_count,0)
+            read_spy.reset_mock()
+            second=p.load(self.controller,self.published,self.lock)
+            self.assertEqual(read_spy.call_count,0)
+        self.assertEqual(first['manifest'],second['manifest'])
+
 
 if __name__ == '__main__': unittest.main()

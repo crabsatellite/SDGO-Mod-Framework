@@ -9,6 +9,7 @@ KIND = 'sdgo-owner-programme'
 MANIFEST = 'owner-programme.json'
 PREFIX = 'programmes/'
 ROOT = 'sdgo/owner-mods/'
+PROGRAMME_CERTIFICATE = '.verified-owner-programme.json'
 ID = re.compile('[a-z][a-z0-9_]{0,63}')
 HASH = re.compile('[0-9a-f]{64}')
 OID = re.compile('[0-9a-f]{40}')
@@ -130,10 +131,43 @@ def module(folder,identity,version):
     registry.load(folder.parent)
 
 
+def _certified_programme(folder, source, framework):
+    try:
+        cert = storage.read_json(folder / PROGRAMME_CERTIFICATE, None)
+        if (not isinstance(cert, dict) or cert.get('schema_version') != 1
+                or cert.get('source_id') != source['source_id']
+                or cert.get('channel') != source['channel']
+                or cert.get('revision') != source['revision']
+                or cert.get('sha256') != source['sha256']
+                or cert.get('framework') != framework):
+            return None
+        value = cert.get('manifest')
+        validate(value, source, framework)
+        if updates.digest(storage.json_bytes(value)) != source['sha256']:
+            return None
+        files_cert = cert.get('files')
+        if not isinstance(files_cert, dict) or set(files_cert) != set(value['files']):
+            return None
+        for path, entry in value['files'].items():
+            rec = files_cert.get(path)
+            if (not isinstance(rec, dict) or rec.get('bytes') != entry['bytes']
+                    or rec.get('sha256') != entry['sha256']):
+                return None
+            stamp = updates.file_stamp(updates.child(folder, path))
+            if stamp is None or stamp != rec.get('stamp') or stamp[0] != entry['bytes']:
+                return None
+        return value
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
 def load(controller, source, framework):
     source = binding(source, source.get('source_id'))
     folder = controller.cache/'owner-programmes'/source['sha256']
     folder.mkdir(parents=True, exist_ok=True)
+    cached_manifest = _certified_programme(folder, source, framework)
+    if cached_manifest is not None:
+        return {'manifest': cached_manifest, 'bundle': str(folder), 'source': source}
     errors = []
     for url in source['feeds']:
         try:
@@ -161,6 +195,14 @@ def load(controller, source, framework):
             for identity, version in value['mods'].items():
                 base = folder/ROOT/identity
                 module(base,identity,version)
+            storage.atomic(folder / PROGRAMME_CERTIFICATE, storage.json_bytes({
+                'schema_version': 1, 'source_id': source['source_id'], 'channel': source['channel'],
+                'revision': source['revision'], 'sha256': source['sha256'], 'framework': framework,
+                'manifest': value, 'files': {
+                    path: {'bytes': entry['bytes'], 'sha256': entry['sha256'],
+                           'stamp': updates.file_stamp(updates.child(folder, path))}
+                    for path, entry in value['files'].items()
+                }}))
             return {'manifest': value, 'bundle': str(folder), 'source': source}
         except InterruptedError:
             raise

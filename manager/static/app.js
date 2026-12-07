@@ -295,10 +295,10 @@ async function showUpdates(){
   for(const [id,label] of (u.git_source?[]:[['stable','正式版 Stable（推荐）'],['beta','测试版 Beta（含开发中的新功能）']])){const b=button(label,async()=>{await request('/api/updates',{action:'channel',channel:id});await refresh();},u.channel===id?'ui-btn is-primary':'ui-btn is-ghost');b.setAttribute('aria-pressed',String(u.channel===id));channels.append(b);}
   const auto=element('input');auto.type='checkbox';auto.className='ui-switch';auto.checked=u.automatic;auto.onchange=async()=>{try{await request('/api/updates',{action:'automatic',enabled:auto.checked});}catch(e){auto.checked=!auto.checked;message(e.message,true);}};
   const autoLabel=element('label',undefined,'update-auto');autoLabel.append(auto,document.createTextNode('自动检查并安装更新'));if(u.git_source)channels.append(element('p','当前使用自定义 Git 框架源（通道：'+u.git_source.channel+'）；切换正式版／测试版时请同步核对镜像分支。','muted'));card.append(channels,autoLabel);
-  card.append(element('p','管理器 '+u.current_version+(u.latest_version?' · 可用版本 '+u.latest_version:''),'muted'),element('p',u.message,'update-status'));
+  card.append(element('p','管理器 '+u.current_version+(u.latest_version&&u.phase!=='current'&&u.latest_version!==u.current_version?' · 可用版本 '+u.latest_version:''),'muted'),element('p',u.message,'update-status'));
   if(u.error)card.append(element('p',u.error,'error'));
   const actions=element('div',undefined,'actions');actions.append(button('检查更新',async()=>{await request('/api/updates',{action:'check'});},'ui-btn is-blue'));
-  if(u.latest_version)actions.append(button('立即更新',async()=>{await request('/api/updates',{action:'install'});},'ui-btn is-primary'));
+  if(u.latest_version&&u.phase!=='current')actions.append(button('立即更新',async()=>{await request('/api/updates',{action:'install'});},'ui-btn is-primary'));
   if(u.manager_restart)actions.append(button('重启管理器完成更新',async()=>{await request('/api/updates',{action:'restart'});message('管理器正在重启，新页面会自动打开。');},'ui-btn is-primary'));
   card.append(actions);
   for(const h of u.hosts||[])card.append(element('p',h.name+' · '+({installed:'已更新',waiting:'等待关闭',newer:'已安装较新版本',owner:'服主 DIY（不自动覆盖）',player:'跟随服主更新',client_runtime:'跟随服主联机配置',error:'暂未更新'}[h.status]||h.status)+(h.message?'：'+h.message:''),h.status==='error'?'error':'muted'));

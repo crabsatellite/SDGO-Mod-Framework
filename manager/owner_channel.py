@@ -574,6 +574,7 @@ class OwnerChannels:
                             if before_files[paths[4]] is not None:storage.atomic(saved/'client-runtime.json',before_files[paths[4]])
                             paths[3].unlink(missing_ok=True)
                             paths[4].unlink(missing_ok=True)
+                            updates.child(root,client_runtime.RUNTIME_CERTIFICATE).unlink(missing_ok=True)
                     if chosen=='owner':storage.atomic(paths[2],storage.json_bytes({'schema_version':1,'mode':'owner'}))
                     else:paths[2].unlink(missing_ok=True)
                     host.clear();host.update(prepared)

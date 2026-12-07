@@ -318,5 +318,34 @@ class UpdateTests(unittest.TestCase):
             error.exception.close()
         with local.open(base+'/api/updates',timeout=10) as r:self.assertEqual(json.load(r)['channel'],'stable')
 
+    def test_local_certificate_skips_repeat_archive_download_and_unpack_when_current(self):
+        self.existing()
+        calls=[]
+        def fetch(url,limit,stop):
+            calls.append(url)
+            return json.dumps(self.api).encode() if url==u.LATEST else self.raw
+        first=u.Updates(self.workspace,ROOT,fetcher=fetch);first.current='1.0.0'
+        self.addCleanup(first.stop)
+        first.cycle(True)
+        self.assertTrue((self.host/'sdgo/release.json').is_file())
+        calls.clear()
+        second=u.Updates(self.workspace,ROOT,fetcher=fetch);second.current='1.1.7'
+        self.addCleanup(second.stop)
+        with mock.patch.object(u,'unpack',wraps=u.unpack) as unpack_spy:
+            second.cycle(True)
+            self.assertEqual(second.state()['phase'],'current')
+            second.cycle(False)
+            self.assertEqual(second.state()['phase'],'current')
+            self.assertEqual(unpack_spy.call_count,0)
+        self.assertEqual(calls,[u.LATEST,u.LATEST])
+        (self.host/'sdgo/core.dll').write_bytes(b'corrupted locally')
+        calls.clear()
+        with mock.patch.object(u,'unpack',wraps=u.unpack) as unpack_spy:
+            second.cycle(True)
+            self.assertEqual(unpack_spy.call_count,0)
+        self.assertEqual(calls,[u.LATEST])
+        self.assertEqual((self.host/'sdgo/core.dll').read_bytes(),b'new core')
+        self.assertEqual(second.state()['phase'],'current')
+
 
 if __name__=='__main__':unittest.main()

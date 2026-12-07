@@ -8,6 +8,7 @@ from . import storage,updates,git_source,framework_source,runtime_layers
 
 KIND='sdgo-server-profile'
 MANIFEST='server-profile.json'
+REF_CERTIFICATE='sdgo-verified-content-ref.json'
 SHARED=runtime_layers.SHARED
 CONTENT_PREFIX='content/'
 HASH=re.compile('[0-9a-f]{64}')
@@ -109,8 +110,24 @@ def read(controller,url,name,limit,refresh=True,optional=False):
         remote,ref=git_source.parse(url);repo=controller.cache/'git'/updates.digest(url.encode());repo.mkdir(parents=True,exist_ok=True)
         if not(repo/'HEAD').is_file():controller.git(repo,['init','--bare']);controller.git(repo,['remote','add','origin',remote])
         if controller.git(repo,['config','--get','remote.origin.url']).decode().strip()!=remote:raise ValueError('内容缓存身份不一致')
-        if refresh:controller.git(repo,['fetch','--filter=blob:none','--no-tags','--depth=1','origin','refs/heads/'+ref])
-        commit=controller.git(repo,['rev-parse','FETCH_HEAD']).decode().strip()
+        ref_cert=storage.read_json(repo/REF_CERTIFICATE,None)if refresh and name==MANIFEST else None
+        commit=None
+        if (isinstance(ref_cert,dict) and ref_cert.get('schema_version')==1
+                and ref_cert.get('remote')==remote and ref_cert.get('ref')==ref and OID.fullmatch(str(ref_cert.get('commit','')))):
+            try:
+                ls_tokens=controller.git(repo,['ls-remote','origin','refs/heads/'+ref]).decode().split()
+            except (OSError,ValueError,subprocess.SubprocessError):
+                ls_tokens=[]
+            if ls_tokens[:1]==[ref_cert['commit']]:
+                try:
+                    verified_commit=controller.git(repo,['rev-parse','--verify',ref_cert['commit']+'^{commit}']).decode().strip()
+                    if verified_commit==ref_cert['commit']:
+                        commit=verified_commit
+                except (OSError,ValueError,subprocess.SubprocessError):
+                    commit=None
+        if commit is None:
+            if refresh:controller.git(repo,['fetch','--filter=blob:none','--no-tags','--depth=1','origin','refs/heads/'+ref])
+            commit=controller.git(repo,['rev-parse','FETCH_HEAD']).decode().strip()
         tree=controller.git(repo,['ls-tree','-z',commit,'--',name]).split(b'\0')[0]
         if not tree:
             if optional:return None,{'type':'git','repo':str(repo),'commit':commit,'feed':url}
@@ -122,6 +139,9 @@ def read(controller,url,name,limit,refresh=True,optional=False):
         if int(controller.git(repo,['cat-file','-s',oid.decode()]))>limit:raise ValueError('服主清单超过限制')
         raw=controller.git(repo,['cat-file','blob',oid.decode()])
         if len(raw)>limit:raise ValueError('服主清单超过限制')
+        if refresh and name==MANIFEST:
+            try:storage.atomic(repo/REF_CERTIFICATE,storage.json_bytes({'schema_version':1,'remote':remote,'ref':ref,'commit':commit}))
+            except OSError:pass
         return raw,{'type':'git','repo':str(repo),'commit':commit,'feed':url}
     if url.startswith('local+file:'):
         path=local_path(url);path=path if name==MANIFEST else updates.child(path.parent,name)
@@ -302,12 +322,95 @@ def payload(controller,profile,transport,folder):
     return folder
 
 
+def _certified_current_plan(controller, host, root, source, profile, transport, index, identity, prior, prior_profile):
+    from .client_runtime import RECEIPT, RUNTIME_CERTIFICATE, SOURCE
+    try:
+        cert=storage.read_json(root/RUNTIME_CERTIFICATE,None)
+        if (not isinstance(cert,dict) or cert.get('schema_version')!=1
+                or cert.get('source_id')!=source['source_id'] or cert.get('commit')!=identity
+                or cert.get('receipt_stamp') is None or updates.file_stamp(root/RECEIPT)!=cert.get('receipt_stamp')):
+            return None
+        if prior_profile.get('sha256')!=identity or prior_profile.get('revision')!=profile['revision']:
+            return None
+        if prior.get('framework',{}).get('version')!=profile['framework']['version'] or prior.get('framework',{}).get('sha256')!=profile['framework']['sha256']:
+            return None
+        if profile['framework'].get('commit') and prior.get('framework',{}).get('commit')!=profile['framework'].get('commit'):
+            return None
+        prior_prog=prior.get('owner_programme') or {};target_prog=profile.get('owner_programme') or {}
+        if prior_prog.get('sha256')!=target_prog.get('sha256') or prior_prog.get('revision')!=target_prog.get('revision'):
+            return None
+        base=profile['base'];exe=updates.child(root,base['executable'])
+        if not exe.is_file() or updates.host_key(exe)!=base['host_key']:
+            return None
+        base_stamps=cert.get('base_stamps',{})
+        if base_stamps.get(base['executable'])!=updates.file_stamp(exe) or base_stamps.get(base['executable']) is None:
+            return None
+        for bname,bentry in base.get('files',{}).items():
+            updates.safe_name(bname);bp=updates.child(root,bname)
+            st=updates.file_stamp(bp)
+            if st is None or st[0]!=bentry['bytes'] or st!=base_stamps.get(bname):
+                return None
+        effective=cert.get('effective');entries=cert.get('entries');effective_stamps=cert.get('effective_stamps')
+        if (not isinstance(effective,dict) or not isinstance(entries,dict)
+                or not isinstance(effective_stamps,dict) or set(effective_stamps)!=set(effective)):
+            return None
+        for name,st in effective_stamps.items():
+            if st is None or updates.file_stamp(updates.child(root,name))!=st:
+                return None
+        previous_files=prior.get('files',{})
+        if any(n not in entries and n!=SOURCE and updates.child(root,n).is_file() for n in previous_files):
+            return None
+        if profile['schema_version']==2:
+            from .owner_programmes import unknown_files
+            if unknown_files(root,effective):
+                return None
+        contract={'layers':{'schema_version':1,'minimum_framework':profile['framework']['version'],
+            'separate_manager':profile['schema_version']!=2,
+            'locked_framework':profile['framework'],'required_mods':profile['mods'],'mod_ids':list(profile['mods']),
+            'shared_files':profile.get('shared_files',[])},'root_extensions':[],'entrypoints':[],
+            'trees':['sdgo/mods','anrs','fxrs','gdrs','mdrs','scp','sdrs','sol','sprs','trns','txrs','uirs']}
+        if profile.get('owner_programme'):contract['layers']['owner_programme']=profile['owner_programme']
+        folder=controller.cache/'profiles'/source['source_id']/identity/'content'
+        value={'source_id':source['source_id'],'commit':identity,'entries':entries,'needed':[],'retired':[],
+               'snapshot':{RECEIPT:cert['receipt_sha256']},'binding':source,'mirror':index,'contract':contract,
+               'repository':'','effective':effective,'preserved':{},'merged':[],
+               'profile':{'revision':profile['revision'],'channel':profile.get('channel','stable'),'sha256':identity,'transport':transport['type'],'base':profile['base']},
+               'profile_payload':str(folder),'quarantined':[],
+               'framework':prior['framework'],'framework_files':{},'content_files':sorted(profile['files'])}
+        if prior.get('owner_programme'):
+            value['owner_programme']={'source':prior['owner_programme']}
+        value['digest']=updates.digest(storage.json_bytes(value));controller.plans[host['id']]=value
+        return {'status':'current','commit':identity,'source':source['label'],'changed_files':0,
+                'retired_files':0,'bytes':0,'preserved_settings':len(profile.get('personal_settings',[])),
+                'digest':value['digest'],'files':[],'retired':[],'data_migrations':False,
+                'framework_version':prior['framework']['version'],'framework_commit':prior['framework'].get('commit'),
+                'profile_revision':profile['revision'],'profile_transport':transport['type'],
+                'owner_programme_revision':profile.get('owner_programme',{}).get('revision'),'quarantined':[]}
+    except (OSError,ValueError,TypeError,KeyError):
+        return None
+
+
 def plan(controller,host,source):
     from .client_runtime import file_hash,matches,RECEIPT,SOURCE
     report=getattr(controller,'report_progress',lambda **values:None)
     report(phase='manifest',source=source['label'])
-    root=Path(host['path']).resolve();profile,transport,index=resolve(controller,source);base_check(root,profile)
-    identity=updates.digest(storage.json_bytes(profile));folder=controller.cache/'profiles'/source['source_id']/identity/'content'
+    root=Path(host['path']).resolve();profile,transport,index=resolve(controller,source)
+    identity=updates.digest(storage.json_bytes(profile))
+    prior=storage.read_json(root/RECEIPT,{})
+    if prior and prior.get('source_id')!=source['source_id']:raise ValueError('这个客户端已有不同服主的安装记录')
+    prior_profile=prior.get('profile',{})
+    same_channel=prior_profile.get('channel','stable')==profile.get('channel','stable')
+    if same_channel and prior_profile.get('revision',0)>profile['revision']:raise ValueError('拒绝自动回退到较旧的服主配置')
+    if same_channel and prior_profile.get('revision')==profile['revision']and prior_profile.get('sha256')!=identity:raise ValueError('服主不能重复使用同一修订号发布不同内容')
+    declared=framework_source.binding(profile.get('framework_source',source['framework']))
+    authorized=framework_source.binding(source['framework'])
+    if any(declared[k]!=authorized[k]for k in('repository','source_id')):raise ValueError('服主不能静默更换已授权的框架发布者')
+    if same_channel:
+        certified=_certified_current_plan(controller,host,root,source,profile,transport,index,identity,prior,prior_profile)
+        if certified is not None:
+            return certified
+    base_check(root,profile)
+    folder=controller.cache/'profiles'/source['source_id']/identity/'content'
     # A new content revision reuses byte-identical installed files as well as
     # completed downloads. Never download the whole resource set for one edit.
     report(phase='reuse',total_files=len(profile['files']),verified_files=0)
@@ -342,9 +445,6 @@ def plan(controller,host,source):
     entries={n:dict(e)for n,e in profile['files'].items()};entries={n:{k:e[k]for k in('bytes','sha256')}for n,e in entries.items()}
     # Pass the already verified content file directly rather than changing the
     # controller transport while another UI thread reads state.
-    declared=framework_source.binding(profile.get('framework_source',source['framework']))
-    authorized=framework_source.binding(source['framework'])
-    if any(declared[k]!=authorized[k]for k in('repository','source_id')):raise ValueError('服主不能静默更换已授权的框架发布者')
     # The owner chooses the pinned programme/channel; an imported binding can
     # choose matching transport mirrors without being silently overwritten.
     delegated={**authorized,'channel':declared['channel']}if authorized.get('transport')==declared.get('transport')else declared
@@ -356,12 +456,7 @@ def plan(controller,host,source):
             cfg=updates.read_ini((Path(layers['owner_programme']['bundle'])/'sdgo/owner-mods'/mod_id/'mod.ini').read_bytes())
             if profile['base']['host_key']not in[h.strip()for h in cfg.get('mod','hosts',fallback='').split(',')]:raise ValueError('本服补丁与当前原版客户端不兼容：'+mod_id)
     needed=[n for n,e in effective.items()if not matches(updates.child(root,n),e)]
-    prior=storage.read_json(root/RECEIPT,{})
-    if prior and prior.get('source_id')!=source['source_id']:raise ValueError('这个客户端已有不同服主的安装记录')
-    prior_profile=prior.get('profile',{});previous_files=prior['files']if prior_profile else{}
-    same_channel=prior_profile.get('channel','stable')==profile.get('channel','stable')
-    if same_channel and prior_profile.get('revision',0)>profile['revision']:raise ValueError('拒绝自动回退到较旧的服主配置')
-    if same_channel and prior_profile.get('revision')==profile['revision']and prior_profile.get('sha256')!=identity:raise ValueError('服主不能重复使用同一修订号发布不同内容')
+    previous_files=prior['files']if prior_profile else{}
     retired=[n for n in previous_files if n not in combined and n!=SOURCE and updates.child(root,n).is_file()]
     retired=sorted(set(retired)|set(layers.get('consolidation_retired',[])))
     quarantined=[]

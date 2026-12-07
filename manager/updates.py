@@ -23,6 +23,8 @@ LATEST = 'https://api.github.com/repos/' + REPOSITORY + '/releases/latest'
 RELEASES = 'https://api.github.com/repos/' + REPOSITORY + '/releases?per_page=30'
 MANAGER = 'SDGO Mod Manager.exe'
 SERVICE = 'manager.updates'
+BUNDLE_CERTIFICATE = '.verified-bundle.json'
+STATE_CERTIFICATE = 'verified-state.json'
 MAX_ARCHIVE = 128 * 1024 * 1024
 MAX_EXPANDED = 512 * 1024 * 1024
 EXES = {'client': 'GOnline.exe', 'battle': 'BattleServer.exe', 'agent': 'AgentServer.exe', 'world': 'WorldServer.exe'}
@@ -43,6 +45,20 @@ def version(value):
 
 def digest(raw):
     return hashlib.sha256(raw).hexdigest()
+
+
+def file_stamp(path):
+    """Return [size, mtime_ns] for a regular non-link file, or None."""
+    try:
+        target = Path(path)
+        if target.is_symlink():
+            return None
+        info = target.lstat()
+        if not stat.S_ISREG(info.st_mode) or (getattr(info, 'st_file_attributes', 0) & 0x400):
+            return None
+        return [info.st_size, info.st_mtime_ns]
+    except OSError:
+        return None
 
 
 def safe_name(name):
@@ -205,7 +221,107 @@ def unpack(raw, asset, destination, source_repository=REPOSITORY):
         destination.mkdir(parents=True,exist_ok=True)
         for name,data in payload.items(): storage.atomic(child(destination,name),data)
         storage.atomic(destination/'release.json',storage.json_bytes(manifest))
+        write_bundle_certificate(destination,manifest,asset,source_repository)
         return manifest
+
+
+def write_bundle_certificate(destination, manifest, asset, source_repository=REPOSITORY, archive=None, include_manager=True):
+    """Persist a size+mtime certificate tying an unpacked bundle to its verified archive."""
+    destination=Path(destination)
+    expected={n:e for n,e in manifest['files'].items() if include_manager or n!=MANAGER}
+    cert={'schema_version':1,'kind':'sdgo-verified-framework-bundle','repository':repository(source_repository),
+          'version':manifest['version'],'channel':manifest['channel'],'archive_sha256':asset.get('sha256',''),
+          'archive_bytes':asset.get('bytes',0),'source_commit':manifest['source_commit'],
+          'manifest_sha256':digest(child(destination,'release.json').read_bytes()),
+          'manifest_stamp':file_stamp(child(destination,'release.json')),
+          'archive_stamp':file_stamp(archive) if archive is not None else None,
+          'files':{n:{'bytes':e['bytes'],'sha256':e['sha256'],'stamp':file_stamp(child(destination,n))}for n,e in expected.items()}}
+    storage.atomic(destination/BUNDLE_CERTIFICATE,storage.json_bytes(cert))
+
+
+def verified_bundle(destination, asset, source_repository=REPOSITORY, archive=None, include_manager=True):
+    """Verify a cached framework bundle via its size+mtime certificate; return manifest or None."""
+    try:
+        destination=Path(destination)
+        cert=storage.read_json(destination/BUNDLE_CERTIFICATE,None)
+        expected_repo=repository(source_repository)
+        if (not isinstance(cert,dict) or cert.get('schema_version')!=1
+                or cert.get('kind')!='sdgo-verified-framework-bundle'
+                or cert.get('repository')!=expected_repo
+                or cert.get('version')!=asset.get('version')
+                or cert.get('channel')!=asset.get('channel')):
+            return None
+        if asset.get('sha256') and cert.get('archive_sha256')!=asset['sha256']:
+            return None
+        if asset.get('bytes') and cert.get('archive_bytes')!=asset['bytes']:
+            return None
+        archive_changed=False
+        if archive is not None:
+            astamp=file_stamp(archive)
+            if astamp is None or (asset.get('bytes') and astamp[0]!=asset['bytes']):
+                return None
+            if cert.get('archive_stamp')!=astamp:
+                if asset.get('sha256') and digest(Path(archive).read_bytes())!=asset['sha256']:
+                    return None
+                archive_changed=True
+        release_path=child(destination,'release.json')
+        mstamp=file_stamp(release_path)
+        if mstamp is None or mstamp!=cert.get('manifest_stamp'):
+            return None
+        raw_manifest=release_path.read_bytes()
+        if digest(raw_manifest)!=cert.get('manifest_sha256'):
+            return None
+        manifest=json.loads(raw_manifest)
+        if (not isinstance(manifest,dict) or manifest.get('version')!=asset.get('version')
+                or manifest.get('channel')!=asset.get('channel') or manifest.get('repository')!=expected_repo
+                or not isinstance(manifest.get('files'),dict)):
+            return None
+        expected_names={n for n in manifest['files'] if include_manager or n!=MANAGER}
+        cert_files=cert.get('files')
+        if not isinstance(cert_files,dict) or not expected_names<=set(cert_files):
+            return None
+        for name in expected_names:
+            expected=manifest['files'][name];rec=cert_files.get(name)
+            if (not isinstance(rec,dict) or rec.get('bytes')!=expected.get('bytes')
+                    or rec.get('sha256')!=expected.get('sha256')):
+                return None
+            fstamp=file_stamp(child(destination,name))
+            if fstamp is None or fstamp!=rec.get('stamp') or fstamp[0]!=expected.get('bytes'):
+                return None
+        if archive_changed:
+            cert['archive_stamp']=file_stamp(archive)
+            storage.atomic(destination/BUNDLE_CERTIFICATE,storage.json_bytes(cert))
+        return manifest
+    except (OSError,ValueError,TypeError,KeyError):
+        return None
+
+
+def ensure_bundle_copy(source_bundle, destination, asset, source_repository=REPOSITORY):
+    """Expose a verified bundle under destination without re-unpacking unchanged files."""
+    existing=verified_bundle(destination,asset,source_repository)
+    if existing is not None:
+        return existing
+    source_bundle=Path(source_bundle);destination=Path(destination)
+    manifest=verified_bundle(source_bundle,asset,source_repository)
+    if manifest is None:
+        raw_manifest=child(source_bundle,'release.json').read_bytes()
+        manifest=json.loads(raw_manifest)
+        for name,expected in manifest['files'].items():
+            data=child(source_bundle,name).read_bytes()
+            if len(data)!=expected['bytes'] or digest(data)!=expected['sha256']:
+                raise ValueError('已缓存更新包文件校验失败：'+name)
+    if source_bundle.resolve()==destination.resolve():
+        write_bundle_certificate(destination,manifest,asset,source_repository)
+        return manifest
+    destination.mkdir(parents=True,exist_ok=True)
+    for name in manifest['files']:
+        src=child(source_bundle,name);dst=child(destination,name);dst.parent.mkdir(parents=True,exist_ok=True)
+        dst.unlink(missing_ok=True)
+        try:os.link(src,dst)
+        except OSError:shutil.copy2(src,dst)
+    storage.atomic(child(destination,'release.json'),storage.json_bytes(manifest))
+    write_bundle_certificate(destination,manifest,asset,source_repository)
+    return manifest
 
 
 def running(executable):
@@ -444,6 +560,7 @@ class Updates:
                 else:self.workspace.settings['updates'].pop('git_source',None)
                 self.workspace.save_workspace()
             self.latest=None;self.bundle=None;self.manifest=None
+            (self.cache/STATE_CERTIFICATE).unlink(missing_ok=True)
             self.change(phase='idle',message='已更换官方框架来源；服主 DIY 与玩家配置绑定保持不变',hosts=[],error='',manager_restart=False)
         finally:self.busy.release()
         return self.state()
@@ -513,6 +630,7 @@ class Updates:
                 if git_source and git_source.get('transport')=='github-releases':
                     git_source['channel']=value;self.workspace.save_workspace()
             self.latest=None;self.manifest=None;self.bundle=None
+            (self.cache/STATE_CERTIFICATE).unlink(missing_ok=True)
             self.change(phase='idle',message='已切换到 '+value.title(),hosts=[],manager_restart=False,error='')
         finally:self.busy.release()
         return self.request()
@@ -546,6 +664,91 @@ class Updates:
         self.start()
         return self.state()
 
+    def _host_certificate_entries(self):
+        from .client_runtime import SOURCE
+        from .owner_channel import mode
+        entries=[]
+        for host in self.workspace.settings['hosts']:
+            root=Path(host['path']).resolve()
+            entries.append({'id':host['id'],'role':host['role'],'path':str(root),'mode':mode(host),
+                            'has_client_source':bool(host['role']=='client' and (root/SOURCE).is_file()),
+                            'release_stamp':file_stamp(root/'sdgo/release.json'),
+                            'core_stamp':file_stamp(root/'sdgo/core.dll')})
+        return entries
+
+    def _write_state_certificate(self, latest, selected_repository, channel, rows):
+        try:
+            payload={'schema_version':1,'kind':'sdgo-verified-update-state','repository':repository(selected_repository),
+                     'channel':channel,'version':latest['version'],'archive_sha256':latest.get('sha256',''),
+                     'current_version':self.current,'manager_exe':str(self.manager_exe) if self.manager_exe else None,
+                     'manager_stamp':file_stamp(self.manager_exe) if self.manager_exe else None,
+                     'rows':rows,'hosts':self._host_certificate_entries()}
+            storage.atomic(self.cache/STATE_CERTIFICATE,storage.json_bytes(payload))
+        except (OSError,ValueError,TypeError,KeyError):
+            pass
+
+    def _state_certificate_matches(self, latest, selected_repository, channel, owner_review, folder):
+        try:
+            cert=storage.read_json(self.cache/STATE_CERTIFICATE,None)
+            if (not isinstance(cert,dict) or cert.get('schema_version')!=1
+                    or cert.get('kind')!='sdgo-verified-update-state'
+                    or cert.get('repository')!=repository(selected_repository)
+                    or cert.get('channel')!=channel or cert.get('version')!=latest.get('version')
+                    or cert.get('archive_sha256')!=latest.get('sha256','')
+                    or cert.get('current_version')!=self.current):
+                return None
+            if version(latest['version'])!=version(self.current):
+                return None
+            exe=str(self.manager_exe) if self.manager_exe else None
+            if cert.get('manager_exe')!=exe:
+                return None
+            if self.manager_exe is not None:
+                if file_stamp(self.manager_exe)!=cert.get('manager_stamp') or cert.get('manager_stamp') is None:
+                    return None
+                target=self.manager_exe.parent/'framework'
+                if target.exists() and verified_bundle(target,latest,selected_repository,include_manager=False) is None:
+                    return None
+            if cert.get('hosts')!=self._host_certificate_entries():
+                return None
+            rows=cert.get('rows')
+            if not isinstance(rows,list) or any(r.get('status') in ('waiting','error') for r in rows):
+                return None
+            cached=verified_bundle(folder,latest,selected_repository)
+            if owner_review and cached is None:
+                return None
+            return cert,cached
+        except (OSError,ValueError,TypeError,KeyError):
+            return None
+
+    def _already_current_without_install(self, latest):
+        if self.manifest is None or version(latest['version'])!=version(self.current):
+            return None
+        if self.manager_exe is not None:
+            if not self.manager_exe.is_file() or digest(self.manager_exe.read_bytes())!=self.manifest['files'][MANAGER]['sha256']:
+                return None
+        from .client_runtime import installed_source
+        from .owner_channel import mode
+        rows=[]
+        for host in self.workspace.settings['hosts']:
+            selected_mode=mode(host);root=Path(host['path']).resolve()
+            if host['role']=='client' and installed_source(host['path']) is not None:
+                rows.append({'id':host['id'],'name':host['name'],'status':'client_runtime','message':'跟随服主联机配置同步，不会单独覆盖'})
+            elif selected_mode!='starter':
+                rows.append({'id':host['id'],'name':host['name'],'status':selected_mode,
+                             'message':'服主 DIY 模式（不自动覆盖）' if selected_mode=='owner' else '已绑定服主，仅跟随服主配置更新'})
+            else:
+                prior=storage.read_json(root/'sdgo/release.json',{})
+                if prior.get('version')!=self.manifest['version'] or prior.get('source_commit')!=self.manifest['source_commit']:
+                    return None
+                tree='client' if host['role']=='client' else 'server'
+                loader='d3d9.dll' if host['role']=='client' else 'winmm.dll'
+                for rel in (loader,'sdgo/core.dll'):
+                    p=child(root,rel);expected=self.manifest['files'][tree+'/'+rel]
+                    if not p.is_file() or p.stat().st_size!=expected['bytes'] or digest(p.read_bytes())!=expected['sha256']:
+                        return None
+                rows.append({'id':host['id'],'name':host['name'],'status':'installed','version':self.manifest['version'],'changed_files':0})
+        return rows
+
     def cycle(self,install=False):
         if not self.busy.acquire(blocking=False):return
         try:
@@ -559,11 +762,14 @@ class Updates:
             if git_binding:
                 from .framework_source import load
                 release=load(self.workspace.client_runtime,git_binding)
-                import shutil
                 folder=self.cache/'releases'/(release['version']+'-'+release['sha256'][:12])
-                shutil.copytree(release['bundle'],folder,dirs_exist_ok=True)
-                self.bundle=folder;self.manifest=release['manifest']
+                archive_hint=Path(release['bundle']).parent/(Path(release['bundle']).name+'.zip')
+                asset_meta={'version':release['version'],'channel':release['channel'],'sha256':release['sha256'],
+                            'bytes':archive_hint.stat().st_size if archive_hint.is_file() else 0}
+                manifest=ensure_bundle_copy(Path(release['bundle']),folder,asset_meta,selected_repository)
+                self.bundle=folder;self.manifest=manifest
                 latest={'version':release['version'],'channel':release['channel'],'sha256':release['sha256'],'commit':release['commit'],
+                        'bytes':asset_meta['bytes'],
                         'page':'https://github.com/'+selected_repository+'/releases/tag/v'+release['version'],
                         'notes':'框架运行包通过已配置的 Git 来源校验下载'}
             else:
@@ -582,15 +788,44 @@ class Updates:
             self.latest=latest;self.change(checked_at=time.time())
             from .owner_channel import mode
             owner_review=any(mode(h)=='owner' for h in self.workspace.settings['hosts'])
+            folder=self.bundle if git_binding else self.cache/'releases'/(latest['version']+'-'+latest['sha256'][:12])
+            matched=self._state_certificate_matches(latest,selected_repository,channel,owner_review,folder)
+            if matched is not None:
+                cert,cached=matched
+                if cached is not None:
+                    self.bundle=folder;self.manifest=cached
+                self.change(phase='current',hosts=cert['rows'],manager_restart=False,message='所选来源与本地证书一致，当前已是最新版本')
+                return
             if version(latest['version'])[:3]<version(self.current)[:3] and not owner_review:
                 self.change(phase='current',message='当前版本已是最新');return
-            folder=self.bundle if git_binding else self.cache/'releases'/(latest['version']+'-'+latest['sha256'][:12])
             if self.manifest is None or self.manifest['version']!=latest['version'] or self.bundle!=folder:
-                self.change(phase='downloading',message='正在下载并校验正式版本')
-                raw=self.fetcher(latest['url'],MAX_ARCHIVE,self.stop_event)
-                self.manifest=unpack(raw,latest,folder,selected_repository);self.bundle=folder
+                cached=verified_bundle(folder,latest,selected_repository)
+                if cached is not None:
+                    self.manifest=cached;self.bundle=folder
+                else:
+                    self.change(phase='downloading',message='正在下载并校验正式版本')
+                    raw=self.fetcher(latest['url'],MAX_ARCHIVE,self.stop_event)
+                    self.manifest=unpack(raw,latest,folder,selected_repository);self.bundle=folder
+            if install:
+                self.change(phase='available',message='发现新版本，可安装')
+                self._apply()
+                return
+            rows=self._already_current_without_install(latest)
+            if rows is not None:
+                if self.manager_exe is not None:
+                    target=self.manager_exe.parent/'framework'
+                    if verified_bundle(target,latest,selected_repository,include_manager=False) is None:
+                        for name,expected in self.manifest['files'].items():
+                            if name==MANAGER:continue
+                            dest=child(target,name)
+                            if not dest.exists() or digest(dest.read_bytes())!=expected['sha256']:
+                                storage.atomic(dest,child(self.bundle,name).read_bytes())
+                        storage.atomic(target/'release.json',storage.json_bytes(self.manifest))
+                        write_bundle_certificate(target,self.manifest,latest,self.manifest['repository'],include_manager=False)
+                self._write_state_certificate(latest,selected_repository,channel,rows)
+                self.change(phase='current',hosts=rows,manager_restart=False,message='所选来源与本地证书一致，当前已是最新版本')
+                return
             self.change(phase='available',message='发现新版本，可安装')
-            if install:self._apply()
         finally:self.busy.release()
 
     def apply(self):
@@ -637,14 +872,22 @@ class Updates:
             target=self.manager_exe.parent/'framework'
             # The local distribution is a cache, not the user's writable host.
             # Keep private/custom additions and replace only declared payloads.
-            for name,expected in self.manifest['files'].items():
-                if name==MANAGER:continue
-                dest=child(target,name);raw=child(self.bundle,name).read_bytes()
-                if not dest.exists() or digest(dest.read_bytes())!=expected['sha256']:storage.atomic(dest,raw)
+            asset_meta={'version':self.manifest['version'],'channel':self.manifest['channel'],
+                        'sha256':self.latest.get('sha256','') if self.latest and self.latest.get('version')==self.manifest['version'] else '',
+                        'bytes':self.latest.get('bytes',0) if self.latest and self.latest.get('version')==self.manifest['version'] else 0}
+            if verified_bundle(target,asset_meta,self.manifest['repository'],include_manager=False) is None:
+                for name,expected in self.manifest['files'].items():
+                    if name==MANAGER:continue
+                    dest=child(target,name);raw=child(self.bundle,name).read_bytes()
+                    if not dest.exists() or digest(dest.read_bytes())!=expected['sha256']:storage.atomic(dest,raw)
+                storage.atomic(target/'release.json',storage.json_bytes(self.manifest))
+                write_bundle_certificate(target,self.manifest,asset_meta,self.manifest['repository'],include_manager=False)
         newer=version(self.manifest['version'])>version(self.current)
         restart=bool(self.manager_exe and program_eligible and (newer or digest(self.manager_exe.read_bytes())!=self.manifest['files'][MANAGER]['sha256']))
         waiting=any(r['status']=='waiting' for r in rows);errors=any(r['status']=='error' for r in rows)
         phase='error' if errors else 'waiting' if waiting else 'ready' if restart else 'available'if newer else 'current'
+        if phase=='current' and self.latest and self.latest.get('version')==self.manifest['version']:
+            self._write_state_certificate(self.latest,self.source_repository(),self.workspace.settings.get('updates',{}).get('channel','stable'),rows)
         self.change(phase=phase,hosts=rows,manager_restart=restart,
                     message='部分目录暂未安装，查看下方原因' if errors else '等待游戏或服务器关闭后自动安装' if waiting else
                             '更新文件已核对，重启管理器加载新版本' if restart else '发现较新版本，请使用打包版完成管理器更新'if newer else '所选来源的更新文件已核对，当前管理器版本无需升级')

@@ -230,5 +230,39 @@ class GitFrameworkTransport(unittest.TestCase):
                          'channel':'stable','feeds':['git+ssh://private:secret@example.invalid/repo.git']}):
             with self.assertRaises(ValueError):f.binding(value)
 
+    def test_git_framework_certificate_skips_repeat_fetch_and_unpack(self):
+        with tempfile.TemporaryDirectory()as temporary:
+            root=Path(temporary).resolve();source=root/'source';source.mkdir();remote=root/'remote.git'
+            def git(path,*args):return subprocess.check_output(['git','-C',str(path),*args],stderr=subprocess.DEVNULL)
+            subprocess.run(['git','init','--bare',str(remote)],capture_output=True,check=True)
+            git(source,'init');git(source,'config','user.name','Fixture');git(source,'config','user.email','fixture@example.invalid');git(source,'remote','add','origin',str(remote))
+            raw,_,_=bundle(release='1.7.10');archive=root/'SDGO-ModFramework-1.7.10.zip';archive.write_bytes(raw)
+            feed,commit=publish(archive,source,push=True)
+            controller=c.ClientRuntime(SimpleNamespace(root=root/'workspace'));original=controller.git
+            ops=[]
+            def local(repo,args,input=None,output=None):
+                ops.append(args[0])
+                if args[:1]in(['fetch'],['ls-remote']):
+                    args=list(args);args[args.index('origin')]=str(remote)
+                return original(repo,args,input=input,output=output)
+            binding={'schema_version':1,'kind':'sdgo-framework-runtime','source_id':feed['source_id'],'repository':updates.REPOSITORY,
+                     'channel':'stable','feeds':['git+ssh://git@example.invalid/framework.git#runtime/stable']}
+            with patch.object(controller,'git',side_effect=local),patch.object(updates,'unpack',wraps=updates.unpack)as unpack_spy:
+                first=f.load(controller,binding)
+                self.assertEqual(first['commit'],commit);self.assertEqual(unpack_spy.call_count,1)
+                ops.clear();unpack_spy.reset_mock()
+                second=f.load(controller,binding)
+                self.assertEqual(second['commit'],commit)
+                self.assertNotIn('fetch',ops);self.assertIn('ls-remote',ops);self.assertEqual(unpack_spy.call_count,0)
+                ops.clear()
+                locked=f.load(controller,binding,{'minimum_framework':'1.7.10','locked_framework':{'version':'1.7.10','sha256':first['sha256'],'commit':commit}})
+                self.assertEqual(locked['commit'],commit);self.assertEqual(ops,[]);self.assertEqual(unpack_spy.call_count,0)
+                raw2,_,_=bundle(release='1.7.11');archive2=root/'SDGO-ModFramework-1.7.11.zip';archive2.write_bytes(raw2)
+                _,commit2=publish(archive2,source,push=True)
+                ops.clear();unpack_spy.reset_mock()
+                upgraded=f.load(controller,binding)
+                self.assertEqual(upgraded['version'],'1.7.11');self.assertEqual(upgraded['commit'],commit2)
+                self.assertIn('fetch',ops);self.assertEqual(unpack_spy.call_count,1)
+
 
 if __name__=='__main__':unittest.main()
