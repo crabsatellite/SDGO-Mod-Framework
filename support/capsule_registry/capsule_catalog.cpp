@@ -44,23 +44,37 @@ namespace
     std::wstring g_receiptPath;
     void* g_sourceFormatter = nullptr;
     void* g_sourceFormatReturn = nullptr;
+    void* g_activityFormatReturn = nullptr;
     void** g_localizationContext = nullptr;
 
     uint32_t __cdecl DisplayMachineNumber(uint32_t identity) {
         return capsule_catalog::DisplayMachineNumber(identity);
     }
 
+    uint32_t __cdecl ActivityDisplayMachineNumber(
+        const void* service, uint32_t machineId, uint32_t fallbackNumber) {
+        if (!service || !capsule_catalog::IsOrdinaryActivityMachineId(machineId))
+            return fallbackNumber;
+        __try {
+            const auto* bytes = static_cast<const uint8_t*>(service);
+            const auto* begin = *reinterpret_cast<const uint8_t* const*>(bytes + 0x1A4);
+            const auto* end = *reinterpret_cast<const uint8_t* const*>(bytes + 0x1A8);
+            return capsule_catalog::ResolveOrdinaryActivityDisplayNumber(
+                begin, end, 0xB3u, 5u, machineId, fallbackNumber);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            return fallbackNumber;
+        }
+    }
+
     // The native formatter is cdecl varargs. Preserve every argument/register
     // and tail-jump its trampoline, including calls with more than four args.
-    // Only FinishedProduct's ordinary-machine label (template 0x1EE50) receives
-    // a display number; its grid lookup and saved machine IDs are untouched.
+    // FinishedProduct's ordinary-machine label receives its integer quotient;
+    // the activity selector's ordinary-machine label receives its consecutive
+    // ordinal across loaded ordinary rows while preserving pinned >=9900 IDs.
     __declspec(naked) void SourceFormatterDetour() {
         __asm {
             pushfd
             pushad
-            mov eax, [esp + 36]
-            cmp eax, dword ptr [g_sourceFormatReturn]
-            jne unchanged
             cmp dword ptr [esp + 48], 01EE50h
             jne unchanged
             mov eax, dword ptr [g_localizationContext]
@@ -69,9 +83,25 @@ namespace
             jz unchanged
             cmp eax, [esp + 40]
             jne unchanged
+            mov eax, [esp + 36]
+            cmp eax, dword ptr [g_sourceFormatReturn]
+            jne check_activity
             push dword ptr [esp + 52]
             call DisplayMachineNumber
             add esp, 4
+            mov [esp + 52], eax
+            jmp unchanged
+        check_activity:
+            cmp eax, dword ptr [g_activityFormatReturn]
+            jne unchanged
+            mov ecx, [esp + 52]
+            mov edx, [esp + 0]
+            mov eax, [esp + 16]
+            push ecx
+            push edx
+            push eax
+            call ActivityDisplayMachineNumber
+            add esp, 12
             mov [esp + 52], eax
         unchanged:
             popad
@@ -347,6 +377,7 @@ SDGO_MOD_ENTRY
         BindCode(g_gridData, "grid.data") &&
         BindCode(g_gridFind, "grid.find") &&
         BindCode(g_sourceFormatReturn, "capsule.source_format_return") &&
+        BindCode(g_activityFormatReturn, "capsule.activity_format_return") &&
         BindCode(g_localizationContext, "capsule.localization_context");
     if (!bound) {
         api->Log(mod, SDGO_LOG_ERROR, "capsule native file symbols are unavailable; stock catalog remains active");

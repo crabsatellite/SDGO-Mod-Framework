@@ -50,6 +50,7 @@ CAPSULE_SYMBOLS = (
     "capsule.grid_load_all",
     "capsule.source_formatter",
     "capsule.source_format_return",
+    "capsule.activity_format_return",
     "capsule.localization_context",
 )
 SUPPLEMENTAL_COMPILED_FILES = (

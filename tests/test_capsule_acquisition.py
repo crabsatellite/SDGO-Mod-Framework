@@ -174,5 +174,24 @@ class CapsuleAcquisitionTests(unittest.TestCase):
             self.assertIn('ACQUISITION_SOURCES 1', result.stdout)
 
 
+    def test_ordinary_activity_rows_renumber_acquisition_hints_consecutively(self):
+        rows = [item(1119001, 30001)]
+        activity_rows = []
+        for idx, mid in enumerate((18701, 18501, 21601, 990001)):
+            row = bytearray(179)
+            struct.pack_into('<I', row, 0, 145001 + idx)
+            struct.pack_into('<I', row, 5, mid)
+            activity_rows.append(bytes(row))
+        catalog = {'activity_machines': [
+            activity(18701, 1119001),
+            activity(18501, 1119001),
+            activity(21601, 1119001),
+            {'id': 990001, 'name': 'Collection event',
+             'pool': [{'category_id': 1119001, 'amount': 1, 'entries': 20}]},
+        ]}
+        _, meta = hints.encode(catalog, rows, activity_rows=activity_rows)
+        self.assertEqual(meta['entries'][0]['text'], '活动扭蛋机1–3号；活动扭蛋机：Collection event')
+
+
 if __name__ == '__main__':
     unittest.main()

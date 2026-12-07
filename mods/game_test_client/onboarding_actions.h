@@ -822,6 +822,14 @@ public:
 
     // Reads the already-created CUnitInfo singleton and asks its shipped
     // read-only slot accessor for each brief record. It never invokes the
+    void* CurrentStarterResultPopup() const
+    {
+        return InterlockedCompareExchangePointer(
+            &starterResultPopup_,
+            nullptr,
+            nullptr);
+    }
+
     // lazy constructor and never requests, inserts or edits inventory data.
     InventoryObservation InventoryState() const
     {

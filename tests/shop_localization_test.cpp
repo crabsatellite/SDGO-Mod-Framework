@@ -20,8 +20,10 @@ namespace {
 using namespace sdgo::shop_localization;
 using AssignHook = void*(__fastcall*)(void*, void*, const wchar_t*, uint32_t);
 using CopyHook = void*(__fastcall*)(void*, void*, const void*, uint32_t, uint32_t);
+using ConcatPrefixHook = void*(__cdecl*)(void*, const wchar_t*, const void*);
 using InitialPopupHook = void(__fastcall*)(void*, void*);
 using Caller = void*(__cdecl*)(void*, const void*, uint32_t, uint32_t);
+using ConcatCaller = void*(__cdecl*)(void*, const wchar_t*, const void*);
 using UnitNameHook =
     void(__fastcall*)(void*, void*, void*, const std::uint8_t*);
 using UnitNameCaller =
@@ -44,8 +46,67 @@ struct UnitNameCode {
     uint8_t* site;
     UnitNameCaller call;
 };
+struct ConcatCode {
+    uint8_t* bytes;
+    uint8_t* site;
+    ConcatCaller call;
+};
 Code g_normal{}, g_preview{}, g_option{}, g_copyCode{}, g_outside{};
+ConcatCode g_concatCode{};
 UnitNameCode g_previewOuter{}, g_unknownOuter{};
+uint32_t g_fakeUnitId = 24867;
+std::array<std::uint8_t, 107> g_fakeUnitRecord{};
+void* __cdecl NativeConcatPrefix(void* result, const wchar_t* lhs, const void* rhs)
+{
+    auto* out = static_cast<std::wstring*>(result);
+    const auto* suffix = static_cast<const std::wstring*>(rhs);
+    *out = std::wstring(lhs ? lhs : L"") + (suffix ? *suffix : L"");
+    return result;
+}
+void* __cdecl FakeGridData() { return &g_fakeUnitRecord; }
+uint8_t __fastcall FakeGridFind(void*, void*, void** out, int id, int type, char)
+{
+    if (out && type == 2 && static_cast<uint32_t>(id) == g_fakeUnitId) {
+        *out = g_fakeUnitRecord.data();
+        return 1;
+    }
+    return 0;
+}
+void SetCall(ConcatCode& code, void* function)
+{
+    int32_t relative = static_cast<int32_t>(reinterpret_cast<uintptr_t>(function) - reinterpret_cast<uintptr_t>(code.site + 5));
+    memcpy(code.site + 1, &relative, 4);
+    FlushInstructionCache(GetCurrentProcess(), code.bytes, 64);
+}
+ConcatCode MakeConcatCode()
+{
+    auto* p = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+    if (!p) throw std::runtime_error("concat fixture allocation failed");
+    const uint8_t body[] = {
+        0xFF, 0x74, 0x24, 0x0C,       // push [esp+12] rhs
+        0xFF, 0x74, 0x24, 0x0C,       // push [esp+12] lhs
+        0xFF, 0x74, 0x24, 0x0C,       // push [esp+12] result
+        0xE8, 0x00, 0x00, 0x00, 0x00, // call rel32
+        0x83, 0xC4, 0x0C,             // add esp, 12
+        0xC3                          // ret
+    };
+    memcpy(p, body, sizeof(body));
+    ConcatCode result{p, p + 12, reinterpret_cast<ConcatCaller>(p)};
+    SetCall(result, reinterpret_cast<void*>(&NativeConcatPrefix));
+    return result;
+}
+std::array<std::uint8_t, 614> ItemCategoryRecord(uint32_t categoryId, const wchar_t* name, uint32_t refIndex)
+{
+    std::array<std::uint8_t, 614> row{};
+    memcpy(row.data(), &categoryId, sizeof(categoryId));
+    const auto len = (std::min<std::size_t>)(wcslen(name), 49);
+    for (std::size_t i = 0; i < len; ++i) {
+        const auto ch = static_cast<std::uint16_t>(name[i]);
+        memcpy(row.data() + 5 + i * sizeof(ch), &ch, sizeof(ch));
+    }
+    memcpy(row.data() + 105, &refIndex, sizeof(refIndex));
+    return row;
+}
 UnitNameHook g_unitPlain = nullptr;
 UnitNameHook g_unitPreview = nullptr;
 UnitNameHook g_unitDisplay = nullptr;
@@ -139,8 +200,11 @@ void* Symbol(SdgoMod*, const char* name)
     if (g_mode == 5) return nullptr;
     if (!strcmp(name,"shop_localization.search.submit") || !strcmp(name,"shop_localization.search.wide_to_cp")) return reinterpret_cast<void*>(&NativeAssign);
     if (!strcmp(name,"shop_localization.search.resource_to_string") || !strcmp(name,"shop_localization.assign")) return reinterpret_cast<void*>(&NativeAssign);
+    if (!strcmp(name,"shop_localization.concat_prefix")) return reinterpret_cast<void*>(&NativeConcatPrefix);
     if (!strcmp(name,"shop_localization.search.edit_text")) return reinterpret_cast<void*>(&NativeAssign);
     if (!strcmp(name,"shop_localization.search.call.submit_convert") || !strcmp(name,"shop_localization.search.call.page_convert") || !strcmp(name,"shop_localization.search.call.rank_all") || !strcmp(name,"shop_localization.search.call.payment_all")) return g_outside.site;
+    if (g_mode != 7 && !strcmp(name, "shop_localization.grid_data")) return reinterpret_cast<void*>(&FakeGridData);
+    if (g_mode != 7 && !strcmp(name, "shop_localization.grid_find")) return reinterpret_cast<void*>(&FakeGridFind);
     if (g_mode==7 && (!strcmp(name,"shop_localization.grid_data") || !strcmp(name,"shop_localization.grid_find") ||
         !strcmp(name,"shop_localization.native_new") || !strcmp(name,"shop_localization.native_delete") ||
         !strcmp(name,"shop_localization.grid_make_node") || !strcmp(name,"shop_localization.grid_insert") ||
@@ -162,7 +226,7 @@ void* Symbol(SdgoMod*, const char* name)
     for (const auto& s : kSites) {
         if (strcmp(s.name,name)) continue;
         if (!strcmp(s.name, "shop_localization.call.006EF404")) return g_preview.site;
-        return s.operation==Operation::Copy ? g_copyCode.site : s.option ? g_option.site : g_normal.site;
+        return s.operation==Operation::ConcatPrefix ? g_concatCode.site : s.operation==Operation::Copy ? g_copyCode.site : s.option ? g_option.site : g_normal.site;
     }
     return nullptr;
 }
@@ -170,6 +234,7 @@ int Hook(SdgoMod*, const char* name, void* detour, void** original)
 {
     if (!strcmp(name,"shop_localization.assign")) {g_assign=reinterpret_cast<AssignHook>(detour);*original=reinterpret_cast<void*>(&NativeAssign);SetCall(g_normal,detour);SetCall(g_preview,detour);SetCall(g_option,detour);SetCall(g_outside,detour);}
     else if (!strcmp(name,"shop_localization.copy")) {g_copy=reinterpret_cast<CopyHook>(detour);*original=reinterpret_cast<void*>(&NativeCopy);SetCall(g_copyCode,detour);}
+    else if (!strcmp(name,"shop_localization.concat_prefix")) {*original=reinterpret_cast<void*>(&NativeConcatPrefix);SetCall(g_concatCode,detour);}
     else if (!strcmp(name,"shop_localization.search.submit") || !strcmp(name,"shop_localization.search.wide_to_cp") || !strcmp(name,"shop_localization.search.resource_to_string")) {*original=reinterpret_cast<void*>(&NativeAssign);++g_hooks;return 1;}
     else if (!strcmp(name, "shop_localization.unit_name_display.unit_name_5")) {
         g_unitPlain = reinterpret_cast<UnitNameHook>(detour);
@@ -293,6 +358,8 @@ int wmain(int argc,wchar_t** argv)
                 "shop acquisition fixture written");
         }
         g_normal=MakeCode(false);g_preview=MakeCode(false);g_option=MakeCode(false);g_copyCode=MakeCode(true);g_outside=MakeCode(false);
+        g_concatCode=MakeConcatCode();
+        g_fakeUnitRecord=UnitRecord(g_fakeUnitId,L"00 指挥官量子型");
         g_previewOuter=MakeUnitNameCode();g_unknownOuter=MakeUnitNameCode();
         HMODULE dll=LoadLibraryW(argv[1]);auto load=dll?reinterpret_cast<SdgoModLoadFn>(GetProcAddress(dll,"SdgoModLoad")):nullptr;
         const auto acquisition=dll?reinterpret_cast<SdgoAcquisitionSourcesV1Fn>(GetProcAddress(dll,SDGO_ACQUISITION_SOURCES_EXPORT)):nullptr;
@@ -321,7 +388,7 @@ int wmain(int argc,wchar_t** argv)
             Check(acquisition(&acquisitionRequest,&acquisitionSink)==SDGO_ACQUISITION_UNAVAILABLE&&acquisitionCapture.rows.empty(),"missing optional shop source sidecar never publishes stale claims");
         }
         if(g_mode==4||g_mode==5) {Check(!result&&g_hooks==0,"invalid dictionary or unverified caller refuses before installing hooks");return 0;}
-        Check(result&&g_hooks==(g_mode==7?16U:8U),"actual DLL loaded only the scoped hooks required by its current display profile");
+        Check(result&&g_hooks==(g_mode==7?17U:9U),"actual DLL loaded only the scoped hooks required by its current display profile");
         Check(g_unitPlain && g_unitPreview && g_unitDisplay,
               "actual DLL installed all three narrow unit-name context hooks");
         SetCall(g_previewOuter, reinterpret_cast<void*>(g_unitPreview));
@@ -349,6 +416,26 @@ int wmain(int argc,wchar_t** argv)
             Check(service(3,0,queueNotice,static_cast<uint32_t>(wcslen(queueNotice)),shared,128)>0&&
                   !wcscmp(shared,L"房间标题控件无法将本次更改加入待处理队列。已保留你输入的文字；请重新打开标题编辑器后重试。"),
                   "production UI dictionary resolves the title-queue notice");
+            {
+                const auto expRow = ItemCategoryRecord(2220008, L"EXP Pack_200 (Full)", 3240008);
+                std::wstring rewardText;
+                const std::wstring qtySuffix = L"(5个)";
+                g_concatCode.call(&rewardText, reinterpret_cast<const wchar_t*>(expRow.data() + 5), &qtySuffix);
+                Check(rewardText == L"经验包_200（满）(5个)",
+                      "activity reward concat_prefix hook translates item prefix while retaining quantity suffix");
+                Destination dropName;
+                Call(g_normal, dropName, reinterpret_cast<const wchar_t*>(expRow.data() + 5));
+                Check(dropName.text == L"经验包_200（满）",
+                      "0031 category name translates through verified display callers");
+                const auto expThaiDesc = L"ไอเท็มที่สูญเสียระดับความชำนาญเพื่อสามารถเพิ่มค่า EXP ได้";
+                Call(g_normal, dropName, expThaiDesc);
+                Check(dropName.text == L"消耗熟练度以增加EXP的道具。",
+                      "activity reward Thai description translates completely");
+                const auto unitCatRow = ItemCategoryRecord(1119406, L"00 COMMAND QAN[T]", g_fakeUnitId);
+                g_concatCode.call(&rewardText, reinterpret_cast<const wchar_t*>(unitCatRow.data() + 5), &qtySuffix);
+                Check(rewardText == L"00 指挥官量子型(5个)",
+                      "unit category falls back to native Chinese primary name when item name is English");
+            }
             Destination actual;Call(g_normal,actual,L"Unknown custom host product");Check(actual.text==L"Unknown custom host product","complete production dictionary loads and preserves unknown custom text");
             Call(g_preview,actual,L"BUILD STRIKE GUNDAM (ENHANCED BEAM RIFLE EQUIP)");
             Check(actual.text==L"BUILD STRIKE GUNDAM (ENHANCED BEAM RIFLE EQUIP)",
@@ -447,6 +534,18 @@ int wmain(int argc,wchar_t** argv)
             Call(g_normal,d,reviewedStock);
             Check(d.text==L"斩击型扎古幻影（伊扎克专用）",
                   "a modern provider can explicitly leave reviewed stock text unowned");
+            {
+                const auto ownedUnitCat = ItemCategoryRecord(1119406, L"OWNED ENGLISH NAME", g_fakeUnitId);
+                setOrigin(SDGO_CONTENT_LOCALIZATION_OWNED,
+                          SDGO_CONTENT_LOCALIZATION_NOT_OWNED);
+                std::wstring out;
+                const std::wstring suffix = L"(1个)";
+                g_concatCode.call(&out, reinterpret_cast<const wchar_t*>(ownedUnitCat.data() + 5), &suffix);
+                Check(out == L"00 指挥官量子型(1个)",
+                      "owned 11xxxxx unit category falls back to unit record primary Chinese name");
+                setOrigin(SDGO_CONTENT_LOCALIZATION_NOT_OWNED,
+                          SDGO_CONTENT_LOCALIZATION_NOT_OWNED);
+            }
             setOrigin(SDGO_CONTENT_LOCALIZATION_OWNED,
                       SDGO_CONTENT_LOCALIZATION_NOT_OWNED);
             Call(g_normal,d,reviewedStock);

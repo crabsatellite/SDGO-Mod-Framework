@@ -2,7 +2,7 @@
 
 [简体中文](shop-localization.zh-CN.md) · [Back to the feature index](../README.md)
 
-`shop_localization` translates shop product names, descriptions, sale options, and unit-preview titles across the shop, capsule, and paint pages (including training units) into Simplified Chinese, and adds Chinese keyword search in the shop. Hangar duplicate-exchange lists and fixed captions from other Mods share the same Chinese names.
+`shop_localization` translates shop product names, descriptions, sale options, activity capsule rewards/dropbox/MyRoom item views, and unit-preview titles across the shop, capsule, and paint pages (including training units) into Simplified Chinese, and adds Chinese keyword search in the shop. Hangar duplicate-exchange lists and fixed captions from other Mods share the same Chinese names.
 
 Prices, currencies, durations and billing never change (rental/permanent labels are handled by [shop rental and Chinese option fix](shop-labels.md); Thai controls and long system prompts use [Chinese native interface text](ui-localization.md); custom unit, weapon and skill names/descriptions travel with their custom-unit content packages).
 

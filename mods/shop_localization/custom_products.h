@@ -43,6 +43,11 @@ inline bool CategoryIdBeforeName(const wchar_t* text,uint32_t* out)
     __try {memcpy(out,reinterpret_cast<const uint8_t*>(text)-5,4);return *out>=1000000&&*out<2400000;}
     __except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
+inline bool UnitRefAfterCategoryName(const wchar_t* text,uint32_t* out)
+{
+    __try {memcpy(out,reinterpret_cast<const uint8_t*>(text)+100,4);return *out>0&&*out<1000000;}
+    __except(EXCEPTION_EXECUTE_HANDLER){return false;}
+}
 inline bool WriteProductArt(
     std::array<uint8_t,kProductBytes>& data,
     const std::array<std::wstring,2>& art)

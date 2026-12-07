@@ -118,6 +118,7 @@ def symbol_fragment():
         "capsule.grid_load_all": ("0x00031E50", "56 8B F1"),
         "capsule.source_formatter": ("0x002EC6D0", "55 8B EC"),
         "capsule.source_format_return": ("0x001EB640", "83 C4 10"),
+        "capsule.activity_format_return": ("0x0039F794", "8B 06 8B"),
     }
     return "\n".join(
         f"[{name}]\nkind=code\nrva={rva}\nexpect={expect}\n"

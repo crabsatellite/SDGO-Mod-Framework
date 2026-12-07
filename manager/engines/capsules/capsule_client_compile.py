@@ -480,7 +480,9 @@ def compile_catalog(catalog, client, lookup, output):
         collection_acquisition=hint['manifest']
         unit_items={key:value for key,value in unit_items.items() if key!='collection_acquisition'}
     _, item_rows = gdt_records(extension_tables['0031'][0])
-    hint_raw, capsule_hints = capsule_acquisition.encode(catalog, item_rows + imported_items)
+    _, activity_rows = gdt_records(extension_tables['0099'][0])
+    hint_raw, capsule_hints = capsule_acquisition.encode(
+        catalog, item_rows + imported_items, activity_rows=activity_rows)
     capsule_hints['unit_catalog_sha256'] = imported_sha
     imported_path=Path(client)/'sdgo/mods/unit_catalog/catalog.bin'
     current_imported_sha=hashlib.sha256(imported_path.read_bytes()).hexdigest() if imported_path.is_file() else None

@@ -473,6 +473,7 @@ bool CaptureOptionalNewcomerFrame(const wchar_t* name) {
 }
 bool captureNativeFrames=false;
 bool unitPagesOnly=false;
+bool verifyActivityCapsuleFixes=false;
 bool activityDrawOnce=false;
 bool testUnitPresentations=false;
 bool unitPresentationDetailOnly=false;
@@ -733,6 +734,8 @@ bool LoadPlan() {
     captureUnitPortraits=GetPrivateProfileIntW(L"settings",L"UnitPortraits",0,
         (sdgo_test::directory+L"\\..\\mods\\game_test_client\\mod.ini").c_str())==1;
     collectionPreviewOnly=GetPrivateProfileIntW(L"settings",L"CollectionPreviewOnly",0,
+        (sdgo_test::directory+L"\\..\\mods\\game_test_client\\mod.ini").c_str())==1;
+    verifyActivityCapsuleFixes=GetPrivateProfileIntW(L"settings",L"VerifyActivityCapsuleFixes",0,
         (sdgo_test::directory+L"\\..\\mods\\game_test_client\\mod.ini").c_str())==1;
     collectionExpectedStatus=GetPrivateProfileIntW(L"settings",L"CollectionExpectedStatus",0,
         (sdgo_test::directory+L"\\..\\mods\\game_test_client\\mod.ini").c_str());
@@ -4181,6 +4184,8 @@ int __cdecl PreviewCollection(const SdgoGameTestContextV1* context) {
     // The full pages suite enters capsules in its currency case. A focused
     // encyclopedia scope must perform that real navigation itself.
     static bool focusedEntry=false;
+    static bool selectorVerified=false,selectorCaptureRequested=false;
+    static uint64_t selectorReadyAt=0;
     if(unitPagesOnly && !focusedEntry) {
         const auto hangar=hangarNavigation.EnsureUnitManagementPage();
         if(hangar==HangarNavigation::kUnbound || hangar>=HangarNavigation::kDownmenuServiceMismatch) {
@@ -4193,6 +4198,41 @@ int __cdecl PreviewCollection(const SdgoGameTestContextV1* context) {
         }
         focusedEntry=navigation==HangarNavigation::kReady;
         return SDGO_GAME_TEST_WAIT;
+    }
+    if(verifyActivityCapsuleFixes && !selectorVerified) {
+        const auto stateBefore=collection.State();
+        if(stateBefore.activity_selected && stateBefore.target_selected && !stateBefore.buy_attempted) {
+            if(!selectorReadyAt)selectorReadyAt=context->elapsed_ms;
+            if(context->elapsed_ms-selectorReadyAt<500)return SDGO_GAME_TEST_WAIT;
+            if(!selectorCaptureRequested) {
+                uint32_t topNumbers[6]{};size_t topCount=0;
+                const bool gotTop=collection.ReadTopOrdinaryActivityDisplayNumbers(topNumbers,6,&topCount);
+                bool consecutive=gotTop && topCount==6;
+                for(size_t i=1;consecutive && i<topCount;++i)
+                    consecutive=topNumbers[i-1]==topNumbers[i]+1 && topNumbers[i]>0;
+                char msg[192];
+                sprintf_s(msg,"activity selector top ordinary numbers count=%u values=%u,%u,%u,%u,%u,%u consecutive=%u",
+                    static_cast<unsigned>(topCount),topNumbers[0],topNumbers[1],topNumbers[2],
+                    topNumbers[3],topNumbers[4],topNumbers[5],consecutive?1u:0u);
+                context->Observe(msg);
+                context->Assert(consecutive,"top ordinary activity capsule machines resolve to consecutive descending numbers");
+                if(!consecutive)return SDGO_GAME_TEST_FAIL;
+                const auto folder=sdgo_test::directory+L"\\visual";
+                CreateDirectoryW(folder.c_str(),nullptr);
+                const auto path=folder+L"\\activity-selector-consecutive.bmp";
+                if(quietGraphics.CapturePending())return SDGO_GAME_TEST_WAIT;
+                if(!quietGraphics.CaptureNextFrame(path.c_str())) {
+                    context->Assert(0,"activity selector screenshot capture starts cleanly");return SDGO_GAME_TEST_FAIL;
+                }
+                selectorCaptureRequested=true;
+                return SDGO_GAME_TEST_WAIT;
+            }
+            const HRESULT capRes=quietGraphics.CaptureFrameResult();
+            if(capRes==E_PENDING)return SDGO_GAME_TEST_WAIT;
+            context->Assert(SUCCEEDED(capRes),"activity selector screenshot frame captured");
+            if(FAILED(capRes))return SDGO_GAME_TEST_FAIL;
+            selectorVerified=true;
+        }
     }
     const auto result=collection.EnsurePreview();const int pending=CollectionResult(context,result);
     if(pending==SDGO_GAME_TEST_FAIL)return pending;
@@ -4208,6 +4248,8 @@ int __cdecl PreviewCollection(const SdgoGameTestContextV1* context) {
     return SDGO_GAME_TEST_PASS;
 }
 int __cdecl DrawCollection(const SdgoGameTestContextV1* context) {
+    static bool rewardVerified=false,rewardCaptureRequested=false;
+    static uint64_t waitStartAt=0,modalReadyAt=0;
     auto state=collection.State();
     auto result=state.buy_attempted?collection.Poll():collection.DrawOnce();
     if(result==CapsuleDrawActions::kResultReady || result==CapsuleDrawActions::kClosingResult)result=collection.CloseResult();
@@ -4226,6 +4268,50 @@ int __cdecl DrawCollection(const SdgoGameTestContextV1* context) {
         return SDGO_GAME_TEST_PASS;
     }
     if(result!=CapsuleDrawActions::kComplete)return SDGO_GAME_TEST_WAIT;
+    if(verifyActivityCapsuleFixes && !rewardVerified) {
+        if(!waitStartAt)waitStartAt=context->elapsed_ms;
+        if(!rewardCaptureRequested) {
+            std::wstring goodsText,optionText;
+            const bool readOk=collection.ReadResultTexts(onboarding.CurrentStarterResultPopup(),goodsText,optionText);
+            if(!readOk && context->elapsed_ms-waitStartAt<10000)return SDGO_GAME_TEST_WAIT;
+            if(readOk) {
+                if(!modalReadyAt)modalReadyAt=context->elapsed_ms;
+                if(context->elapsed_ms-modalReadyAt<600)return SDGO_GAME_TEST_WAIT;
+            }
+            auto hasCjk=[](const std::wstring& s) {
+                return std::any_of(s.begin(),s.end(),[](wchar_t c){return c>=0x3400 && c<=0x9FFF;});
+            };
+            auto hasForeign=[](const std::wstring& s) {
+                return std::any_of(s.begin(),s.end(),[](wchar_t c) {
+                    return (c>=0x0E00 && c<=0x0E7F) || (c>=0xAC00 && c<=0xD7AF) ||
+                           (c>=0x1100 && c<=0x11FF) || (c>=0x3130 && c<=0x318F);
+                });
+            };
+            const bool localized=readOk && hasCjk(goodsText) && !hasForeign(goodsText) &&
+                hasCjk(optionText) && !hasForeign(optionText);
+            char msg[192];
+            sprintf_s(msg,"activity reward popup read=%u goods_len=%u goods_cjk=%u desc_len=%u desc_cjk=%u localized=%u",
+                readOk?1u:0u,static_cast<unsigned>(goodsText.size()),hasCjk(goodsText)?1u:0u,
+                static_cast<unsigned>(optionText.size()),hasCjk(optionText)?1u:0u,localized?1u:0u);
+            context->Observe(msg);
+            context->Assert(localized,"activity capsule REWARD popup renders Simplified Chinese item name and description without Thai/Hangul");
+            if(!localized)return SDGO_GAME_TEST_FAIL;
+            const auto folder=sdgo_test::directory+L"\\visual";
+            CreateDirectoryW(folder.c_str(),nullptr);
+            const auto path=folder+L"\\activity-reward-localized.bmp";
+            if(quietGraphics.CapturePending())return SDGO_GAME_TEST_WAIT;
+            if(!quietGraphics.CaptureNextFrame(path.c_str())) {
+                context->Assert(0,"activity reward screenshot capture starts cleanly");return SDGO_GAME_TEST_FAIL;
+            }
+            rewardCaptureRequested=true;
+            return SDGO_GAME_TEST_WAIT;
+        }
+        const HRESULT capRes=quietGraphics.CaptureFrameResult();
+        if(capRes==E_PENDING)return SDGO_GAME_TEST_WAIT;
+        context->Assert(SUCCEEDED(capRes),"activity reward screenshot frame captured");
+        if(FAILED(capRes))return SDGO_GAME_TEST_FAIL;
+        rewardVerified=true;
+    }
     state=collection.State();
     context->Assert(state.buy_attempted && state.buy_submitted && state.request_opcode==0x05D3 && state.request_size==10 &&
         !state.result_reply_status && state.acknowledgement_opcode==0x09C6 &&

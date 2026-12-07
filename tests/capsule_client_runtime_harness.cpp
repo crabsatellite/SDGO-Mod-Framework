@@ -177,6 +177,25 @@ int wmain(int argc, wchar_t** argv)
         if (capsule_catalog::DisplayMachineNumber(raw) != raw / 100) return 14;
     for (uint32_t raw : {0u, 1u, 2u, 100u, 700u, 990001u, 1990001u, 0xffffffffu})
         if (capsule_catalog::DisplayMachineNumber(raw) != raw) return 15;
+    {
+        if (!capsule_catalog::IsOrdinaryActivityMachineId(18701u) ||
+            capsule_catalog::IsOrdinaryActivityMachineId(990001u) ||
+            capsule_catalog::IsOrdinaryActivityMachineId(1990001u))
+            return 20;
+        constexpr size_t kStride = 0xB3u;
+        std::array<uint8_t, kStride * 4> activityRows{};
+        const std::array<uint32_t, 4> orderedIds{990001u, 21601u, 18501u, 18701u};
+        for (size_t i = 0; i < orderedIds.size(); ++i)
+            std::memcpy(activityRows.data() + i * kStride + 5u, &orderedIds[i], sizeof(uint32_t));
+        const uint8_t* begin = activityRows.data();
+        const uint8_t* end = activityRows.data() + activityRows.size();
+        if (capsule_catalog::ResolveOrdinaryActivityDisplayNumber(begin, end, kStride, 5u, 18701u, 187u) != 1u ||
+            capsule_catalog::ResolveOrdinaryActivityDisplayNumber(begin, end, kStride, 5u, 18501u, 185u) != 2u ||
+            capsule_catalog::ResolveOrdinaryActivityDisplayNumber(begin, end, kStride, 5u, 21601u, 216u) != 3u ||
+            capsule_catalog::ResolveOrdinaryActivityDisplayNumber(begin, end, kStride, 5u, 990001u, 9900u) != 9900u ||
+            capsule_catalog::ResolveOrdinaryActivityDisplayNumber(begin, end, kStride, 5u, 19901u, 199u) != 199u)
+            return 21;
+    }
     if(!bundle.acquisition.units.empty()) {
         std::vector<uint8_t> row(614,0),before;
         const uint32_t unit=*bundle.acquisition.units.begin();

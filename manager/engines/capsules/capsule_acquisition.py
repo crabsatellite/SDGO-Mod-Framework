@@ -59,6 +59,23 @@ def display_number(machine_id, kind):
     return None
 
 
+def ordinary_activity_display_numbers(activity_rows):
+    """Map compiled enabled ordinary activity machines to consecutive 1..N."""
+    numbers = {}
+    ordinal = 0
+    for row in activity_rows or ():
+        if len(row) != 179:
+            raise ValueError('Activity catalog hints require native 179-byte rows')
+        if row[4] != 0:
+            continue
+        mid = struct.unpack_from('<I', row, 5)[0]
+        if display_number(mid, 'activity') is None:
+            continue
+        ordinal += 1
+        numbers[mid] = ordinal
+    return numbers
+
+
 def _ranges(numbers):
     numbers = sorted(set(numbers))
     ranges = []
@@ -90,8 +107,10 @@ def _source_text(values):
     return '；'.join(parts), brief
 
 
-def encode(catalog, item_rows):
+def encode(catalog, item_rows, *, activity_rows=None):
     """Use active pools, including every unit reward, without reading player state."""
+    activity_numbers = (ordinary_activity_display_numbers(activity_rows)
+                        if activity_rows is not None else None)
     categories = {}
     for row in item_rows:
         if len(row) != 614:
@@ -108,7 +127,8 @@ def encode(catalog, item_rows):
         if type(unit) is not int or not 0 < unit <= 9999999:
             raise ValueError('Capsule acquisition unit identity is invalid')
         mid = machine['id']
-        number = display_number(mid, kind)
+        number = (activity_numbers.get(mid) if kind == 'activity' and activity_numbers is not None
+                  else display_number(mid, kind))
         name = str(machine.get('name', '')).strip()
         # Pinned/legacy IDs are identities, never player-facing machine numbers.
         if number is None and not name:

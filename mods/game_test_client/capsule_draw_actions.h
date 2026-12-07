@@ -6,9 +6,11 @@
 #include <cstdint>
 #include <cstring>
 #include <cwchar>
+#include <string>
 #include <vector>
 
 #include "native_actions.h"
+#include "../../support/capsule_registry/capsule_display_number.h"
 
 // Drives one collection-capsule draw through the shipped capsule UI.
 //
@@ -95,6 +97,55 @@ public:
         return true;
     }
     Target ExpectedTarget() const {return {expectedMachine_,expectedPrice_,expectedCurrency_};}
+
+    bool ReadTopOrdinaryActivityDisplayNumbers(
+        uint32_t* numbers, size_t maxCount, size_t* outCount) const
+    {
+        if (outCount) *outCount = 0;
+        if (!bound_ || !numbers || !maxCount || !outCount) return false;
+        __try {
+            void* machine = nullptr;
+            if (ResolveService(L"roommgr", machineVtable_, &machine) != kServiceMatched || !machine)
+                return false;
+            const auto* bytes = static_cast<const uint8_t*>(machine);
+            const auto* begin = *reinterpret_cast<const uint8_t* const*>(bytes + kActivityBegin);
+            const auto* end = *reinterpret_cast<const uint8_t* const*>(bytes + kActivityEnd);
+            if (!begin || !end || end < begin || (end - begin) % kActivityStride != 0)
+                return false;
+            const size_t slots = static_cast<size_t>(end - begin) / kActivityStride;
+            if (!slots || slots > kMaximumActivitySlots) return false;
+            size_t count = 0;
+            for (size_t i = 0; i < slots && count < maxCount; ++i) {
+                const uint32_t mid = ReadU32(begin + i * kActivityStride + kMachineIdOffset);
+                if (!capsule_catalog::IsOrdinaryActivityMachineId(mid))
+                    continue;
+                numbers[count++] = capsule_catalog::ResolveOrdinaryActivityDisplayNumber(
+                    begin, end, kActivityStride, kMachineIdOffset, mid, mid / 100u);
+            }
+            *outCount = count;
+            return count > 0;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            if (outCount) *outCount = 0;
+            return false;
+        }
+    }
+
+    bool ReadResultTexts(void* modal, std::wstring& goodsText, std::wstring& optionText) const
+    {
+        goodsText.clear();
+        optionText.clear();
+        if (!bound_ || !modal) return false;
+        __try {
+            void* root = *reinterpret_cast<void* const*>(static_cast<const uint8_t*>(modal) + 0x50u);
+            if (!root) return false;
+            return ReadStaticControlText(root, L"GoodsStatic", goodsText) &&
+                   ReadStaticControlText(root, L"GoodsOptionStatic", optionText);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            goodsText.clear();
+            optionText.clear();
+            return false;
+        }
+    }
 
     struct Observation
     {
@@ -1633,6 +1684,29 @@ private:
                 source,
                 sizeof(value));
         return value;
+    }
+
+    bool ReadStaticControlText(void* root, const wchar_t* name, std::wstring& out) const
+    {
+        out.clear();
+        void* control = FindControl(root, name, 3u);
+        if (!control) return false;
+        __try {
+            const auto* str = static_cast<const uint8_t*>(control) + 0x21Cu;
+            const uint32_t size = *reinterpret_cast<const uint32_t*>(str + kNativeStringSize);
+            const uint32_t capacity = *reinterpret_cast<const uint32_t*>(str + kNativeStringCapacity);
+            if (!size || size > capacity || size > 512u || (capacity < 8u && size > 7u))
+                return false;
+            const wchar_t* ptr = capacity < 8u
+                ? reinterpret_cast<const wchar_t*>(str)
+                : *reinterpret_cast<wchar_t* const*>(str);
+            if (!ptr) return false;
+            out.assign(ptr, size);
+            return out.find(L'\0') == std::wstring::npos;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            out.clear();
+            return false;
+        }
     }
 
     static void* __fastcall ObserveDialogClone(

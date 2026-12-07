@@ -1,7 +1,7 @@
 #pragma once
 // Audited display callers only. Prices, sprite setup, chat, and record mutation are excluded.
 namespace sdgo::shop_localization {
-enum class Operation { Assign, Copy };
+enum class Operation { Assign, Copy, ConcatPrefix };
 struct ReturnSite { const char* name; bool option; bool product; Operation operation; };
 inline constexpr ReturnSite kSites[] = {
     // First buy/gift option dialogs; the later confirm page has separate callers.
@@ -59,5 +59,18 @@ inline constexpr ReturnSite kSites[] = {
     {"shop_localization.call.009E56A5", false, false, Operation::Copy},
     {"shop_localization.call.009E575C", false, false, Operation::Assign},
     {"shop_localization.call.009E584D", false, false, Operation::Assign},
+    // Activity capsule reward popup, reply, dropbox, and MyRoom item views.
+    {"shop_localization.call.007A2AEE", false, false, Operation::ConcatPrefix},
+    {"shop_localization.call.007A2C3D", false, false, Operation::Assign},
+    {"shop_localization.call.0078FD98", false, false, Operation::Assign},
+    {"shop_localization.call.0057EF85", false, false, Operation::Assign},
+    {"shop_localization.call.0057EFE2", false, false, Operation::Assign},
+    {"shop_localization.call.0057F042", false, false, Operation::Assign},
+    {"shop_localization.call.00972564", false, false, Operation::Assign},
+    {"shop_localization.call.009725D1", false, false, Operation::Assign},
+    {"shop_localization.call.0097E982", false, false, Operation::Assign},
+    {"shop_localization.call.0097EB51", false, false, Operation::Assign},
+    {"shop_localization.call.0097EC51", false, false, Operation::Assign},
+    {"shop_localization.call.0097F167", false, false, Operation::Assign},
 };
 } // namespace sdgo::shop_localization
