@@ -378,7 +378,7 @@ void ApplyNativeDetails() noexcept {
             const auto slot=Read<std::uint16_t>(record.data(),4);
             const auto uid=Read<std::uint64_t>(record.data(),8);
             if (Read<std::uint8_t>(info,0x20)!=1 || !Read<std::uint32_t>(info,4) ||
-                capacity<1 || capacity>1200 || !slot || slot>capacity || g_inventory_sync.HasFull(uid)) continue;
+                capacity<1 || capacity>static_cast<int>(kMaxExpandedHangarSlots) || !slot || slot>capacity || g_inventory_sync.HasFull(uid)) continue;
             std::uint8_t brief[25]{};
             g_brief(info,brief,slot);
             const auto existing=Read<std::uint64_t>(brief,4);
@@ -546,7 +546,7 @@ bool SnapshotUnitsUnsafe(std::vector<UnitSnapshot>* output) {
     auto* info = *g_unit_info;
     if (Read<std::uint8_t>(info, 0x20) != 1) return false;
     const int capacity = Read<int>(info, 0x0C);
-    if (capacity <= 0 || capacity > 1200) return false;
+    if (capacity <= 0 || capacity > static_cast<int>(kMaxExpandedHangarSlots)) return false;
     const auto active = Read<std::uint16_t>(*g_profile, 0x1AD);
 
     output->clear();
@@ -633,7 +633,7 @@ void LogUnavailableUnit(std::uint64_t uid) noexcept {
         if (!g_unit_info || !*g_unit_info || !g_brief || !g_full) return;
         auto* info=*g_unit_info;
         const int capacity=Read<int>(info,0x0C);
-        if (capacity<1 || capacity>1200) return;
+        if (capacity<1 || capacity>static_cast<int>(kMaxExpandedHangarSlots)) return;
         for (int slot=1;slot<=capacity;++slot) {
             std::uint8_t brief[25]{};
             g_brief(info,brief,static_cast<std::uint16_t>(slot));
@@ -677,7 +677,7 @@ bool FindOwnedUnitUnsafe(
     auto* info = *g_unit_info;
     if (Read<std::uint8_t>(info, 0x20) != 1) return false;
     const int capacity = Read<int>(info, 0x0C);
-    if (capacity <= 0 || capacity > 1200) return false;
+    if (capacity <= 0 || capacity > static_cast<int>(kMaxExpandedHangarSlots)) return false;
     for (int slot = 1; slot <= capacity; ++slot) {
         UnitSnapshot candidate;
         g_full(
@@ -729,7 +729,7 @@ bool OwnBriefContains(std::uint64_t uid) noexcept {
         if (!uid || !g_unit_info || !*g_unit_info || !g_brief) return false;
         auto* info=*g_unit_info;
         const int capacity=Read<int>(info,0x0C);
-        if (Read<std::uint8_t>(info,0x20)!=1 || capacity<1 || capacity>1200) return false;
+        if (Read<std::uint8_t>(info,0x20)!=1 || capacity<1 || capacity>static_cast<int>(kMaxExpandedHangarSlots)) return false;
         for (int slot=1;slot<=capacity;++slot) {
             std::uint8_t brief[25]{};g_brief(info,brief,static_cast<std::uint16_t>(slot));
             if (Read<std::uint32_t>(brief) && Read<std::uint64_t>(brief,4)==uid) return true;
@@ -1643,7 +1643,7 @@ void PumpGiftPicker() {
     auto* pager=ResolveService(L"UnitIndexingPage",g_management_pager_vtable);
     if (!pager || !g_management_page_change || !g_unit_info || !*g_unit_info) return;
     const int capacity=Read<int>(*g_unit_info,0xC);
-    if (capacity<1 || capacity>1200) return;
+    if (capacity<1 || capacity>static_cast<int>(kMaxExpandedHangarSlots)) return;
     for (int slot=1;slot<=capacity;++slot) {
         std::uint8_t brief[25]{};g_brief(*g_unit_info,brief,static_cast<std::uint16_t>(slot));
         if (Read<std::uint64_t>(brief,4)!=g_picker_target_uid) continue;
@@ -2589,7 +2589,7 @@ void PumpOwnedUnitProvenance() {
     auto* pager=ResolveService(L"UnitIndexingPage",g_management_pager_vtable);
     if (!pager || !g_management_page_change) return;
     const int capacity=Read<int>(*g_unit_info,0xC);
-    if (capacity<1 || capacity>1200) return;
+    if (capacity<1 || capacity>static_cast<int>(kMaxExpandedHangarSlots)) return;
     for (int slot=1;slot<=capacity;++slot) {
         std::uint8_t brief[25]{};g_brief(*g_unit_info,brief,static_cast<std::uint16_t>(slot));
         if (Read<std::uint64_t>(brief,4)!=g_provenance_target_uid) continue;

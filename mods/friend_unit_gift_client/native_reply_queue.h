@@ -36,6 +36,11 @@ private:
     std::uint32_t dropped_=0;
 };
 
+inline constexpr std::uint16_t kMaxExpandedHangarSlots = 6000;
+inline constexpr bool ValidExpandedSlot(std::uint16_t slot) noexcept {
+    return slot > 0 && slot <= kMaxExpandedHangarSlots;
+}
+
 // The normal 0x0699 detail reply carries the authentic packed 153-byte unit
 // at offset 14. Stock handlers only synchronize it on the active hangar page.
 // Retain only our outstanding read and let the UI thread call the same native
@@ -53,7 +58,7 @@ public:
         const auto* record=packet+14;
         const auto uid=wire::Read64(record+8);
         const auto slot=wire::Read16(record+4);
-        if (!wire::Read32(record) || !uid || !slot || slot>1200) return false;
+        if (!wire::Read32(record) || !uid || !ValidExpandedSlot(slot)) return false;
         AcquireSRWLockExclusive(&lock_);
         const bool matches=session_ && uid_ && uid_==uid;
         if (matches) { std::memcpy(record_.data(),record,record_.size());queued_=true; }

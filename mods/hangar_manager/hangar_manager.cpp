@@ -82,6 +82,10 @@ size_t g_gbIndex=0;
 Snapshot g_gbBefore;
 Kind g_scanReward=Kind::GB;
 int g_keep=2,g_maxSlots=6000;
+constexpr int kLegacyDefaultMaxSlots=1200;
+int NormalizeMaxSlots(int configured) {
+    return configured==kLegacyDefaultMaxSlots?static_cast<int>(live::kMaxSlots):configured;
+}
 DWORD g_interval=150,g_timeout=10000;
 ULONGLONG g_nextTick=0,g_nextSend=0,g_scanSent=0;
 uint64_t g_detailPending=0;
@@ -168,12 +172,18 @@ void SnapshotUnsafe(Snapshot* s) {
     }
     Validate(*s);
 }
-bool GuardSnapshot(Snapshot* out) {
+bool GuardSnapshot(Snapshot* out,std::string* reason=nullptr) {
     __try {SnapshotUnsafe(out);return true;}
-    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION || GetExceptionCode()==EXCEPTION_IN_PAGE_ERROR?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH){return false;}
+    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION || GetExceptionCode()==EXCEPTION_IN_PAGE_ERROR?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH){
+        if(reason)*reason="memory fault reading hangar snapshot";
+        return false;
+    }
 }
-bool GetSnapshot(Snapshot& out) {
-    try {return GuardSnapshot(&out);}catch(const std::exception&){return false;}
+bool GetSnapshot(Snapshot& out,std::string* reason=nullptr) {
+    try {return GuardSnapshot(&out,reason);}catch(const std::exception& e){
+        if(reason)*reason=e.what();
+        return false;
+    }
 }
 bool SendUnsafe(const uint8_t* bytes,int size) {
     if(!VisibleUnsafe())return false;
@@ -299,7 +309,15 @@ void Preview(Plan p) {
 void BeginScan(Kind reward) {
     if(Busy())return;
     if(g_needsRelog){Status(L"上一笔状态尚未确认，请重新登录后再操作。");return;}
-    Snapshot s;if(!GetSnapshot(s)){Status(L"请打开机库后重试；当前机库数据尚未就绪。");return;}
+    Snapshot s;std::string reason;
+    if(!GetSnapshot(s,&reason)){
+        g_api->Log(g_mod,SDGO_LOG_WARN,"duplicate preview unavailable: %s",reason.empty()?"unknown":reason.c_str());
+        if(reason=="unsupported slot capacity")
+            Status(L"当前机库槽位超出客户端读取上限，请检查 MaxSlots 配置。");
+        else
+            Status(L"请打开机库后重试；当前机库数据尚未就绪。");
+        return;
+    }
     if(reward==Kind::GB) {
         g_scanReward=reward;g_scanning=false;g_detailPending=0;
         Preview(GBPreview(s,g_rules,g_keep,g_includeHighLevel));return;
@@ -846,9 +864,13 @@ SDGO_MOD_ENTRY {
 
     bool bound=Bind(g_slotClear,"hangar.slot_clear") && Bind(g_view,"hangar.view_list") && Bind(g_redraw,"hangar.redraw") && Bind(g_info,"hangar.info_global") && Bind(g_profile,"hangar.profile_global") && Bind(g_brief,"hangar.brief") && Bind(g_full,"hangar.full") && Bind(g_session,"hangar.session") && Bind(g_send,"net.send_packet") && Bind(g_app,"game.app");
     if(!bound)return 0;
-    g_keep=api->SettingInt(mod,"KeepCopies",2);g_maxSlots=api->SettingInt(mod,"MaxSlots",6000);
+    g_keep=api->SettingInt(mod,"KeepCopies",2);
+    const int configuredMaxSlots=api->SettingInt(mod,"MaxSlots",6000);
     int interval=api->SettingInt(mod,"RequestIntervalMs",150),timeout=api->SettingInt(mod,"ReplyTimeoutMs",10000);
-    if(g_keep<1 || g_keep>20 || g_maxSlots<1 || g_maxSlots>65535 || interval<50 || interval>10000 || timeout<1000 || timeout>60000)return 0;
+    if(g_keep<1 || g_keep>20 || configuredMaxSlots<1 || configuredMaxSlots>65535 || interval<50 || interval>10000 || timeout<1000 || timeout>60000)return 0;
+    g_maxSlots=NormalizeMaxSlots(configuredMaxSlots);
+    if(configuredMaxSlots==kLegacyDefaultMaxSlots && g_maxSlots!=configuredMaxSlots)
+        api->Log(mod,SDGO_LOG_INFO,"upgraded legacy MaxSlots=1200 to %d for expanded hangar compatibility",g_maxSlots);
     g_interval=static_cast<DWORD>(interval);g_timeout=static_cast<DWORD>(timeout);g_sortAfter=api->SettingInt(mod,"SortAfterExchange",1)!=0;
     g_includeHighLevel=api->SettingInt(mod,"IncludeHighLevel",0)!=0;
     char rules[256]={};api->SettingString(mod,"RulesFile","units.tsv",rules,sizeof(rules));

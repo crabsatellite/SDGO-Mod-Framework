@@ -94,7 +94,7 @@ private:
         if (!bindings_.info || !*bindings_.info || !bindings_.brief || !bindings_.full || !bindings_.erase) return false;
         const auto* info = *bindings_.info;
         const auto capacity = Read<std::uint32_t>(info,0x0C);
-        return Read<std::uint8_t>(info,0x20)==1 && capacity>0 && capacity<=1200 &&
+        return Read<std::uint8_t>(info,0x20)==1 && capacity>0 && capacity<=6000 &&
                Read<std::uint32_t>(info,4)>=(capacity+35)/36;
     }
     bool Ready() const noexcept {
@@ -137,7 +137,7 @@ private:
     void ChangedNow() noexcept {if (bindings_.changed) bindings_.changed(bindings_.user);}
     Bindings bindings_{};
     std::uint64_t session_=0,removal_=0,pending_=0,sent_at_=0,last_added_=0,last_removed_=0;
-    std::array<std::uint64_t,1200> details_{};
+    std::array<std::uint64_t,6000> details_{};
     std::size_t read_=0,count_=0;
     unsigned attempts_=0;
     Error error_=Error::none;

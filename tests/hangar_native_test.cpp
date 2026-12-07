@@ -370,5 +370,21 @@ int main(){
     assert(SdgoHangarGameTestGetSnapshotV1(&duplicateReply) && duplicateReply.reply_sequence==1);
     SetEnvironmentVariableA("SDGO_GAME_TEST_RUN",nullptr);
     SetEnvironmentVariableA("SDGO_GAME_TEST_ROLE",nullptr);
+
+    // Expanded hangars (>1200 slots) must work when upgrading legacy MaxSlots=1200 configs.
+    assert(NormalizeMaxSlots(1200)==6000 && NormalizeMaxSlots(500)==500);
+    fixture::Setup();page_fixture::Setup(fixture::grid.data());
+    assert(g_ui.Attach(fixture::grid.data(),page_fixture::Bind()));
+    g_maxSlots=NormalizeMaxSlots(1200);
+    fixture::Put(fixture::info.data(),0x0C,1362);
+    assert(LiveCapacity()==1362);
+    {
+        Snapshot expanded;
+        assert(GetSnapshot(expanded) && expanded.capacity==1362);
+    }
+    BeginScan(Kind::GB);
+    assert(g_hasPreview);
+    g_ui.Detach();
+
     std::cout<<"HANGAR NATIVE ADAPTER FIXTURE PASSED (production snapshot, sends, native acknowledgements, GB/item, detail freshness, logout, hidden/battle gates)\n";
 }

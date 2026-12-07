@@ -433,6 +433,35 @@ class ReconstructedCapsuleCardTests(unittest.TestCase):
         self.assertNotEqual(assets.card(42, 0).getpixel((90, 45)),
                             (1, 2, 3, 255))
 
+    def test_rejects_capsule_card_sprites_as_unit_art_lookup(self):
+        import json
+        import struct
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            client = Path(td) / "client"
+            client.mkdir()
+            (client / "GPackData.zdx").write_bytes(struct.pack("<6I", 1, 512, 0, 0, 0, 0))
+            (client / "GPackData.zpk").write_bytes(b"")
+            bad_lookup = Path(td) / "capsule_spr_lookup.json"
+            bad_lookup.write_text(
+                json.dumps({"capsules": {"42": ["sprs\\30000.spr", "sprs\\30001.spr"]}}),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "Capsule sprite lookup"):
+                Assets(client, bad_lookup, {"units": []})
+
+        assets = self.assets(grade="BR", subgrade=4)
+        card_sprite = standalone_sprite("txrs\\legacy-0.txr", 183, 107)
+        assets.lookup["42"] = ["sprs\\legacy-0.spr", "sprs\\legacy-1.spr"]
+        assets.reader.read_resource = lambda _path: card_sprite
+        with self.assertRaisesRegex(ValueError, "Capsule card sprite cannot be used"):
+            assets.card(42, 0)
+        assets_portrait = self.assets(grade="BR", subgrade=4)
+        assets_portrait.lookup["42"] = ["sprs\\legacy-0.spr", "sprs\\legacy-1.spr"]
+        assets_portrait.reader.read_resource = lambda _path: card_sprite
+        with self.assertRaisesRegex(ValueError, "Capsule card sprite cannot be used"):
+            Assets.portrait(assets_portrait, 42, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

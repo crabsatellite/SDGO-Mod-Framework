@@ -74,7 +74,7 @@
 - **容量越界防护与 SQL 审计：** 整理事务只更新 `tbl_UserUnits.UserUnitSlotNumber`，并将已登记容量按 6 格档位补到容纳现有机体的最小值（上限 `6000`），避免旧方式导入机体超出 `24 + ExpandSlotCount` 时导致原生登录槽位写入越界。安装服务端通道时还会加入跨账号删除防护触发器：禁止单条 SQL `DELETE` 删除多个 `AccountNumber` 的机体，并在同一事务中将允许删除的完整原始机体行、UTC 时间及受限长度的 SQL 会话/应用/主机信息写入专用审计表。
 - **道具回收协议：** 沿用原生拆解 `0x06D2`（19 字节，奖励选择 `1` 为 GB、`2` 为道具）和详情 `0x078B`（14 字节），按 `UserUnitNumber` 逐台处理。
 - **批量拆解遮罩保护（`1323.uir`）：** 监控 `CServiceModalIndexingPopup::InitUnitDestroyDlg` 与 `OnUIEvent`，在确认窗未能压栈或提前返回时自动隐藏异常残留的黑色 `BGIcon` 遮罩层。
-- **开发者设置（`mod.ini`，打开「开发者选项」后可见）：** `RequestIntervalMs`（`150`，`50–10000`）、`ReplyTimeoutMs`（`10000`，`1000–60000`）、`MaxSlots`（`6000`，`1–65535`）、`RulesFile`（`units.tsv`）。
+- **开发者设置（`mod.ini`，打开「开发者选项」后可见）：** `RequestIntervalMs`（`150`，`50–10000`）、`ReplyTimeoutMs`（`10000`，`1000–60000`）、`MaxSlots`（`6000`，`1–65535`；旧默认值 `1200` 将自动兼容提升至 `6000`）、`RulesFile`（`units.tsv`）。
 - **构建与测试：**
   ```powershell
   cmake -S . -B build/hangar -G "Visual Studio 17 2022" -A Win32

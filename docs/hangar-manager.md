@@ -73,7 +73,7 @@ Example `units.tsv` rows (tab-separated):
 - **Capacity safety & SQL guard:** Sorting updates only `tbl_UserUnits.UserUnitSlotNumber` and expands registered capacity in 6-slot blocks up to `6000` (preventing native login slot-writer overflow when imported units exceed `24 + ExpandSlotCount`). The server installer also adds a deletion guard trigger rejecting any SQL `DELETE` statement spanning more than one `AccountNumber` and logging full deleted unit rows plus bounded SQL session/app/host metadata to a dedicated audit table within the caller's transaction.
 - **Dismantle warning dimmer guard (`1323.uir`):** Also guards `CServiceModalIndexingPopup::InitUnitDestroyDlg` and `OnUIEvent` so the native black `BGIcon` overlay never remains stuck on screen when pushing the confirmation modal fails or aborts early.
 - **Item exchange protocol:** Uses native dismantle `0x06D2` (19 bytes; reward `1` = GB, `2` = item) and detail `0x078B` (14 bytes) addressed by `UserUnitNumber`.
-- **Developer settings (`mod.ini`, shown under `开发者选项`):** `RequestIntervalMs` (`150`, `50–10000`), `ReplyTimeoutMs` (`10000`, `1000–60000`), `MaxSlots` (`6000`, `1–65535`), `RulesFile` (`units.tsv`).
+- **Developer settings (`mod.ini`, shown under `开发者选项`):** `RequestIntervalMs` (`150`, `50–10000`), `ReplyTimeoutMs` (`10000`, `1000–60000`), `MaxSlots` (`6000`, `1–65535`; legacy default `1200` is automatically upgraded to `6000`), `RulesFile` (`units.tsv`).
 - **Build & test:**
   ```powershell
   cmake -S . -B build/hangar -G "Visual Studio 17 2022" -A Win32

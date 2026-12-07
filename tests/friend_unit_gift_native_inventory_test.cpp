@@ -55,7 +55,11 @@ int main(){
        "UI-thread handoff preserves every byte including acquired date and equipped parts");
  Check(!details.Pop(10,&copied) && !details.Observe(detail_packet.data(),detail_packet.size()),
        "a completed read cannot replay its native cache write");
- details.Expect(10,detail_uid);Put<std::uint16_t>(detail_packet.data()+14,4,1201);
+ details.Expect(10,detail_uid);
+ Put<std::uint16_t>(detail_packet.data()+14,4,1362);
+ Check(details.Observe(detail_packet.data(),detail_packet.size()),"expanded hangar target up to 6000 slots is accepted");
+ details.Expect(10,detail_uid);
+ Put<std::uint16_t>(detail_packet.data()+14,4,6001);
  Check(!details.Observe(detail_packet.data(),detail_packet.size()),"an out-of-capacity native target is rejected");
  sdgo::friend_unit_gift::client::NativeReplyQueue queue;
  std::array<std::uint8_t,kCarrierBytes> reply{};

@@ -207,6 +207,8 @@ class Assets:
         defaults = artwork_references(catalog)
         source = (dict(lookup) if isinstance(lookup,dict)
                   else read_json(lookup) if lookup is not None else {})
+        if "capsules" in source and "units" not in source:
+            raise ValueError("Capsule sprite lookup cannot be used as unit sprite lookup")
         if "units" in source:
             if source.get("zdx_sha256") != self.reader.index_hash:
                 raise ValueError("Unit sprite lookup does not match client index")
@@ -341,12 +343,23 @@ class Assets:
             image = image.resize((frame["width"], frame["height"]), Image.Resampling.LANCZOS)
         return image
 
+    @staticmethod
+    def _reject_card_dimension_unit_art(uid, sprite_path, width, height):
+        if 181 <= width <= 183 and 107 <= height <= 109:
+            raise ValueError(
+                f"Capsule card sprite cannot be used as source unit art for unit {uid}: "
+                f"{sprite_path} is {width}x{height}")
+
     def portrait(self, uid, variant=0):
         if self.units[uid].get('unit_import'): return imported_art(self.units[uid])
         paths = self._sprite_pair(self.lookup, uid, "unit_sprites")
         if not paths:
             raise ValueError(f"No source portrait for unit {uid}")
-        return self.sprite(paths[min(variant, len(paths) - 1)])
+        chosen_path = paths[min(variant, len(paths) - 1)]
+        frame = sprite_frame(self.reader.read_resource(chosen_path))
+        self._reject_card_dimension_unit_art(
+            uid, chosen_path, frame["width"], frame["height"])
+        return self.sprite(chosen_path)
 
     def card_provenance(self, uid):
         unit = self.units[uid]
@@ -386,8 +399,11 @@ class Assets:
         paths = self._sprite_pair(self.lookup, uid, "unit_sprites")
         if not paths:
             raise ValueError(f"No source unit art for capsule card {uid}")
+        chosen_path = paths[min(variant, len(paths) - 1)]
         frame = sprite_frame(
-            self.reader.read_resource(paths[min(variant, len(paths) - 1)]))
+            self.reader.read_resource(chosen_path))
+        self._reject_card_dimension_unit_art(
+            uid, chosen_path, frame["width"], frame["height"])
         image = self.texture(frame["texture"])
         u0, v0, u1, v1 = frame["uv"]
         bounds = (round(u0 * image.width), round(v0 * image.height),
