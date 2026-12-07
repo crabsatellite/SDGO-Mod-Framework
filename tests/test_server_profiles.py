@@ -372,6 +372,33 @@ class Profiles(unittest.TestCase):
         self.assertEqual(transport['commit'],commit);self.assertEqual(imported,published)
         self.assertEqual(sum(call.args[1][0]=='fetch'for call in git.call_args_list),1)
 
+    def test_git_ref_certificate_skips_repeat_fetch_when_remote_commit_matches(self):
+        import shutil,subprocess
+        uri='git+https://owner.invalid/profile.git#content'
+        published={**self.source,'feeds':[uri,'https://backup.invalid/server-profile.json']}
+        storage.atomic(self.repo/'profile-source.json',storage.json_bytes(published));self.commit_all()
+        commit=self.git('rev-parse','HEAD');cache=self.controller.cache/'git'/updates.digest(uri.encode())
+        shutil.copytree(self.repo/'.git',cache)
+        subprocess.check_call(['git','-C',str(cache),'remote','add','origin','https://owner.invalid/profile.git'],stdout=subprocess.DEVNULL)
+        (cache/'FETCH_HEAD').write_text(commit+'\n',encoding='ascii')
+        real_git=self.controller.git
+        calls=[]
+        def fake_git(repository,args,input=None,output=None):
+            calls.append(list(args))
+            if args[:1]==['ls-remote']:
+                return (commit+'\trefs/heads/content\n').encode('ascii')
+            return real_git(repository,args,input=input,output=output)
+        with patch.object(self.controller,'git',side_effect=fake_git):
+            raw1,transport1=p.read(self.controller,uri,p.MANIFEST,16*1024*1024)
+            calls.clear()
+            raw2,transport2=p.read(self.controller,uri,p.MANIFEST,16*1024*1024)
+        self.assertEqual(transport1['commit'],commit)
+        self.assertEqual(transport2['commit'],commit)
+        self.assertEqual(raw1,raw2)
+        self.assertTrue((cache/p.REF_CERTIFICATE).is_file())
+        self.assertEqual(sum(a[:1]==['fetch'] for a in calls),0)
+        self.assertEqual(sum(a[:1]==['ls-remote'] for a in calls),1)
+
     def test_framework_program_selection_does_not_install_unselected_mods(self):
         catalog_path=Path(self.framework['bundle'])/'client/sdgo/catalog.json';catalog=storage.read_json(catalog_path)
         other={**catalog['mods'][0],'id':'unused'};catalog['mods'].append(other);catalog_path.write_bytes(storage.json_bytes(catalog))

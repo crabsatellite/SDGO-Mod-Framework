@@ -367,7 +367,7 @@ class ClientRuntime:
                 self.operation_context.in_git=True
                 try:
                     result=run(
-                        ['git','-C',str(repository),*prefix,*arguments],cwd=repository,timeout=None if network else 1200 if output is not None or args[:1]==['cat-file']else 120,
+                        ['git','-C',str(repository),*prefix,*arguments],cwd=repository,timeout=None if network else 1200 if output is not None or args[:1]in(['cat-file'],['commit'])else 120,
                         stop=self.operation_stop,env=git_source.environment(),input=input,output=output,**({'progress':self.git_progress,'poll':poll_pack}if fetching else{}))
                 finally:self.operation_context.in_git=False
                 if self.should_yield():raise InterruptedError('常规同步在安全边界让位于游戏启动')

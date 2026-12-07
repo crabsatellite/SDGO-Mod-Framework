@@ -13,6 +13,7 @@ SHARED=runtime_layers.SHARED
 CONTENT_PREFIX='content/'
 HASH=re.compile('[0-9a-f]{64}')
 ID=re.compile('[0-9a-f]{32}')
+OID=re.compile('[0-9a-f]{40}')
 FORBIDDEN_SUFFIXES={'.exe','.dll','.asi','.sql','.mdf','.ldf','.ndf','.pdb','.dmp','.log','.bak'}
 BASE_NAMES={'GOnline.exe','GPackData.zpk','GPackData.zdx','config.xml','d3d9.dll','winmm.dll','sdgo/core.dll','sdgo/catalog.json'}
 SECRET_KEYS={'password','passwd','pwd','username','token','secret','apikey','privatekey','birthdays','birthdaypeople','birthdayplayers','accountprofiles','savedaccount','savedpassword','savedaccounts','loginaccount','loginpassword'}
