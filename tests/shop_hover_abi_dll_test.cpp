@@ -260,7 +260,7 @@ int wmain(int argc, wchar_t** argv) {
         Check(
             g_hoverHooks == 2 && g_hover && g_hoverAlt,
             "actual DLL installs both native product hover hooks");
-        Check(g_hookCount == 16, "custom display profile installs the complete production hook set");
+        Check(g_hookCount == 17, "custom display profile installs the complete production hook set");
 
         std::array<std::uint8_t, 0x80> firstOwner{};
         sdgo::shop::Option option{};

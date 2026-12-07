@@ -895,6 +895,28 @@
       "section": "settings",
       "audience": "developer",
       "activation": "restart_required"
+    },
+    {
+      "id": "verify_activity_capsule_fixes",
+      "key": "VerifyActivityCapsuleFixes",
+      "label": "检查活动扭蛋机编号与奖励汉化（测试任务）",
+      "type": "boolean",
+      "default": false,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "developer",
+      "activation": "restart_required"
+    },
+    {
+      "id": "newcomer_damage_witness",
+      "key": "NewcomerDamageWitness",
+      "label": "要求记录 32 位新手保护血量真实受击（测试任务）",
+      "type": "boolean",
+      "default": false,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "developer",
+      "activation": "restart_required"
     }
   ],
   "presentation": "configurable",
