@@ -51,12 +51,17 @@ class ActivityPriority(unittest.TestCase):
         self.assertEqual(result['gdt'],again['gdt'])
         self.assertEqual(result['ownership'],again['ownership'])
 
-    def test_pinning_preserves_existing_owned_tail_order(self):
+    def test_pinning_pins_collection_and_sorts_owned_tail_by_machine_id(self):
         collection=client._make_activity_row(bytes(179),145001,990001,100000)
         tail=[activity_row(1,9601,'sprs/60000.spr'),activity_row(2,9401,'sprs/60001.spr')]
         rows,_=client.pin_collection_activity_rows([collection,*tail],movable_machine_ids={9601,9401})
         self.assertEqual([9601,9401,990001],[struct.unpack_from('<I',row,5)[0] for row in rows])
-        self.assertEqual([row[4:] for row in tail],[row[4:] for row in rows[:2]])
+        rows,order=client.sort_owned_activity_rows(rows,movable_machine_ids={9601,9401})
+        self.assertEqual('sorted',order['action'])
+        self.assertEqual([9401,9601,990001],[struct.unpack_from('<I',row,5)[0] for row in rows])
+        self.assertEqual([145001,145002,145003],[struct.unpack_from('<I',row,0)[0] for row in rows])
+        self.assertEqual(tail[1][4:],rows[0][4:])
+        self.assertEqual(tail[0][4:],rows[1][4:])
 
 
 if __name__=='__main__':unittest.main()

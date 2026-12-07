@@ -612,6 +612,62 @@ def pin_collection_activity_rows(rows, *, movable_machine_ids=()):
                  'foreign_rows_preserved':True,'only_grid_ids_changed':True}
 
 
+def _is_verified_collection_row(row):
+    if _activity_sprite(row).replace('\\','/').lower() != COLLECTION_SPRITE.replace('\\','/').lower():
+        return False
+    machine_id = struct.unpack_from('<I', row, 5)[0]
+    grid_id = struct.unpack_from('<I', row, 0)[0]
+    price = struct.unpack_from('<I', row, 15)[0]
+    return _owned_activity_machine(row, machine_id) and row == _make_activity_row(row, grid_id, machine_id, price)
+
+
+def sort_owned_activity_rows(rows, *, movable_machine_ids=()):
+    """Sort trailing caller-owned ordinary activity rows ascending by machine_id.
+
+    Foreign rows before the owned tail remain byte-exact, and verified collection
+    rows remain pinned at the very end of the table.
+    """
+    rows = list(rows)
+    allowed = set(movable_machine_ids)
+    if not allowed:
+        return rows, {'action': 'unchanged', 'moves': []}
+    first = next((i for i, row in enumerate(rows)
+                  if struct.unpack_from('<I', row, 5)[0] in allowed), None)
+    if first is None:
+        return rows, {'action': 'unchanged', 'moves': []}
+    tail = rows[first:]
+    movable, trailing = [], []
+    seen_ids = set()
+    for row in tail:
+        identity = struct.unpack_from('<I', row, 5)[0]
+        if identity in allowed:
+            if identity in seen_ids:
+                raise ClientRegistryError('Duplicate owned activity machine_id in tail')
+            seen_ids.add(identity)
+            movable.append(row)
+        elif _is_verified_collection_row(row):
+            trailing.append(row)
+        else:
+            raise ClientRegistryError('Cannot sort owned activity rows across a foreign activity row')
+    movable.sort(key=lambda row: struct.unpack_from('<I', row, 5)[0])
+    ordered = movable + trailing
+    if ordered == tail:
+        return rows, {'action': 'unchanged', 'moves': []}
+    moves = []
+    for index, row in enumerate(ordered, first):
+        identity = struct.unpack_from('<I', row, 5)[0]
+        old_grid = struct.unpack_from('<I', row, 0)[0]
+        new_grid = TABLE_BASES[ACTIVITY_TABLE] + index
+        changed = bytearray(row)
+        struct.pack_into('<I', changed, 0, new_grid)
+        rows[index] = bytes(changed)
+        if old_grid != new_grid:
+            moves.append({'machine_id': identity, 'from_grid_id': old_grid, 'grid_id': new_grid,
+                          'source_row_sha256': _sha256(row), 'row_sha256': _sha256(rows[index])})
+    return rows, {'action': 'sorted', 'moves': moves,
+                  'foreign_rows_preserved': True, 'only_grid_ids_changed': True}
+
+
 def _normalize_unit_items(unit_items) -> tuple[dict, ...]:
     normalized = []
     category_ids = set()

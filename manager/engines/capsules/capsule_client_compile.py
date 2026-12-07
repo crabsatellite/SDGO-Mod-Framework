@@ -27,13 +27,16 @@ def resident_activity_ownership(client):
 
 
 def coordinate_activity_priority(result):
-    """Let the collection provider pin its own row after activity compilation."""
-    from owner.collection_capsule.client import pin_collection_activity_rows
-    size,rows=gdt_records(result['gdt'])
-    rows,receipt=pin_collection_activity_rows(rows,
-        movable_machine_ids={row['machine_id'] for row in result['ownership']})
-    result['metadata']['collection_priority']=receipt
-    if receipt['action']!='pinned':return result
+    """Pin collection row last and sort caller-owned ordinary rows by machine_id."""
+    from owner.collection_capsule.client import pin_collection_activity_rows, sort_owned_activity_rows
+    movable = {row['machine_id'] for row in result['ownership']}
+    size, rows = gdt_records(result['gdt'])
+    rows, receipt = pin_collection_activity_rows(rows, movable_machine_ids=movable)
+    rows, order_receipt = sort_owned_activity_rows(rows, movable_machine_ids=movable)
+    result['metadata']['collection_priority'] = receipt
+    result['metadata']['activity_order'] = order_receipt
+    if receipt['action'] != 'pinned' and order_receipt['action'] != 'sorted':
+        return result
     encoded=encode_gdt(size,rows,extra=result['metadata']['extra'])
     result['gdt']=encoded;result['resources']['gdrs/0099.gdt']=encoded
     result['metadata']['gdt_sha256']=hashlib.sha256(encoded).hexdigest()
