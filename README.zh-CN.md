@@ -66,7 +66,7 @@
 | [每局随机机体](docs/room-random.zh-CN.md) <!-- catalog: `room_random`、`room_random_client` --> | 房名写 `!rand`，每局从各自机库随机选择出击机体或战舰编队 |
 | [完整对战 All Map](docs/all-maps.zh-CN.md) <!-- catalog: `all_maps` --> | 房间选择 All Map 时从完整原生对战地图目录抽取，任务专用图仍留在任务模式 |
 | [三种强化体系，一个客户端](docs/over-custom.zh-CN.md) <!-- catalog: `oc_custom_client`、`oc_custom_server`、`oc_custom_battle` --> | 房间可选 OC、G改 1.0 或 G改 2.0，各套配装互不覆盖；支持工厂 OC 加点、挑战、EX 技能、保留成功／保护卡与双方一致的六维图和部件查看 |
-| [新手保护](docs/newcomer-protection.zh-CN.md) <!-- catalog: `newcomer_protection` --> | 为服主指定玩家配置任务和对战的生命、普通武器伤害倍率；必杀维持原规则，名单仅留服务端 |
+| [新手保护](docs/newcomer-protection.zh-CN.md) <!-- catalog: `newcomer_protection`、`newcomer_protection_client` --> | 为服主指定玩家配置任务和对战的生命、普通武器伤害倍率，并在客户端自动同步完整生命条；必杀维持原规则，名单仅留服务端 |
 | [好友机体赠送（可选）](docs/friend-unit-gift.zh-CN.md) <!-- catalog: `friend_unit_gift_client`、`friend_unit_gift_server` --> | 右键在线或离线好友并在机体管理中选机赠送，对方可在保管库接收或退还；默认关闭，需由服主开启 |
 | [机体外观](docs/unit-appearance.zh-CN.md) <!-- catalog: `unit_appearance_client`、`unit_appearance_server` --> | 涂装支持原生色卡与 RGB 模式，纹章页可编辑最多 20 层贴花（支持拐角贴合、磨损、排序与可配置消耗），并同步到房间和战斗 |
 | [收藏扭蛋](docs/collection-capsule.zh-CN.md) <!-- catalog: `collection_capsule` --> | 优先补图鉴的活动机台；服主可设除外名单，图鉴获取说明随实际奖池自动更新；价格和次数可配置，默认每周 15 次 |

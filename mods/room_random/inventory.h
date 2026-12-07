@@ -9,6 +9,7 @@ struct Settings {
     std::wstring driver = L"SQL Server";
     unsigned timeoutSeconds = 2;
     unsigned maxRowsPerPlayer = 4096;
+    bool preferUnplayed = false;
 };
 
 // One read-only, parameterized query for the room. Never changes GoUserUnitNum,

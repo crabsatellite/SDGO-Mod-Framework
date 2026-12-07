@@ -33,11 +33,165 @@
 #include "sdgo/net_route_observer.h"
 #include "sdgo/ai_dialogue_observer.h"
 #include "sdgo/ace_ai_observer.h"
+#include "sdgo/newcomer_protection_client_observer.h"
 #include "../game_test_shared/ace_ai_receipts.h"
 #include "sdgo/oc_battle_attributes.h"
 
 namespace {
 void CaptureOptionalDialogueFrame(uint32_t number);
+bool newcomerDamageWitness=false;
+uint32_t newcomerCaptureGen=0;
+bool newcomerFullCaptured=false;
+bool newcomerDamagedCaptured=false;
+bool newcomer70Captured=false;
+bool newcomer45Captured=false;
+bool newcomerSawScaledMax=false;
+bool newcomerSawDamaged=false;
+uint32_t newcomerMinNonZeroHp=0;
+uint32_t newcomerLastLoggedHp=0;
+uint32_t newcomerMissionPilot=0;
+uint32_t newcomerMissionMaxHp=0;
+ULONGLONG newcomerDamagedTick=0;
+bool CaptureOptionalNewcomerFrame(const wchar_t* name);
+bool QueryNewcomerClientStatus(SdgoNewcomerProtectionClientStatusV1& status,
+                               SdgoNewcomerProtectionClientStatusV1Fn* outFn = nullptr) {
+    const auto lib = GetModuleHandleW(L"newcomer_protection_client.dll");
+    const auto getStatus = lib ? reinterpret_cast<SdgoNewcomerProtectionClientStatusV1Fn>(
+        GetProcAddress(lib, SDGO_NEWCOMER_PROTECTION_CLIENT_STATUS_EXPORT)) : nullptr;
+    if (outFn) *outFn = getStatus;
+    if (!getStatus) return false;
+    status = {};
+    status.size = sizeof(status);
+    status.version = 1;
+    return getStatus(&status) != 0;
+}
+void UpdateNewcomerProgress(const SdgoGameTestContextV1* context,
+                            const SdgoNewcomerProtectionClientStatusV1& status,
+                            uint64_t fallbackMs) {
+    if (status.generation != newcomerCaptureGen) {
+        newcomerCaptureGen = status.generation;
+        newcomerFullCaptured = false;
+        newcomerDamagedCaptured = false;
+        newcomer70Captured = false;
+        newcomer45Captured = false;
+        newcomerDamagedTick = 0;
+        newcomerLastLoggedHp = status.live_max_hp;
+    }
+    newcomerSawScaledMax = true;
+    newcomerMissionPilot = status.live_pilot;
+    newcomerMissionMaxHp = status.live_max_hp;
+    const uint64_t maxHp = status.live_max_hp;
+    const uint64_t threshold92 = (maxHp * 92u) / 100u;
+    const uint64_t threshold70 = (maxHp * 70u) / 100u;
+    const uint64_t threshold45 = (maxHp * 45u) / 100u;
+    const bool damaged = status.live_current_hp > 0 && status.live_current_hp < status.live_max_hp;
+    if (damaged) {
+        newcomerSawDamaged = true;
+        if (!newcomerMinNonZeroHp || status.live_current_hp < newcomerMinNonZeroHp) {
+            newcomerMinNonZeroHp = status.live_current_hp;
+        }
+        if (context && (!newcomerLastLoggedHp || status.live_current_hp + (status.live_max_hp / 10u) <= newcomerLastLoggedHp)) {
+            newcomerLastLoggedHp = status.live_current_hp;
+            char step[256];
+            sprintf_s(step, "NEWCOMER_CLIENT_HP_WITNESS step pilot=%u object=%u unit=%u cur=%u max=%u advertised=%u native=%u gen=%u restores=%u",
+                      status.live_pilot, status.live_object, status.last_unit_id, status.live_current_hp,
+                      status.live_max_hp, status.last_advertised_max_hp, status.last_native_max_hp,
+                      status.generation, status.form_restores);
+            context->Observe(step);
+        }
+    }
+    if (!newcomerFullCaptured) {
+        if (CaptureOptionalNewcomerFrame(L"newcomer-hp-full.bmp")) {
+            newcomerFullCaptured = true;
+        }
+    } else if (!newcomerDamagedCaptured && damaged &&
+               (status.live_current_hp <= threshold92 || (context && context->elapsed_ms >= fallbackMs))) {
+        if (CaptureOptionalNewcomerFrame(L"newcomer-hp-damaged.bmp")) {
+            newcomerDamagedCaptured = true;
+            newcomerDamagedTick = GetTickCount64();
+        }
+    } else if (!newcomer70Captured && status.live_current_hp > 0 && status.live_current_hp <= threshold70) {
+        if (CaptureOptionalNewcomerFrame(L"newcomer-hp-70pct.bmp")) {
+            newcomer70Captured = true;
+        }
+    } else if (!newcomer45Captured && status.live_current_hp > 0 && status.live_current_hp <= threshold45) {
+        if (CaptureOptionalNewcomerFrame(L"newcomer-hp-45pct.bmp")) {
+            newcomer45Captured = true;
+        }
+    }
+}
+void PollNewcomerMissionProgress(const SdgoGameTestContextV1* context) {
+    if (!newcomerDamageWitness) return;
+    SdgoNewcomerProtectionClientStatusV1 status{};
+    if (!QueryNewcomerClientStatus(status) || !status.live_pilot || status.live_max_hp <= 32767u) return;
+    UpdateNewcomerProgress(context, status, 65000);
+}
+int VerifyNewcomerSpawnSync(const SdgoGameTestContextV1* context) {
+    if (!newcomerDamageWitness) return SDGO_GAME_TEST_PASS;
+    SdgoNewcomerProtectionClientStatusV1 status{};
+    SdgoNewcomerProtectionClientStatusV1Fn getStatus = nullptr;
+    const bool queried = QueryNewcomerClientStatus(status, &getStatus);
+    if (!getStatus) {
+        context->Assert(0, "newcomer_protection_client observer must be available");
+        return SDGO_GAME_TEST_FAIL;
+    }
+    if (!queried || !status.live_pilot || status.live_max_hp <= 32767u) {
+        if (context->elapsed_ms < 25000) return SDGO_GAME_TEST_WAIT;
+        char msg[224];
+        sprintf_s(msg, "newcomer client HP witness missing 32-bit max_hp: gen=%u apply=%u pilot=%u cur=%u max=%u adv=%u",
+                  status.generation, status.apply_calls, status.live_pilot, status.live_current_hp,
+                  status.live_max_hp, status.last_advertised_max_hp);
+        context->Observe(msg);
+        context->Assert(status.live_pilot && status.live_max_hp > 32767u,
+                        "newcomer_protection_client must synchronize >32767 max HP to the live human unit");
+        return SDGO_GAME_TEST_FAIL;
+    }
+    UpdateNewcomerProgress(context, status, 65000);
+    return SDGO_GAME_TEST_PASS;
+}
+int PollNewcomerDamageWitness(const SdgoGameTestContextV1* context,
+                              uint64_t fallbackMs = 65000,
+                              uint64_t timeoutMs = 90000) {
+    if (!newcomerDamageWitness) return SDGO_GAME_TEST_PASS;
+    SdgoNewcomerProtectionClientStatusV1 status{};
+    SdgoNewcomerProtectionClientStatusV1Fn getStatus = nullptr;
+    const bool queried = QueryNewcomerClientStatus(status, &getStatus);
+    if (!getStatus) {
+        context->Assert(0, "newcomer_protection_client observer must be available");
+        return SDGO_GAME_TEST_FAIL;
+    }
+    if (!queried || !status.live_pilot || status.live_max_hp <= 32767u) {
+        if (context->elapsed_ms < 25000) return SDGO_GAME_TEST_WAIT;
+        char msg[224];
+        sprintf_s(msg, "newcomer client HP witness missing 32-bit max_hp: gen=%u apply=%u pilot=%u cur=%u max=%u adv=%u",
+                  status.generation, status.apply_calls, status.live_pilot, status.live_current_hp,
+                  status.live_max_hp, status.last_advertised_max_hp);
+        context->Observe(msg);
+        context->Assert(status.live_pilot && status.live_max_hp > 32767u,
+                        "newcomer_protection_client must synchronize >32767 max HP to the live human unit");
+        return SDGO_GAME_TEST_FAIL;
+    }
+    UpdateNewcomerProgress(context, status, fallbackMs);
+    if (!newcomerDamagedCaptured) {
+        if (context->elapsed_ms < timeoutMs) return SDGO_GAME_TEST_WAIT;
+        char msg[224];
+        sprintf_s(msg, "newcomer client HP witness timeout: pilot=%u cur=%u max=%u adv=%u",
+                  status.live_pilot, status.live_current_hp, status.live_max_hp, status.last_advertised_max_hp);
+        context->Observe(msg);
+        context->Assert(newcomerSawDamaged, "human newcomer unit must receive non-fatal damage below its 32-bit scaled max HP");
+        return SDGO_GAME_TEST_FAIL;
+    }
+    if (GetTickCount64() - newcomerDamagedTick < 600) {
+        return SDGO_GAME_TEST_WAIT;
+    }
+    char msg[256];
+    sprintf_s(msg, "NEWCOMER_CLIENT_HP_WITNESS pilot=%u object=%u unit=%u cur=%u max=%u advertised=%u native=%u gen=%u restores=%u",
+              status.live_pilot, status.live_object, status.last_unit_id, status.live_current_hp,
+              status.live_max_hp, status.last_advertised_max_hp, status.last_native_max_hp,
+              status.generation, status.form_restores);
+    context->Observe(msg);
+    return SDGO_GAME_TEST_PASS;
+}
 void ObserveOptionalDialogue(const SdgoGameTestContextV1* context,bool finish=false) {
     const auto library=GetModuleHandleW(L"ai_dialogue.dll");
     const auto get=library?reinterpret_cast<SdgoAiDialogueGetStatusV1Fn>(GetProcAddress(library,SDGO_AI_DIALOGUE_OBSERVER_EXPORT)):nullptr;
@@ -302,7 +456,7 @@ bool verifyRoutedNetwork = false;
 bool verifyQuietRuntime = false;
 bool reviewFootage = false;
 bool boundaryContactReview = false;
-bool rosterClosedForReview = false;
+uint8_t rosterCloseStepForReview = 0;
 ReviewCamera reviewCamera;
 bool quietLoopback = false;
 QuietSockets quietSockets;
@@ -312,6 +466,10 @@ BattleAiPerformanceProbe battleAiPerformance;
 void CaptureOptionalDialogueFrame(uint32_t number) {
     const auto path=sdgo_test::directory+L"\\ai-dialogue-"+std::to_wstring(number)+L".bmp";
     quietGraphics.CaptureNextFrame(path.c_str());
+}
+bool CaptureOptionalNewcomerFrame(const wchar_t* name) {
+    const auto path = sdgo_test::directory + L"\\" + name;
+    return quietGraphics.CaptureNextFrame(path.c_str());
 }
 bool captureNativeFrames=false;
 bool unitPagesOnly=false;
@@ -1610,11 +1768,22 @@ int __cdecl AiSpawn(const SdgoGameTestContextV1* context) {
     context->Assert(moved != 0, "at least one locally enabled AI moved horizontally across normal game ticks");
     context->Assert(snapshot.lua_error_observer_available, "Lua error observation is active for this real battle");
     context->Assert(snapshot.lua_error_count == 0, "the real battle ran without a Lua AI error");
-    if (reviewFootage && !rosterClosedForReview) {
-        // Review footage: the roster has been verified above; a second TAB press closes it so it does
-        // not cover the recording. Its later render-based combat check is skipped for such runs.
-        scoreboardInput.Hold(false); scoreboardInput.Hold(true); rosterClosedForReview = true;
+    if (reviewFootage && rosterCloseStepForReview < 3) {
+        // Review footage: the roster has been verified above; step through a full key-up/key-down/key-up
+        // sequence so DirectInput registers the closing TAB toggle before HUD capture.
+        if (rosterCloseStepForReview == 0) {
+            scoreboardInput.Hold(false);
+        } else if (rosterCloseStepForReview == 1) {
+            scoreboardInput.Hold(true);
+        } else {
+            scoreboardInput.Hold(false);
+        }
+        ++rosterCloseStepForReview;
+        return SDGO_GAME_TEST_WAIT;
     }
+    if (reviewFootage && rosterCloseStepForReview >= 3) scoreboardInput.Hold(false);
+    const int hpSync = VerifyNewcomerSpawnSync(context);
+    if (hpSync != SDGO_GAME_TEST_PASS) return hpSync;
     return SDGO_GAME_TEST_PASS;
 }
 // Whole-battle observations of a running PvP battle, polled every tick from the
@@ -1622,9 +1791,9 @@ int __cdecl AiSpawn(const SdgoGameTestContextV1* context) {
 // native observers and the player probe keep running continuously.
 bool ObserveLiveBattle(const SdgoGameTestContextV1* context,const SdgoPvpAiClientSnapshotV1& live) {
     battleAiPerformance.Observe(context,live);
-    // Review footage: the closing TAB press was delivered on the frame the spawn case passed; release
-    // the key now so the native roster animates shut and stays out of the recording.
-    if (reviewFootage && rosterClosedForReview) scoreboardInput.Hold(false);
+    // Review footage: the closing TAB press was delivered before returning; keep the key released
+    // so the native roster animates shut and stays out of the recording.
+    if (reviewFootage && rosterCloseStepForReview >= 3) scoreboardInput.Hold(false);
     if(!battleAiBehavior.Observe(context,live)) return false;
     launchPadWitness.Observe(context,live);
     if(!nativeDeathProbe.Observe(context)) return false;
@@ -1635,6 +1804,7 @@ bool ObserveLiveBattle(const SdgoGameTestContextV1* context,const SdgoPvpAiClien
     // Review footage keeps the battle running on a failed combat-input observation: the
     // failure is still recorded, but the recording is the point of such a run.
     if(!nativePlayerCombat.Poll(context,live,nativeControl,scoreboardInput) && !reviewFootage) return false;
+    if (newcomerDamageWitness) PollNewcomerMissionProgress(context);
     SdgoPvpAiClientScoreboardStatusV1 roster{};
     roster.size = sizeof(roster); roster.version = SDGO_PVP_AI_CLIENT_OBSERVER_VERSION;
     if (getScoreboardStatus && getScoreboardStatus(&roster) && roster.battle_start_sequence == activeBattleStartSequence) {
@@ -1717,6 +1887,16 @@ int __cdecl Return(const SdgoGameTestContextV1* context) {
             combat.damaged_target_hp_before,combat.damaged_target_hp_after);context->Observe(evidence);
         context->Assert(combat.complete_evidence!=0,
             "continuous genuine frames show a validated AI acquiring a target, moving, and a target losing HP; this does not attribute a damage source or tactical quality");
+        if (newcomerDamageWitness) {
+            char msg[224];
+            sprintf_s(msg, "NEWCOMER_CLIENT_HP_WITNESS pvp_summary pilot=%u min_cur=%u max=%u full=%u dmg=%u p70=%u p45=%u",
+                      newcomerMissionPilot, newcomerMinNonZeroHp, newcomerMissionMaxHp,
+                      newcomerFullCaptured ? 1u : 0u, newcomerDamagedCaptured ? 1u : 0u,
+                      newcomer70Captured ? 1u : 0u, newcomer45Captured ? 1u : 0u);
+            context->Observe(msg);
+            context->Assert(newcomerSawScaledMax && newcomerSawDamaged,
+                            "human newcomer unit must observe >32767 scaled max HP and non-fatal damage below live_max_hp during the PvP battle");
+        }
     }
     if (!endObserved) return SDGO_GAME_TEST_WAIT;
     const auto state = actions.AppState();
@@ -6163,6 +6343,15 @@ int __cdecl ObserveMissionCombat(const SdgoGameTestContextV1* context) {
             "actual mission Aces produced exactly one successful fixed native chat notice");
         if(!correct)return SDGO_GAME_TEST_FAIL;
     }
+    const bool keepCombatForImportFlow =
+        missionGameModeId != 0 && newcomerDamageWitness &&
+        !missionBehaviorProfile && !missionRespawns;
+    if (!missionCampaign.Enabled() && !keepCombatForImportFlow) {
+        const int hpWitness = PollNewcomerDamageWitness(context);
+        if (hpWitness != SDGO_GAME_TEST_PASS) return hpWitness;
+    } else if (keepCombatForImportFlow) {
+        PollNewcomerMissionProgress(context);
+    }
     char message[224];
     sprintf_s(
         message,
@@ -6171,11 +6360,11 @@ int __cdecl ObserveMissionCombat(const SdgoGameTestContextV1* context) {
         s.human_participant_count,s.lua_pcall_error_count,s.lua_tick_count,
         soloImportedMission?1u:0u);
     context->Observe(message);
-    if(missionCampaign.Enabled()) {
+    if(missionCampaign.Enabled() || keepCombatForImportFlow) {
         context->Assert(s.lua_successful_tick_count>0,
-            "the native campaign advanced through successful original mission updates before the long-running flow case");
+            "the native mission advanced through successful original mission updates before the long-running flow case");
         context->Observe(
-            "native campaign input and observers remain active through the natural imported-mission flow; no bounded-smoke finish is claimed here");
+            "native mission input and observers remain active through the natural imported-mission flow; no bounded-smoke finish is claimed here");
         return SDGO_GAME_TEST_PASS;
     }
     nativePlayerCombat.Finish(context,scoreboardInput);
@@ -6607,15 +6796,17 @@ int __cdecl ObserveImportedMissionFlow(const SdgoGameTestContextV1* context) {
     }
     const auto player=actions.OnboardingState();
     const auto end=rooms.BattleEndState();
-    if(missionCampaign.Enabled() && snapshot && s.active && player.native_app_state==22) {
-        if(!nativeDeathProbe.Observe(context)) {
-            StopMissionCampaignInputs();
-            return SDGO_GAME_TEST_FAIL;
-        }
-        if(!missionCampaign.Poll(context,s,player.native_app_state,
-                player.profile_pilot_id,nativeDeathProbe)) {
-            StopMissionCampaignInputs();
-            return SDGO_GAME_TEST_FAIL;
+    if((missionCampaign.Enabled() || newcomerDamageWitness) && snapshot && s.active && player.native_app_state==22) {
+        if(missionCampaign.Enabled()) {
+            if(!nativeDeathProbe.Observe(context)) {
+                StopMissionCampaignInputs();
+                return SDGO_GAME_TEST_FAIL;
+            }
+            if(!missionCampaign.Poll(context,s,player.native_app_state,
+                    player.profile_pilot_id,nativeDeathProbe)) {
+                StopMissionCampaignInputs();
+                return SDGO_GAME_TEST_FAIL;
+            }
         }
         if(!nativePlayerCombat.PollMission(
                 context,s,observedMissionGeneration,observedMissionRoom,
@@ -6623,16 +6814,21 @@ int __cdecl ObserveImportedMissionFlow(const SdgoGameTestContextV1* context) {
             StopMissionCampaignInputs();
             return SDGO_GAME_TEST_FAIL;
         }
-        if(!nativeHurtProbe.Poll(context,nativeDeathProbe,
-                scoreboardInput.GameplayQueries(9),player.profile_pilot_id,
-                missionCampaign.CurrentMissionId(),missionCampaign.CurrentPhase()) ||
-           PollMissionHurtCapture(context)==SDGO_GAME_TEST_FAIL) {
-            StopMissionCampaignInputs();
-            return SDGO_GAME_TEST_FAIL;
+        if(newcomerDamageWitness) {
+            PollNewcomerMissionProgress(context);
         }
-        if(PollMissionCampaignTab(context)==SDGO_GAME_TEST_FAIL) {
-            StopMissionCampaignInputs();
-            return SDGO_GAME_TEST_FAIL;
+        if(missionCampaign.Enabled()) {
+            if(!nativeHurtProbe.Poll(context,nativeDeathProbe,
+                    scoreboardInput.GameplayQueries(9),player.profile_pilot_id,
+                    missionCampaign.CurrentMissionId(),missionCampaign.CurrentPhase()) ||
+               PollMissionHurtCapture(context)==SDGO_GAME_TEST_FAIL) {
+                StopMissionCampaignInputs();
+                return SDGO_GAME_TEST_FAIL;
+            }
+            if(PollMissionCampaignTab(context)==SDGO_GAME_TEST_FAIL) {
+                StopMissionCampaignInputs();
+                return SDGO_GAME_TEST_FAIL;
+            }
         }
     }
     CaptureImportedReviewFrame(context);
@@ -6690,11 +6886,32 @@ int __cdecl ObserveImportedMissionFlow(const SdgoGameTestContextV1* context) {
             if (missionCampaignTabCapture)
                 context->Assert(missionCampaignTabComplete,
                     "the full campaign captured the production native TAB roster before its natural end");
+            if (newcomerDamageWitness) {
+                char msg[224];
+                sprintf_s(msg, "NEWCOMER_CLIENT_HP_WITNESS mission_summary pilot=%u min_cur=%u max=%u full=%u dmg=%u p70=%u p45=%u",
+                          newcomerMissionPilot, newcomerMinNonZeroHp, newcomerMissionMaxHp,
+                          newcomerFullCaptured ? 1u : 0u, newcomerDamagedCaptured ? 1u : 0u,
+                          newcomer70Captured ? 1u : 0u, newcomer45Captured ? 1u : 0u);
+                context->Observe(msg);
+                context->Assert(newcomerSawScaledMax && newcomerSawDamaged,
+                                "human newcomer unit must observe >32767 scaled max HP and non-fatal damage below live_max_hp during the mission");
+            }
+            finalized=true;
+        } else if (newcomerDamageWitness && !finalized) {
+            nativePlayerCombat.Finish(context, scoreboardInput);
+            char msg[224];
+            sprintf_s(msg, "NEWCOMER_CLIENT_HP_WITNESS mission_summary pilot=%u min_cur=%u max=%u full=%u dmg=%u p70=%u p45=%u",
+                      newcomerMissionPilot, newcomerMinNonZeroHp, newcomerMissionMaxHp,
+                      newcomerFullCaptured ? 1u : 0u, newcomerDamagedCaptured ? 1u : 0u,
+                      newcomer70Captured ? 1u : 0u, newcomer45Captured ? 1u : 0u);
+            context->Observe(msg);
+            context->Assert(newcomerSawScaledMax && newcomerSawDamaged,
+                            "human newcomer unit must observe >32767 scaled max HP and non-fatal damage below live_max_hp during the mission");
             finalized=true;
         }
     }
     if(player.native_app_state!=18)return SDGO_GAME_TEST_WAIT;
-    if(missionCampaign.Enabled() && !finalized)return SDGO_GAME_TEST_WAIT;
+    if((missionCampaign.Enabled() || newcomerDamageWitness) && !finalized)return SDGO_GAME_TEST_WAIT;
     context->Observe("imported mission returned to the native wait room");
     return SDGO_GAME_TEST_PASS;
 }
@@ -6978,6 +7195,7 @@ int __cdecl ObserveThenCapture(const SdgoGameTestContextV1* context) {
         }
         const std::wstring name(current.begin(),current.end());
         const auto path=folder+L"\\"+name+L"-"+std::to_wstring(frame)+L".bmp";
+        if(quietGraphics.CapturePending())return SDGO_GAME_TEST_WAIT;
         if(!quietGraphics.CaptureNextFrame(path.c_str())) {
             context->Assert(0,"the real native D3D frame observation is available");return SDGO_GAME_TEST_FAIL;
         }
@@ -7633,6 +7851,7 @@ SDGO_MOD_ENTRY {
     const int boundaryReviewSetting=api->SettingInt(mod,"BoundaryContactReview",0);
     if(boundaryReviewSetting<0 || boundaryReviewSetting>1) return 0;
     boundaryContactReview=boundaryReviewSetting!=0;
+    newcomerDamageWitness=api->SettingInt(mod,"NewcomerDamageWitness",0)==1;
     if(boundaryContactReview && api->SettingInt(mod,"BattlePlayerCombat",0)!=1) return 0;
     if (!nativePlayerCombat.Install(api,mod) || !mapGateProbe.Install(api,mod) ||
         !missionCampaign.Install(api,mod)) return 0;

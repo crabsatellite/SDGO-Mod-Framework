@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "distribution": "public",
+  "id": "newcomer_protection_client",
+  "title": "新手保护 · 客户端",
+  "category": "gameplay",
+  "hosts": ["client"],
+  "presentation": "configurable",
+  "settings": [],
+  "description": "自动同步新手保护下服务端下发的 32 位最大生命值到任务、对战、四机编队、复活及形态切换机体记录，使血量条按真实剩余生命比例平滑减少，无需玩家额外设置。",
+  "mechanism": "在开战通知入口解析 0x06C3 人类槽位携带的 32 位权威最大生命，并在真人出击初始化、编队构建与基础属性重算后写回单位及卡组 32 位上限（不篡改原生实时扣血值与必杀规则）。"
+}

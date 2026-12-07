@@ -63,6 +63,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(set(c["features"]["pvp-ai"]["mods"]), {"pvp_ai", "match_ai"})
         self.assertEqual(c["features"]["pvp-ai"]["channel"], "stable")
         self.assertEqual(c["features"]["room-random"]["mods"], ["room_random", "room_random_client"])
+        self.assertEqual(c["features"]["newcomer-protection"]["mods"], ["newcomer_protection", "newcomer_protection_client"])
         self.assertEqual(c["features"]["room-random"]["category"], "gameplay")
         self.assertEqual(c["features"]["room-random"]["activation"], "room-title")
         self.assertFalse(next(m for m in c["mods"] if m["id"] == "net_probe")["enabled_by_default"])

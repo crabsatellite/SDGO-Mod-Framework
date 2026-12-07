@@ -72,18 +72,22 @@ ServiceNode g_head = {};
 ServiceNode g_topNode = {};
 ServiceNode g_lobbyNode = {};
 ServiceNode g_dialogNode = {};
+ServiceNode g_filterNode = {};
 
 uint8_t g_topService[0x100] = {};
 uint8_t g_otherTopService[0x100] = {};
 uint8_t g_missionLobby[0x900] = {};
 uint8_t g_createDialog[0x100] = {};
+uint8_t g_filterPopup[0x200] = {};
 uint8_t g_topRoot[4] = {};
 uint8_t g_lobbyRoot[4] = {};
 uint8_t g_dialogRoot[4] = {};
+uint8_t g_filterRoot[4] = {};
 
 void* g_topVtable[20] = {};
 void* g_lobbyVtable[20] = {};
 void* g_dialogVtable[20] = {};
+void* g_filterVtable[20] = {};
 void* g_waitOwnerVtable[12] = {};
 void* g_managerVtable[12] = {};
 void* g_mainVtable[12] = {};
@@ -92,9 +96,16 @@ void* g_commandVtable[12] = {};
 std::array<uint8_t, 0x180> g_singleControl = {};
 std::array<uint8_t, 0x180> g_multiControl = {};
 std::array<uint8_t, 0x180> g_makeRoomControl = {};
+std::array<uint8_t, 0x180> g_startSettingControl = {};
 std::array<uint8_t, 0x180> g_mapRightControl = {};
+std::array<uint8_t, 0x180> g_makeCancelControl = {};
 std::array<uint8_t, 0x180> g_titleControl = {};
 std::array<uint8_t, 0x180> g_okControl = {};
+std::array<std::array<uint8_t, 0x180>, 6> g_difficultyRadios = {};
+std::array<std::array<uint8_t, 0x180>, 9> g_filterStatics = {};
+std::array<uint8_t, 0x180> g_filterDownControl = {};
+std::array<uint8_t, 0x180> g_filterOkControl = {};
+std::array<uint8_t, 0x180> g_filterCancelControl = {};
 
 uint8_t g_nativeRoom[0x20] = {};
 uint8_t g_packedModel[4]{};
@@ -113,6 +124,10 @@ DispatchDetour g_startReplyDetour = nullptr;
 
 bool g_missionLobbyPresent = false;
 bool g_dialogPresent = false;
+bool g_filterPresent = false;
+bool g_enableFilterSymbols = false;
+uint8_t g_selectedDifficulty = 0;
+bool g_filterRowClicked = false;
 bool g_joinWritesPending = true;
 bool g_emitRoomDetails = true;
 bool g_networkAcceptsCreate = true;
@@ -263,11 +278,25 @@ void DestroyControls()
     DestroyNativeString(
         g_makeRoomControl.data() + 0x118);
     DestroyNativeString(
+        g_startSettingControl.data() + 0x118);
+    DestroyNativeString(
         g_mapRightControl.data() + 0x118);
+    DestroyNativeString(
+        g_makeCancelControl.data() + 0x118);
     DestroyNativeString(
         g_titleControl.data() + 0x118);
     DestroyNativeString(
         g_okControl.data() + 0x118);
+    for (auto& radio : g_difficultyRadios)
+        DestroyNativeString(radio.data() + 0x118);
+    for (auto& rowStatic : g_filterStatics)
+        DestroyNativeString(rowStatic.data() + 0x118);
+    DestroyNativeString(
+        g_filterDownControl.data() + 0x118);
+    DestroyNativeString(
+        g_filterOkControl.data() + 0x118);
+    DestroyNativeString(
+        g_filterCancelControl.data() + 0x118);
 }
 
 void RebuildServiceList()
@@ -276,24 +305,23 @@ void RebuildServiceList()
     g_head.reserved = 0;
     g_head.service = nullptr;
     g_topNode.service = g_topService;
+    ServiceNode* tail = &g_topNode;
     if (g_missionLobbyPresent) {
-        g_topNode.next = &g_lobbyNode;
-        g_lobbyNode.service =
-            g_missionLobby;
+        tail->next = &g_lobbyNode;
+        g_lobbyNode.service = g_missionLobby;
+        tail = &g_lobbyNode;
         if (g_dialogPresent) {
-            g_lobbyNode.next =
-                &g_dialogNode;
-            g_dialogNode.service =
-                g_createDialog;
-            g_dialogNode.next =
-                &g_head;
-        } else {
-            g_lobbyNode.next =
-                &g_head;
+            tail->next = &g_dialogNode;
+            g_dialogNode.service = g_createDialog;
+            tail = &g_dialogNode;
         }
-    } else {
-        g_topNode.next = &g_head;
+        if (g_filterPresent) {
+            tail->next = &g_filterNode;
+            g_filterNode.service = g_filterPopup;
+            tail = &g_filterNode;
+        }
     }
+    tail->next = &g_head;
     *reinterpret_cast<ServiceNode**>(
         g_serviceManagerStorage +
         0x44) = &g_head;
@@ -526,6 +554,14 @@ void ResetFixture(
         g_createDialog,
         0,
         sizeof(g_createDialog));
+    std::memset(
+        g_filterPopup,
+        0,
+        sizeof(g_filterPopup));
+    std::memset(
+        g_serviceManagerStorage,
+        0,
+        sizeof(g_serviceManagerStorage));
 
     g_profile = g_profileStorage;
     g_serviceManager =
@@ -565,6 +601,15 @@ void ResetFixture(
     *reinterpret_cast<void**>(
         g_createDialog + 0x4C) =
         g_dialogRoot;
+    *reinterpret_cast<void***>(
+        g_filterPopup) =
+        g_filterVtable;
+    *reinterpret_cast<void**>(
+        g_filterPopup + 0x4C) =
+        g_filterRoot;
+    *reinterpret_cast<uint32_t*>(
+        g_filterPopup + 0x44) = 0;
+    g_filterRowClicked = false;
     SetDescriptor(initialDescriptor);
 
     InitializeControl(
@@ -580,8 +625,16 @@ void ResetFixture(
         L"MakeRoomBtn",
         g_lobbyRoot);
     InitializeControl(
+        g_startSettingControl,
+        L"StartSettingBtn",
+        g_lobbyRoot);
+    InitializeControl(
         g_mapRightControl,
         L"MapRightBtn",
+        g_dialogRoot);
+    InitializeControl(
+        g_makeCancelControl,
+        L"MakeCancelBtnW",
         g_dialogRoot);
     InitializeControl(
         g_titleControl,
@@ -591,6 +644,47 @@ void ResetFixture(
         g_okControl,
         L"SettingOkBtn",
         g_dialogRoot);
+    for (size_t i = 0; i < g_difficultyRadios.size(); ++i) {
+        wchar_t rname[24] = L"DifficultyRadio0";
+        rname[15] = static_cast<wchar_t>(L'0' + i);
+        InitializeControl(g_difficultyRadios[i], rname, g_filterRoot);
+        *reinterpret_cast<void**>(
+            g_filterPopup + 0x5C + i * sizeof(void*)) =
+            g_difficultyRadios[i].data();
+    }
+    for (size_t i = 0; i < g_filterStatics.size(); ++i) {
+        wchar_t sname[16] = L"Static0";
+        sname[6] = static_cast<wchar_t>(L'0' + i);
+        InitializeControl(g_filterStatics[i], sname, g_filterRoot);
+        if (i == 0) {
+            g_filterStatics[i][0x162] = 0;
+            g_filterStatics[i][0x167] = 0;
+        }
+        *reinterpret_cast<void**>(
+            g_filterPopup + 0xB0 + i * sizeof(void*)) =
+            g_filterStatics[i].data();
+    }
+    InitializeControl(
+        g_filterDownControl,
+        L"DownBtn",
+        g_filterRoot);
+    *reinterpret_cast<void**>(
+        g_filterPopup + 0x124) =
+        g_filterDownControl.data();
+    InitializeControl(
+        g_filterOkControl,
+        L"OkBtn",
+        g_filterRoot);
+    *reinterpret_cast<void**>(
+        g_filterPopup + 0x128) =
+        g_filterOkControl.data();
+    InitializeControl(
+        g_filterCancelControl,
+        L"CancelBtn",
+        g_filterRoot);
+    *reinterpret_cast<void**>(
+        g_filterPopup + 0x12C) =
+        g_filterCancelControl.data();
 
     *reinterpret_cast<uint8_t**>(
         g_profileStorage + 0x5B0) =
@@ -631,6 +725,8 @@ void ResetFixture(
 
     g_missionLobbyPresent = false;
     g_dialogPresent = false;
+    g_filterPresent = false;
+    g_selectedDifficulty = 0;
     RebuildServiceList();
 
     g_joinWritesPending = true;
@@ -815,6 +911,11 @@ void* ControlFor(
                 name,
                 L"MakeRoomBtn") == 0)
             return g_makeRoomControl.data();
+        if (kind == 4 &&
+            std::wcscmp(
+                name,
+                L"StartSettingBtn") == 0)
+            return g_startSettingControl.data();
     }
     if (root == g_dialogRoot) {
         if (kind == 4 &&
@@ -822,6 +923,11 @@ void* ControlFor(
                 name,
                 L"MapRightBtn") == 0)
             return g_mapRightControl.data();
+        if (kind == 4 &&
+            std::wcscmp(
+                name,
+                L"MakeCancelBtnW") == 0)
+            return g_makeCancelControl.data();
         if (kind == 8 &&
             std::wcscmp(
                 name,
@@ -832,6 +938,25 @@ void* ControlFor(
                 name,
                 L"SettingOkBtn") == 0)
             return g_okControl.data();
+    }
+    if (root == g_filterRoot) {
+        if (kind == 3 &&
+            std::wcsncmp(name, L"Static", 6) == 0 &&
+            name[6] >= L'0' && name[6] <= L'8' && name[7] == L'\0')
+            return g_filterStatics[static_cast<size_t>(name[6] - L'0')].data();
+        if (kind == 0x0C &&
+            std::wcsncmp(name, L"DifficultyRadio", 15) == 0 &&
+            name[15] >= L'0' && name[15] <= L'5' && name[16] == L'\0')
+            return g_difficultyRadios[static_cast<size_t>(name[15] - L'0')].data();
+        if (kind == 4 &&
+            std::wcscmp(name, L"DownBtn") == 0)
+            return g_filterDownControl.data();
+        if (kind == 4 &&
+            std::wcscmp(name, L"OkBtn") == 0)
+            return g_filterOkControl.data();
+        if (kind == 4 &&
+            std::wcscmp(name, L"CancelBtn") == 0)
+            return g_filterCancelControl.data();
     }
     return nullptr;
 }
@@ -967,8 +1092,79 @@ uint32_t __stdcall FakeMissionLobbyCallback(
             name,
             L"MakeRoomBtn") == 0) {
         g_dialogPresent = true;
+        if (g_enableFilterSymbols) {
+            g_descriptorIds[0] = (g_selectedDifficulty == 5) ? 88018 : 88006;
+            g_descriptorIds[1] = (g_selectedDifficulty == 5) ? 88019 : 88009;
+            SetDescriptor(0);
+        }
         RebuildServiceList();
         return 82;
+    }
+    if (event == 0x101 &&
+        control ==
+            g_startSettingControl.data() &&
+        std::wcscmp(
+            name,
+            L"StartSettingBtn") == 0) {
+        g_filterPresent = true;
+        *reinterpret_cast<uint32_t*>(g_serviceManagerStorage + 0x58) = 1;
+        *reinterpret_cast<uint32_t*>(g_filterPopup + 0x44) = 4;
+        g_filterPopup[0x192] = g_selectedDifficulty;
+        for (size_t i = 1; i < g_difficultyRadios.size(); ++i)
+            g_difficultyRadios[i][0x167] = 0;
+        RebuildServiceList();
+        return 83;
+    }
+    g_callbackAbiValid = false;
+    return 0;
+}
+
+uint32_t __stdcall FakeFilterCallback(
+    void* service,
+    uint32_t event,
+    const void* nativeName,
+    void* control)
+{
+    const wchar_t* name = ReadNativeString(nativeName);
+    g_callbackAbiValid =
+        g_callbackAbiValid &&
+        service == g_filterPopup &&
+        nativeName == static_cast<uint8_t*>(control) + 0x118 &&
+        name;
+    if (!name)
+        return 0;
+    if (event == 0x901) {
+        for (size_t i = 1; i < g_filterStatics.size(); ++i) {
+            if (control == g_filterStatics[i].data()) {
+                for (size_t d = 2; d < g_difficultyRadios.size(); ++d)
+                    g_difficultyRadios[d][0x167] = 1;
+                g_filterRowClicked = true;
+                return 86;
+            }
+        }
+    }
+    if (event == 0x301) {
+        for (size_t i = 0; i < g_difficultyRadios.size(); ++i) {
+            if (control == g_difficultyRadios[i].data()) {
+                g_filterPopup[0x192] = static_cast<uint8_t>(i);
+                return 84;
+            }
+        }
+    }
+    if (event == 0x101 && control == g_filterOkControl.data() &&
+        std::wcscmp(name, L"OkBtn") == 0) {
+        g_selectedDifficulty = g_filterPopup[0x192];
+        g_filterPresent = false;
+        *reinterpret_cast<uint32_t*>(g_serviceManagerStorage + 0x58) = 0;
+        RebuildServiceList();
+        return 85;
+    }
+    if (event == 0x101 && control == g_filterCancelControl.data() &&
+        std::wcscmp(name, L"CancelBtn") == 0) {
+        g_filterPresent = false;
+        *reinterpret_cast<uint32_t*>(g_serviceManagerStorage + 0x58) = 0;
+        RebuildServiceList();
+        return 87;
     }
     g_callbackAbiValid = false;
     return 0;
@@ -1005,6 +1201,15 @@ uint32_t __stdcall FakeCreateCallback(
             g_createDialog + 0x54) =
             g_descriptorKeys[next];
         return 91;
+    }
+    if (control ==
+            g_makeCancelControl.data() &&
+        std::wcscmp(
+            name,
+            L"MakeCancelBtnW") == 0) {
+        g_dialogPresent = false;
+        RebuildServiceList();
+        return 93;
     }
     if (control ==
             g_okControl.data() &&
@@ -1329,6 +1534,12 @@ void* LookupSymbol(const char* name)
             "flow.mission_is_room_master") == 0)
         return reinterpret_cast<void*>(
             &FakeIsRoomMaster);
+    if (g_enableFilterSymbols &&
+        std::strcmp(name, "flow.mission_filter_vtable") == 0)
+        return g_filterVtable;
+    if (g_enableFilterSymbols &&
+        std::strcmp(name, "flow.mission_filter_callback") == 0)
+        return reinterpret_cast<void*>(&FakeFilterCallback);
     return nullptr;
 }
 
@@ -2632,6 +2843,44 @@ void TestFailClosedBoundaries(
             "Reset invalidates prior create-reply ownership before a stale 0x0A33 arrives");
     }
 }
+
+void TestDifficultyFilterCycling(
+    const SdgoApi* api,
+    NativeActions* native)
+{
+    g_enableFilterSymbols = true;
+    g_filterVtable[0x38 / sizeof(void*)] =
+        reinterpret_cast<void*>(&FakeFilterCallback);
+    MissionFlowActions actions;
+    Check(
+        actions.Bind(
+            api,
+            reinterpret_cast<SdgoMod*>(1),
+            native),
+        "MissionFlowActions binds with mission_filter symbols enabled");
+    ResetFixture(actions, 0);
+    Check(
+        OpenCreateDialog(actions, 5, 88018),
+        "difficulty filter fixture opens create dialog at difficulty 0");
+    for (int step = 0; step < 80; ++step) {
+        const auto res = actions.EnsureRoom(5, "mission-ai", true, 88018);
+        if (res == MissionFlowActions::kSettingRoomTitle)
+            break;
+        if (res == MissionFlowActions::kCyclingMission && g_dialogPresent)
+            ApplyPendingDescriptor();
+    }
+    const auto finalSnap = actions.PollSnapshot();
+    Check(
+        g_selectedDifficulty == 5 &&
+            g_filterRowClicked &&
+            finalSnap.selected_mission_id == 88018 &&
+            finalSnap.result == MissionFlowActions::kSettingRoomTitle &&
+            g_callbackAbiValid,
+        "difficulty filter selects mission row then cycles DifficultyRadio/OkBtn to reach 88018");
+    g_enableFilterSymbols = false;
+    g_descriptorIds[0] = 0x00400000;
+    g_descriptorIds[1] = 0x00300000;
+}
 } // namespace
 
 int main()
@@ -2695,30 +2944,33 @@ int main()
         0x38 / sizeof(void*)] =
         savedCallback;
 
-    MissionFlowActions actions;
-    Check(
-        actions.Bind(
-            &api,
-            reinterpret_cast<SdgoMod*>(1),
-            &native),
-        "MissionFlowActions bound after all code/vtable identities matched");
-    Check(
-        g_networkSendDetour &&
-            g_choiceDetour &&
-            g_createReplyDetour &&
-            g_startReplyDetour,
-        "transport, channel-choice, create-reply and start-reply hooks were captured");
+    {
+        MissionFlowActions actions;
+        Check(
+            actions.Bind(
+                &api,
+                reinterpret_cast<SdgoMod*>(1),
+                &native),
+            "MissionFlowActions bound after all code/vtable identities matched");
+        Check(
+            g_networkSendDetour &&
+                g_choiceDetour &&
+                g_createReplyDetour &&
+                g_startReplyDetour,
+            "transport, channel-choice, create-reply and start-reply hooks were captured");
 
-    TestBoundaryAndTopEntry(actions);
-    TestChannelListReadiness(actions);
-    TestCreationDialogHandoff(actions);
-    TestExtendedMissionTitle(actions);
-    TestCompleteMode5Flow(actions);
-    TestSharedNativeStartReceipt(actions);
-    TestStartRejectAndLatchedSend(actions);
-    TestMode8AndMissionWrap(actions);
-    TestExactMissionSelection(actions);
-    TestFailClosedBoundaries(actions);
+        TestBoundaryAndTopEntry(actions);
+        TestChannelListReadiness(actions);
+        TestCreationDialogHandoff(actions);
+        TestExtendedMissionTitle(actions);
+        TestCompleteMode5Flow(actions);
+        TestSharedNativeStartReceipt(actions);
+        TestStartRejectAndLatchedSend(actions);
+        TestMode8AndMissionWrap(actions);
+        TestExactMissionSelection(actions);
+        TestFailClosedBoundaries(actions);
+    }
+    TestDifficultyFilterCycling(&api, &native);
 
     DestroyControls();
     if (g_replyAllocation) {

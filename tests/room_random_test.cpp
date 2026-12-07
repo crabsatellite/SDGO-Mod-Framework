@@ -745,5 +745,41 @@ int wmain(int argc,wchar_t** argv) {
         CHECK(humanObservations.back().event.native_result==result);
         _controlfp_s(&afterCw,originalCw,_MCW_RC);
     }
+
+    SCENARIO("PreferUnplayed prioritizes zero-battle models across single and deck modes and validates settings");
+    {
+        static std::map<std::string,std::string>* s_cfg=nullptr;
+        std::map<std::string,std::string> cfg;
+        s_cfg=&cfg;
+        SdgoApi localApi=ai_test::api;localApi.ModDirectory=&fixture::Directory;
+        localApi.Symbol=&fixture::Symbol;localApi.HookCode=&fixture::Hook;localApi.HookSite=&fixture::Hook;
+        localApi.SettingString=[](SdgoMod*,const char* k,const char* def,char* out,uint32_t cap)->uint32_t {
+            auto it=s_cfg->find(k?k:"");
+            const std::string& val=(it==s_cfg->end())?std::string(def?def:""):it->second;
+            const uint32_t n=static_cast<uint32_t>(val.size());
+            if(out && cap) { const uint32_t copy=(std::min)(n,cap-1); std::memcpy(out,val.data(),copy); out[copy]=0; }
+            return n;
+        };
+        Reset(1,"!rand");
+        const SdgoApi* savedApi=g_api;
+        g_api=&localApi;
+        cfg["PreferUnplayed"]="1"; g_settings={};
+        CHECK(LoadSettings() && g_settings.preferUnplayed);
+        cfg["PreferUnplayed"]="false"; g_settings={};
+        CHECK(LoadSettings() && !g_settings.preferUnplayed);
+        cfg["PreferUnplayed"]="maybe"; g_settings={};
+        CHECK(!LoadSettings());
+        g_api=savedApi;
+        s_cfg=nullptr;
+
+        Reset(1,"!rand");
+        g_settings.preferUnplayed=true;
+        for(auto& u:inventory) u.battles=(u.unit==107 || u.unit==207) ? 0u : 5u;
+        CHECK(Start()==0);
+        CHECK(built[1001]==std::vector<uint32_t>({107}));
+        CHECK(built[1002]==std::vector<uint32_t>({207}));
+        Release(room.data(),nullptr);
+        g_settings.preferUnplayed=false;
+    }
     return ai_test::Finish();
 }

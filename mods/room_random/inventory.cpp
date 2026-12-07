@@ -140,7 +140,7 @@ bool Read(const Settings& settings, const std::vector<uint32_t>& owners,
             if (std::find(owners.begin(),owners.end(),u.owner)==owners.end()
                 || ++perOwner[u.owner]>settings.maxRowsPerPlayer || output.size()>=maxRows)
                 throw std::runtime_error("Inventory owner or row bound mismatch");
-            u.unit=r.unit; u.serial=r.serial; u.data=sdgo::owned_unit_record::Pack(r);
+            u.unit=r.unit; u.serial=r.serial; u.battles=r.battles; u.data=sdgo::owned_unit_record::Pack(r);
             u.eligible=r.level>0 && r.normalMax<=4 && std::isfinite(r.energy) && r.energy>0;
             output.push_back(u);
         }

@@ -5,7 +5,7 @@
 Newcomer protection is an optional Battle-server Mod that lets a server owner boost **maximum/current HP** and **ordinary weapon damage** (`1`–`10`×, default `2`×) for selected players in both missions and PvP.
 
 - **Server owner configures:** target players and multipliers per BattleServer under **`服主工具`** (Owner tools) → **`新手保护`** (Newcomer protection).
-- **Players do:** nothing—no client mod or per-player setting is required.
+- **Players do:** nothing—the client companion **`新手保护 · 客户端`** (`newcomer_protection_client`) is enabled automatically via the server owner's client package or update to sync 32-bit server max HP with no per-player setting required.
 - **Privacy & scope:** Protected rosters stay solely in each BattleServer's local `config.ini`, never in public releases or player packages. Other players, AI units, special attacks, defense, movement, and life counts stay on native rules.
 
 ## Configure in Mod Manager
@@ -30,7 +30,7 @@ Repeat these steps for every BattleServer process that should apply protection:
 
 ## How protection behaves in battle
 
-- **HP multiplier:** Applied to native max and current HP after room enhancement and life-budget rules; deck units and normal respawns keep the scaled HP.
+- **HP multiplier:** Applied to native max and current HP after room enhancement and life-budget rules; `newcomer_protection_client` automatically synchronizes the server-advertised 32-bit maximum HP into mission, PvP, 4-unit deck, respawn, and internal form-switch records (beyond the native 16-bit cap) so HUD and roster HP gauges decrease smoothly with remaining HP.
 - **Ordinary weapon damage multiplier:** Applied in the server's native damage handler after checking the original per-hit input cap, then passed through native shields, kills, deaths, and settlement.
 - **Unchanged systems:** Special attacks, movement speed, defense, and number of lives keep native rules; inventory, unit definitions, and player database records are never modified.
 

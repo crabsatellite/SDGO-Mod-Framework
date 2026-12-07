@@ -71,6 +71,46 @@ int main() {
     Check(selected.error==policy::Error::None && !selected.alternativeToPrevious && selected.units.size()==2,
         "one feasible model combination can repeat without fabricating a new unit");
     Check(accepted>100 && impossible>0,"both feasible and impossible budgets were exercised");
+    {
+        // Single-unit PreferUnplayed=1 ignores Lv.1 battles=0 duplicate of an already-played model.
+        auto dupeUnplayed = Unit(701, 7001, 2, 3); dupeUnplayed.battles = 0;
+        auto playedMain = Unit(701, 7002, 2, 3); playedMain.battles = 12;
+        auto realUnplayed = Unit(702, 7003, 2, 3); realUnplayed.battles = 0;
+        std::vector<policy::Candidate> inv = {dupeUnplayed, playedMain, realUnplayed};
+        for (int trial = 0; trial < 20; ++trial) {
+            auto single = policy::Choose(inv, 31, {}, false, {}, rng, true);
+            Check(single.error == policy::Error::None && single.units.size() == 1 && single.units[0].unit == 702,
+                  "PreferUnplayed single-unit ignores unplayed duplicate of a played model");
+        }
+        // Fallback once every model is played.
+        inv[2].battles = 3;
+        auto fallbackSingle = policy::Choose(inv, 31, {}, false, {701}, rng, true);
+        Check(fallbackSingle.error == policy::Error::None && fallbackSingle.units[0].unit == 702,
+              "PreferUnplayed falls back smoothly when all models have been played");
+    }
+    {
+        // Deck PreferUnplayed=1 Tier 1: pure unplayed 5+5 deck chosen over played combos.
+        auto sUnplayed1 = Unit(801, 8001, 4, 5); sUnplayed1.battles = 0;
+        auto sUnplayed2 = Unit(802, 8002, 4, 5); sUnplayed2.battles = 0;
+        auto cPlayed1 = Unit(803, 8003, 1, 2); cPlayed1.battles = 9;
+        auto bPlayed1 = Unit(804, 8004, 2, 3); bPlayed1.battles = 9;
+        auto cPlayed2 = Unit(805, 8005, 1, 2); cPlayed2.battles = 9;
+        auto bPlayed2 = Unit(806, 8006, 2, 3); bPlayed2.battles = 9;
+        std::vector<policy::Candidate> inv = {sUnplayed1, sUnplayed2, cPlayed1, bPlayed1, cPlayed2, bPlayed2};
+        for (int trial = 0; trial < 20; ++trial) {
+            auto d = policy::Choose(inv, 31, {}, true, {}, rng, true);
+            Check(d.error == policy::Error::None && policy::Identity(d.units) == std::vector<uint32_t>({801, 802}),
+                  "PreferUnplayed deck Tier 1 chooses 100% unplayed 10-point deck");
+        }
+        // Tier 2: lone 4-point unplayed unit + two 3-point played units (4+3+3=10).
+        sUnplayed1.points = 4; sUnplayed1.rank = 3; sUnplayed1.unit = 811; sUnplayed1.serial = 8011;
+        inv = {sUnplayed1, bPlayed1, bPlayed2, cPlayed1, cPlayed2};
+        for (int trial = 0; trial < 20; ++trial) {
+            auto d = policy::Choose(inv, 31, {}, true, {}, rng, true);
+            Check(d.error == policy::Error::None && policy::Identity(d.units) == std::vector<uint32_t>({804, 806, 811}),
+                  "PreferUnplayed deck Tier 2 maximizes unplayed count in mixed 10-point deck");
+        }
+    }
     std::printf("Random native-point regression: %u accepted rounds, %u impossible inventories, %d failures\n",accepted,impossible,failures);
     return failures?1:0;
 }

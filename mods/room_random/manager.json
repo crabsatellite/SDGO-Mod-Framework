@@ -21,6 +21,17 @@
       "activation": "restart_required"
     },
     {
+      "id": "prefer_unplayed",
+      "key": "PreferUnplayed",
+      "label": "优先抽取未对战过的机体",
+      "type": "boolean",
+      "default": false,
+      "file": "config.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    },
+    {
       "id": "driver",
       "key": "Driver",
       "label": "SQL 驱动名称",

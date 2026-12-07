@@ -300,7 +300,7 @@ bool Prepare(Attempt& a,uint8_t* room) {
         const uint32_t owner=a.signature.owners[slot];
         if(!owner || (owner&kAiBit)) continue;
         Player p; p.owner=owner; p.slot=slot;
-        p.selection=policy::Choose(inventory,owner,restriction,deck,Previous(a.signature.key,owner),rng);
+        p.selection=policy::Choose(inventory,owner,restriction,deck,Previous(a.signature.key,owner),rng,g_settings.preferUnplayed);
         if(p.selection.error!=policy::Error::None) {
             g_api->Log(g_mod,SDGO_LOG_WARN,"owner %lu cannot randomize: %s",static_cast<unsigned long>(owner),
                 p.selection.error==policy::Error::NoExactDeck ? "no owned deck totals exactly 10 points in four slots" : "no eligible owned loadout");
@@ -698,6 +698,13 @@ bool LoadSettings() {
     };
     if(!number("QueryTimeoutSeconds","2",1,10,g_settings.timeoutSeconds)
        || !number("MaxRowsPerPlayer","4096",1,16384,g_settings.maxRowsPerPlayer)) return false;
+    {
+        char text[32]{};
+        if(settings.String("PreferUnplayed","0",text,sizeof(text))>=sizeof(text)-1) return false;
+        if(_stricmp(text,"1")==0 || _stricmp(text,"true")==0) g_settings.preferUnplayed=true;
+        else if(_stricmp(text,"0")==0 || _stricmp(text,"false")==0 || !text[0]) g_settings.preferUnplayed=false;
+        else return false;
+    }
     if(settings.String("Driver","SQL Server",value,sizeof(value))>=sizeof(value)-1) return false;
     const int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,value,-1,nullptr,0);
     if(n<2) return false;

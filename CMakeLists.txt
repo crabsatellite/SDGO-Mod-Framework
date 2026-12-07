@@ -275,6 +275,8 @@ if(BUILD_TESTING)
 endif()
 sdgo_add_mod(newcomer_protection SERVER DESCRIPTION "server-owned newcomer HP and ordinary attack multipliers"
              SOURCES mods/newcomer_protection/newcomer_protection.cpp FILES symbols.fragment.ini)
+sdgo_add_mod(newcomer_protection_client DESCRIPTION "newcomer protection client 32-bit maximum HP synchronization"
+             SOURCES mods/newcomer_protection_client/newcomer_protection_client.cpp FILES symbols.fragment.ini)
 if(BUILD_TESTING)
     add_executable(newcomer_protection_test tests/newcomer_protection_test.cpp)
     sdgo_strict(newcomer_protection_test)
@@ -284,6 +286,11 @@ if(BUILD_TESTING)
     sdgo_strict(newcomer_protection_dll_test)
     add_dependencies(newcomer_protection_dll_test newcomer_protection)
     add_test(NAME newcomer_protection_loaded_dll COMMAND newcomer_protection_dll_test "$<TARGET_FILE:newcomer_protection>")
+    add_executable(newcomer_protection_client_test tests/newcomer_protection_client_test.cpp)
+    target_link_libraries(newcomer_protection_client_test PRIVATE sdgo_api)
+    sdgo_strict(newcomer_protection_client_test)
+    add_dependencies(newcomer_protection_client_test newcomer_protection_client)
+    add_test(NAME newcomer_protection_client_loaded_dll COMMAND newcomer_protection_client_test "$<TARGET_FILE:newcomer_protection_client>")
 endif()
 sdgo_add_mod(ai_dialogue DESCRIPTION "optional asynchronous AI pilot battle dialogue"
              SOURCES mods/ai_dialogue/ai_dialogue.cpp

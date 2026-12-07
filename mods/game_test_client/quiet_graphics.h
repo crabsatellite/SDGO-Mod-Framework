@@ -185,6 +185,7 @@ public:
     }
 
     HRESULT CaptureFrameResult() const {return ReadResult(captureResult_);}
+    bool CapturePending() const {return Read(capturePending_)!=0;}
 
 private:
     void CaptureRequestedFrame(IDirect3DDevice9* device) {

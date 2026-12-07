@@ -150,6 +150,12 @@ public:
         uint8_t reserved[2];
     };
 
+    ~MissionFlowActions()
+    {
+        if (active_ == this)
+            active_ = nullptr;
+    }
+
     bool Bind(
         const SdgoApi* api,
         SdgoMod* mod,
@@ -243,6 +249,15 @@ public:
         isRoomMaster_ =
             Symbol<IsRoomMasterFn>(
                 "flow.mission_is_room_master");
+        missionFilterVtable_ =
+            Symbol<void*>(
+                "flow.mission_filter_vtable");
+        missionFilterCallback_ =
+            Symbol<UiCallbackFn>(
+                "flow.mission_filter_callback");
+        if ((missionFilterVtable_ != nullptr) !=
+            (missionFilterCallback_ != nullptr))
+            return false;
 
         if (!api_ || !api_->HookCode || !mod_ || !native_ ||
             !gameApp_ || !profilePointer_ ||
@@ -294,7 +309,13 @@ public:
                     threeDStartCommandVtable_,
                     kStartReplyVtableSlot,
                     reinterpret_cast<void*>(
-                        missionStartReplyDispatch_)))
+                        missionStartReplyDispatch_)) ||
+                (missionFilterVtable_ != nullptr &&
+                 !SlotMatches(
+                     missionFilterVtable_,
+                     kUiCallbackVtableSlot,
+                     reinterpret_cast<void*>(
+                         missionFilterCallback_))))
                 return false;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             return false;
@@ -404,6 +425,12 @@ public:
         createAttempted_ = false;
         initialMissionKey_ = 0;
         missionCycleCount_ = 0;
+        nextFilterDifficulty_ = 0;
+        pendingFilterDifficulty_ = 0;
+        filterPopupInvoked_ = false;
+        filterDifficultySelected_ = false;
+        filterRowTriedMask_ = 0;
+        filterPageScroll_ = UINT32_MAX;
         selectedMissionId_ = 0;
         selectedMissionKey_ = 0;
         nativeRoomId_ = 0;
@@ -929,6 +956,7 @@ private:
     static constexpr uint32_t kWaitRoomAppState = 18;
     static constexpr uint32_t kButtonEvent = 0x101;
     static constexpr uint32_t kRadioEvent = 0x301;
+    static constexpr uint32_t kFilterRowStaticEvent = 0x901;
     static constexpr uint32_t kButtonKind = 4;
     static constexpr uint32_t kRadioKind = 0x0C;
     static constexpr uint32_t kEditKind = 8;
@@ -965,6 +993,7 @@ private:
         0x18 / sizeof(void*);
 
     static constexpr size_t kServiceListHead = 0x44;
+    static constexpr size_t kServiceModalCount = 0x58;
     static constexpr size_t kServiceNodeNext = 0;
     static constexpr size_t kServiceNodeObject = 8;
     static constexpr uint32_t kMaxServiceNodes = 512;
@@ -981,6 +1010,20 @@ private:
     static constexpr size_t kMissionLobbyRoot = 0x60;
     static constexpr size_t kMissionLobbyCategory = 0x64;
     static constexpr uint8_t kMultiplayerCategory = 3;
+
+    static constexpr size_t kFilterState = 0x44;
+    static constexpr uint32_t kFilterReadyState = 4;
+    static constexpr size_t kFilterRoot = 0x4C;
+    static constexpr size_t kFilterDifficultyRadios = 0x5C;
+    static constexpr size_t kFilterRowStatics = 0xB0;
+    static constexpr size_t kFilterRowCount = 9;
+    static constexpr size_t kFilterDownButton = 0x124;
+    static constexpr size_t kFilterOkButton = 0x128;
+    static constexpr size_t kFilterCancelButton = 0x12C;
+    static constexpr size_t kFilterSelectedDifficulty = 0x192;
+    static constexpr size_t kFilterScrollOffset = 0x198;
+    static constexpr size_t kFilterMaxScroll = 0x19C;
+    static constexpr uint8_t kMaxFilterDifficulty = 5;
 
     static constexpr size_t kCreateRoot = 0x4C;
     static constexpr size_t kCreateCurrentKey = 0x50;
@@ -1280,9 +1323,23 @@ private:
 
         void* dialog = ResolveUniqueByVtable(
             missionCreateVtable_);
+        if (pendingFilterDifficulty_ != 0)
+            return DriveDifficultyFilter(
+                lobby,
+                root,
+                dialog);
         if (dialog && !makeRoomInvoked_)
             return kCreateDialogMismatch;
         if (!dialog) {
+            if (ResolveMissionFilterPopup() != nullptr)
+                return kCyclingMission;
+            if (nextFilterDifficulty_ != 0 &&
+                serviceManagedPointer_ &&
+                *serviceManagedPointer_ &&
+                *reinterpret_cast<const uint32_t*>(
+                    static_cast<const uint8_t*>(*serviceManagedPointer_) +
+                    kServiceModalCount) != 0)
+                return kCyclingMission;
             if (makeRoomInvoked_)
                 return kWaitingForCreateDialog;
             void* button = FindControl(
@@ -1318,6 +1375,203 @@ private:
             (bytes[kControlVisible] ? 8u : 0u) | (bytes[kControlEnabled] ? 16u : 0u);
         if((createControlFlags_&7u)!=7u)return kCreateDialogMismatch;
         return (createControlFlags_&31u)==31u ? kRoomReady : kWaitingForCreateDialog;
+    }
+
+    Result DriveDifficultyFilter(
+        void* lobby,
+        void* root,
+        void* dialog)
+    {
+        if (dialog)
+            return kCyclingMission;
+        void* filterPopup = ResolveMissionFilterPopup();
+        if (!filterPopup) {
+            auto* svcMgr = serviceManagedPointer_
+                ? static_cast<const uint8_t*>(*serviceManagedPointer_)
+                : nullptr;
+            if (!svcMgr)
+                return kMissionLobbyMismatch;
+            if (*reinterpret_cast<const uint32_t*>(
+                    svcMgr + kServiceModalCount) != 0 ||
+                filterPopupInvoked_)
+                return kCyclingMission;
+            void* startSetting = FindControl(
+                root,
+                L"StartSettingBtn",
+                kButtonKind);
+            if (!ValidateControl(
+                    root,
+                    startSetting,
+                    L"StartSettingBtn",
+                    true))
+                return kMissionLobbyControlMismatch;
+            filterPopupInvoked_ = true;
+            missionLobbyCallback_(
+                lobby,
+                kButtonEvent,
+                static_cast<uint8_t*>(startSetting) +
+                    kControlName,
+                startSetting);
+            return kCyclingMission;
+        }
+        auto* fbytes = static_cast<uint8_t*>(filterPopup);
+        if (*reinterpret_cast<const uint32_t*>(fbytes + kFilterState) !=
+            kFilterReadyState)
+            return kCyclingMission;
+        void* froot = *reinterpret_cast<void**>(fbytes + kFilterRoot);
+        if (!froot)
+            return kCyclingMission;
+        if (!filterDifficultySelected_) {
+            wchar_t radioName[24] = L"DifficultyRadio0";
+            radioName[15] = static_cast<wchar_t>(
+                L'0' + pendingFilterDifficulty_);
+            void* radio = FindControl(froot, radioName, kRadioKind);
+            void* cachedRadio = *reinterpret_cast<void**>(
+                fbytes + kFilterDifficultyRadios +
+                static_cast<size_t>(pendingFilterDifficulty_) *
+                    sizeof(void*));
+            if (!radio || !cachedRadio)
+                return kCyclingMission;
+            if (radio != cachedRadio)
+                return kMissionLobbyControlMismatch;
+            if (!ValidateControl(froot, radio, radioName, true)) {
+                const uint32_t scrollOffset =
+                    *reinterpret_cast<const uint32_t*>(
+                        fbytes + kFilterScrollOffset);
+                const uint32_t maxScroll =
+                    *reinterpret_cast<const uint32_t*>(
+                        fbytes + kFilterMaxScroll);
+                if (scrollOffset != filterPageScroll_) {
+                    filterPageScroll_ = scrollOffset;
+                    filterRowTriedMask_ = 0;
+                }
+                for (size_t i = 0; i < kFilterRowCount; ++i) {
+                    if ((filterRowTriedMask_ & (1u << i)) != 0)
+                        continue;
+                    void* rowStatic = *reinterpret_cast<void**>(
+                        fbytes + kFilterRowStatics + i * sizeof(void*));
+                    if (!rowStatic)
+                        continue;
+                    const auto* rbytes =
+                        static_cast<const uint8_t*>(rowStatic);
+                    if (*reinterpret_cast<void* const*>(
+                            rbytes + kControlParent) != froot ||
+                        !rbytes[kControlVisible] ||
+                        !rbytes[kControlEnabled])
+                        continue;
+                    filterRowTriedMask_ |= (1u << i);
+                    missionFilterCallback_(
+                        filterPopup,
+                        kFilterRowStaticEvent,
+                        static_cast<uint8_t*>(rowStatic) + kControlName,
+                        rowStatic);
+                    return kCyclingMission;
+                }
+                if (scrollOffset < maxScroll) {
+                    void* downBtn = FindControl(froot, L"DownBtn", kButtonKind);
+                    void* cachedDown = *reinterpret_cast<void**>(
+                        fbytes + kFilterDownButton);
+                    if (downBtn && cachedDown && downBtn == cachedDown &&
+                        ValidateControl(froot, downBtn, L"DownBtn", true)) {
+                        filterRowTriedMask_ = 0;
+                        filterPageScroll_ = UINT32_MAX;
+                        missionFilterCallback_(
+                            filterPopup,
+                            kButtonEvent,
+                            static_cast<uint8_t*>(downBtn) + kControlName,
+                            downBtn);
+                    }
+                    return kCyclingMission;
+                }
+                if (nextFilterDifficulty_ >= kMaxFilterDifficulty)
+                    return kRequestedMissionUnavailable;
+                void* cancelBtn = FindControl(froot, L"CancelBtn", kButtonKind);
+                void* cachedCancel = *reinterpret_cast<void**>(
+                    fbytes + kFilterCancelButton);
+                if (!cancelBtn || !cachedCancel)
+                    return kCyclingMission;
+                if (cancelBtn != cachedCancel)
+                    return kMissionLobbyControlMismatch;
+                if (!ValidateControl(froot, cancelBtn, L"CancelBtn", true))
+                    return kCyclingMission;
+                ++nextFilterDifficulty_;
+                pendingFilterDifficulty_ = nextFilterDifficulty_;
+                filterPopupInvoked_ = false;
+                filterDifficultySelected_ = false;
+                filterRowTriedMask_ = 0;
+                filterPageScroll_ = UINT32_MAX;
+                missionFilterCallback_(
+                    filterPopup,
+                    kButtonEvent,
+                    static_cast<uint8_t*>(cancelBtn) + kControlName,
+                    cancelBtn);
+                return kCyclingMission;
+            }
+            missionFilterCallback_(
+                filterPopup,
+                kRadioEvent,
+                static_cast<uint8_t*>(radio) + kControlName,
+                radio);
+            if (fbytes[kFilterSelectedDifficulty] !=
+                pendingFilterDifficulty_)
+                return kMissionLobbyMismatch;
+            filterDifficultySelected_ = true;
+            return kCyclingMission;
+        }
+        void* okBtn = FindControl(froot, L"OkBtn", kButtonKind);
+        void* cachedOk = *reinterpret_cast<void**>(fbytes + kFilterOkButton);
+        if (!okBtn || !cachedOk)
+            return kCyclingMission;
+        if (okBtn != cachedOk)
+            return kMissionLobbyControlMismatch;
+        if (!ValidateControl(froot, okBtn, L"OkBtn", true))
+            return kCyclingMission;
+        pendingFilterDifficulty_ = 0;
+        filterPopupInvoked_ = false;
+        filterDifficultySelected_ = false;
+        filterRowTriedMask_ = 0;
+        filterPageScroll_ = UINT32_MAX;
+        missionFilterCallback_(
+            filterPopup,
+            kButtonEvent,
+            static_cast<uint8_t*>(okBtn) + kControlName,
+            okBtn);
+        return kCyclingMission;
+    }
+
+    Result CycleNextDifficultyOrFail(
+        void* dialog,
+        void* root)
+    {
+        if (requestedMissionId_ == 0 ||
+            !missionFilterVtable_ ||
+            !missionFilterCallback_ ||
+            nextFilterDifficulty_ >= kMaxFilterDifficulty)
+            return kRequestedMissionUnavailable;
+        void* cancel = FindControl(
+            root,
+            L"MakeCancelBtnW",
+            kButtonKind);
+        const auto cancelReady =
+            InspectCreateControl(root, cancel, L"MakeCancelBtnW", 1);
+        if (cancelReady != kRoomReady)
+            return cancelReady;
+        ++nextFilterDifficulty_;
+        pendingFilterDifficulty_ = nextFilterDifficulty_;
+        filterPopupInvoked_ = false;
+        filterDifficultySelected_ = false;
+        filterRowTriedMask_ = 0;
+        filterPageScroll_ = UINT32_MAX;
+        makeRoomInvoked_ = false;
+        createDialogObserved_ = false;
+        initialMissionKey_ = 0;
+        missionCycleCount_ = 0;
+        missionCreateCallback_(
+            dialog,
+            kButtonEvent,
+            static_cast<uint8_t*>(cancel) + kControlName,
+            cancel);
+        return kCyclingMission;
     }
 
     Result DriveCreateDialog(void* dialog)
@@ -1363,7 +1617,9 @@ private:
                 initialMissionKey_ = currentKey;
             else if (currentKey == initialMissionKey_ &&
                      missionCycleCount_ != 0)
-                return kRequestedMissionUnavailable;
+                return CycleNextDifficultyOrFail(
+                    dialog,
+                    root);
             if (missionCycleCount_ >=
                 kMaxMissionCycles)
                 return kRequestedMissionUnavailable;
@@ -1384,9 +1640,12 @@ private:
             const uint32_t afterPending =
                 *reinterpret_cast<uint32_t*>(
                     bytes + kCreatePendingKey);
-            if (!afterPending ||
-                afterPending == currentKey)
+            if (!afterPending)
                 return kRequestedMissionUnavailable;
+            if (afterPending == currentKey)
+                return CycleNextDifficultyOrFail(
+                    dialog,
+                    root);
             return kCyclingMission;
         }
 
@@ -1656,6 +1915,13 @@ private:
                 expectedVtable)
             return nullptr;
         return service;
+    }
+
+    void* ResolveMissionFilterPopup() const
+    {
+        return missionFilterVtable_
+            ? ResolveUniqueByVtable(missionFilterVtable_)
+            : nullptr;
     }
 
     void* ResolveUniqueByVtable(
@@ -2462,6 +2728,8 @@ private:
     void* missionCreateVtable_ = nullptr;
     UiCallbackFn missionCreateCallback_ = nullptr;
     MissionCreateUpdateFn missionCreateUpdate_ = nullptr;
+    void* missionFilterVtable_ = nullptr;
+    UiCallbackFn missionFilterCallback_ = nullptr;
     void* threeDWaitRoomVtable_ = nullptr;
     void* threeDStartCommandVtable_ = nullptr;
     ThreeDRoomHasStateFn threeDRoomHasState_ = nullptr;
@@ -2490,6 +2758,12 @@ private:
     bool createAttempted_ = false;
     uint32_t initialMissionKey_ = 0;
     uint32_t missionCycleCount_ = 0;
+    uint8_t nextFilterDifficulty_ = 0;
+    uint8_t pendingFilterDifficulty_ = 0;
+    bool filterPopupInvoked_ = false;
+    bool filterDifficultySelected_ = false;
+    uint32_t filterRowTriedMask_ = 0;
+    uint32_t filterPageScroll_ = UINT32_MAX;
     uint32_t selectedMissionId_ = 0;
     uint32_t selectedMissionKey_ = 0;
     uint32_t nativeRoomId_ = 0;
