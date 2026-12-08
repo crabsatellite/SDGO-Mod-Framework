@@ -3,12 +3,15 @@ from __future__ import annotations
 
 import io
 import math
+from pathlib import Path
 import struct
+from tempfile import TemporaryDirectory
 import unittest
 import wave
 
 from owner.maps import mod_format
 from owner.units import model_audio_events as mae
+from owner.units.assets import Baseline
 
 
 def _make_wav(channels: int = 1, rate: int = 44100, frames: int = 256, amplitude: int = 1200) -> bytes:
@@ -50,6 +53,37 @@ class ModelAudioEventsTests(unittest.TestCase):
         parsed = mod_format.parse(mod_format.serialize(model))
         inspected = mae.inspect_mod_sound_events(parsed)
         self.assertEqual(inspected["choice_01"], [(8, "sdrs/sd2s_ready.zsd"), (18, "sdrs/sd2s_ready.zsd")])
+
+    def test_baseline_record_supports_public_skill_lookup(self) -> None:
+        size = 1132
+        rows = []
+        for sid, sec in ((70001, 0), (70002, 1)):
+            rec = bytearray(size)
+            struct.pack_into("<I", rec, 0, sid)
+            rec[4] = sec
+            rows.append(bytes(rec))
+        count = len(rows)
+        extra = 0
+        key_size = (size + count + extra) % 65 + 192
+        key = bytes(range(key_size))
+        stride = ((size + key_size - 1) // key_size) * key_size
+        mask = [key[(0x300 + idx * 3) % key_size] for idx in range(key_size)]
+        payload = bytearray(struct.pack("<2siii", b"\xf9\xf8", size, count, extra)) + key
+        for rec in rows:
+            for offset in range(0, stride, key_size):
+                block = bytearray(key_size)
+                needed = min(key_size, size - offset)
+                for idx in range(needed):
+                    block[idx] = rec[offset + idx] ^ mask[idx]
+                payload.extend(block)
+        with TemporaryDirectory(prefix="sdgo-skill-baseline-") as tmp:
+            root = Path(tmp)
+            (root / "gdrs").mkdir()
+            (root / "gdrs/0253.gdt").write_bytes(bytes(payload))
+            baseline = Baseline(None, snapshot=root)
+            self.assertEqual(baseline.record("skill", 70001), rows[0])
+            self.assertIsNone(baseline.record("skill", 70002))
+            self.assertIsNone(baseline.record("skill", 70099))
 
 
 if __name__ == "__main__":

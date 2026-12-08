@@ -20,10 +20,12 @@ from . import codec
 UNIT_FILES = ("0237", "0242", "0243", "0244", "0246", "0245")
 WEAPON_FILES = ("0067", "0068", "0107", "0130", "0157", "0164", "0200", "0238", "0274")
 ITEM_FILES = ("0031",)
+SKILL_FILES = ("0007", "0253")
 RECORD_FILES = {"unit": (UNIT_FILES, codec.UNIT_SIZE), "weapon": (WEAPON_FILES, codec.WEAPON_SIZE), "item": (ITEM_FILES, 614),
+                "skill": (SKILL_FILES, 1132),
                 "unit_index": (("0220",),614), "blueprint": (("0029",),1197),
                 "skill_parameter": (("0212","0213","0214"),89)}
-RUNTIME_TYPES = {"unit": 2, "weapon": 10, "item": 34, "unit_index":85, "blueprint":33,"skill_parameter":79}
+RUNTIME_TYPES = {"unit": 2, "weapon": 10, "item": 34, "skill": 13, "unit_index":85, "blueprint":33,"skill_parameter":79}
 
 MAX_RESOURCE_BYTES = 64 * 1024 * 1024
 CROP_TOLERANCE_TEXELS = 2  # authored sprite rectangles may overrun the texture by this much (native UV clamp)
@@ -393,7 +395,7 @@ class Baseline:
     @functools.lru_cache(maxsize=4096)
     def record(self, kind: str, identity: int) -> bytes | None:
         if kind not in RECORD_FILES:
-            raise ValueError("record kind must be unit, weapon or item")
+            raise ValueError("unsupported record kind: " + str(kind))
         if type(identity) is not int or not 1 <= identity <= codec.MAX_NATIVE_ID:
             raise ValueError("invalid native record id")
         files, size = RECORD_FILES[kind]
@@ -405,7 +407,7 @@ class Baseline:
             row = self._records(path, size).get(identity)
             if row is None:
                 continue
-            if kind in ("unit", "weapon") and row[4] != 0:
+            if kind in ("unit", "weapon", "skill") and row[4] != 0:
                 continue
             if result is not None and result != row:
                 raise ValueError(f"baseline has conflicting {kind} record {identity}")
