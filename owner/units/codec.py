@@ -120,7 +120,14 @@ WEAPON_FIELDS: dict[str, dict[str, Any]] = {
     "MovingShot": {"offset": 143, "type": "u8", "verified": True},
     "MaxCombo": {"offset": 612, "type": "u8", "verified": True},
     "FunnelID": {"offset": 1565, "type": "u32", "verified": True},
+    "bullet_effect": {"offset": 164, "type": "utf16le", "bytes": 60, "domain": "fxrs", "ext": ".zfx", "verified": True},
+    "hit_effect": {"offset": 224, "type": "utf16le", "bytes": 60, "domain": "fxrs", "ext": ".zfx", "verified": True},
+    "hit_sound": {"offset": 288, "type": "utf16le", "bytes": 60, "domain": "sdrs", "ext": ".zsd", "verified": True},
+    "projectile_model": {"offset": 348, "type": "utf16le", "bytes": 60, "domain": "mdrs", "ext": ".mod", "verified": True},
+    "fire_sound": {"offset": 1465, "type": "utf16le", "bytes": 100, "domain": "sdrs", "ext": ".zsd", "verified": True},
 }
+
+_WEAPON_RESOURCE_FIELDS = frozenset({"bullet_effect", "hit_effect", "hit_sound", "projectile_model", "fire_sound"})
 
 
 def _identity(raw: bytes, label: str) -> int:
@@ -152,6 +159,17 @@ def _utf16(raw: bytes, offset: int, length: int, label: str, *, required: bool =
     if any(ord(character) < 32 and character not in "\t\r\n" for character in value):
         raise ValueError(f"{label}: contains control characters")
     return value
+
+
+def _tolerant_utf16(raw: bytes, offset: int, length: int) -> str:
+    """Read an inspection UTF-16LE field without rejecting uncleaned stock buffer tails."""
+    field = raw[offset : offset + length]
+    end = length
+    for index in range(0, length - 1, 2):
+        if field[index : index + 2] == b"\0\0":
+            end = index
+            break
+    return field[:end].decode("utf-16-le", errors="ignore").strip()
 
 
 def _virtual_path(value: str, label: str) -> str:
@@ -281,6 +299,11 @@ def decode_unit(raw: bytes) -> dict[str, Any]:
         "UnitModelName": name,
         "model_path": model,
         **portraits,
+        "shield_nodes": _tolerant_utf16(raw, 339, 40),
+        "weapon_display_groups": [_tolerant_utf16(raw, 0x326 + slot * 300, 300) for slot in range(4)],
+        "default_display_group": _tolerant_utf16(raw, 0x7D6, 300),
+        "weapon_attachments": [_tolerant_utf16(raw, 0x902 + slot * 200, 200) for slot in range(4)],
+        "sword_trail_texture": _tolerant_utf16(raw, 0xF4C, 100),
     }
     weapons = [
         client["WeaponNumber_1"],
@@ -335,6 +358,11 @@ def decode_weapon(raw: bytes) -> dict[str, Any]:
         "MovingShot": raw[143],
         "MaxCombo": raw[612],
         "FunnelID": struct.unpack_from("<I", raw, 1565)[0],
+        "bullet_effect": _tolerant_utf16(raw, 164, 60),
+        "hit_effect": _tolerant_utf16(raw, 224, 60),
+        "hit_sound": _tolerant_utf16(raw, 288, 60),
+        "projectile_model": _tolerant_utf16(raw, 348, 60),
+        "fire_sound": _tolerant_utf16(raw, 1465, 100),
     }
     return {
         "kind": "weapon",
@@ -460,7 +488,7 @@ def patch_unit(raw: bytes, fields: dict[str, Any]) -> bytes:
 
 
 def patch_weapon(raw: bytes, fields: dict[str, Any]) -> bytes:
-    """Patch the 23 server-shared weapon fields verified in the client row."""
+    """Patch the server-shared and verified audio/effect weapon fields in the client row."""
     decode_weapon(raw)
     if not isinstance(fields, dict):
         raise ValueError("weapon patch fields must be an object")
@@ -472,6 +500,16 @@ def patch_weapon(raw: bytes, fields: dict[str, Any]) -> bytes:
     for field, value in fields.items():
         if field == "WeaponName":
             _put_utf16(output, 5, 100, value, "weapon name")
+        elif field in _WEAPON_RESOURCE_FIELDS:
+            meta = WEAPON_FIELDS[field]
+            text = _virtual_path(value, field)
+            if text:
+                prefix = f"{meta['domain']}/"
+                ext = str(meta["ext"])
+                if not text.startswith(prefix) or not text.endswith(ext):
+                    raise ValueError(f"{field}: expected {prefix}*{ext} path")
+                text = text.replace("/", "\\")
+            _put_utf16(output, int(meta["offset"]), int(meta["bytes"]), text, field)
         else:
             _put_number(output, field, value, WEAPON_FIELDS)
     return bytes(output)

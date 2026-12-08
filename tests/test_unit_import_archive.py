@@ -132,6 +132,11 @@ class UnitImportArchiveTests(unittest.TestCase):
                 "BulletRemain": 8,
                 "MaxCombo": 3,
                 "FunnelID": 198061,
+                "bullet_effect": "fxrs/0044.zfx",
+                "hit_effect": "fxrs/0027.zfx",
+                "hit_sound": "sdrs/0126.zsd",
+                "projectile_model": "mdrs/1310.mod",
+                "fire_sound": "sdrs/0156.zsd",
             },
         )
         decoded_patch = codec.decode_weapon(patched)["client"]
@@ -140,6 +145,10 @@ class UnitImportArchiveTests(unittest.TestCase):
         self.assertEqual(decoded_patch["BulletRemain"], 8)
         self.assertEqual(decoded_patch["MaxCombo"], 3)
         self.assertEqual(decoded_patch["FunnelID"], 198061)
+        self.assertEqual(decoded_patch["hit_sound"].lower(), "sdrs\\0126.zsd")
+        self.assertEqual(decoded_patch["fire_sound"].lower(), "sdrs\\0156.zsd")
+        with self.assertRaisesRegex(ValueError, "sdrs/\\*.zsd"):
+            codec.patch_weapon(weapon["raw"], {"fire_sound": "fxrs/0044.zfx"})
         patched_unit = codec.patch_unit(
             raw,
             {
