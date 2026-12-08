@@ -376,6 +376,7 @@ def inspect_upload(
 
     from .project import read_project
     project=read_project(files)
+    strict_v2 = project is not None and project.get("schema_version", 1) >= 2
 
     forms: list[dict[str, Any]] = []
     weapons: list[dict[str, Any]] = []
@@ -448,7 +449,19 @@ def inspect_upload(
             elif decoded['kind']=='blueprint':
                 blueprints.append(decoded)
             else:
-                weapons.append({key: value for key, value in decoded.items() if key != "kind"})
+                weapon_rec = {key: value for key, value in decoded.items() if key != "kind"}
+                weapons.append(weapon_rec)
+                if strict_v2:
+                    for fname in codec._WEAPON_RESOURCE_FIELDS:
+                        val = weapon_rec["client"].get(fname, "")
+                        if val:
+                            norm = codec._virtual_path(val, f"weapon {weapon_rec['id']} {fname}")
+                            spec = codec.WEAPON_FIELDS[fname]
+                            if not norm.startswith(f"{spec['domain']}/") or not norm.endswith(str(spec["ext"])):
+                                raise ValueError(
+                                    f"weapon {weapon_rec['id']} {fname}: expected {spec['domain']}/*{spec['ext']} path"
+                                )
+                            global_references.add(norm)
             global_references.update(decoded["resource_refs"])
             continue
         virtual = _resource_virtual_path(path)
@@ -458,6 +471,18 @@ def inspect_upload(
             package_resources.add(virtual)
             resources.append({"path": virtual, "kind": _RESOURCE_KINDS.get(suffix, "resource")})
             global_references.update(codec.scan_resource_references(data, suffix))
+            if strict_v2:
+                if suffix == ".mod":
+                    from owner.maps import mod_format
+                    from . import model_audio_events
+                    parsed_mod = mod_format.parse(data)
+                    sound_map = model_audio_events.inspect_mod_sound_events(parsed_mod)
+                    for hits in sound_map.values():
+                        for _fr, zsd_vpath in hits:
+                            global_references.add(model_audio_events.normalize_sound_vpath(zsd_vpath))
+                elif suffix == ".zsd":
+                    from . import model_audio_events
+                    model_audio_events.validate_zsd_3d_wav(data)
         elif suffix not in (".json", ".txt", ".md"):
             warnings.append(f"未分类文件不会作为游戏资源发布：{path}")
 
@@ -486,6 +511,8 @@ def inspect_upload(
     for reference in global_references:
         if reference not in package_resources and not _baseline_exists(baseline, reference):
             external.add(reference)
+    if strict_v2 and baseline is not None and external:
+        raise ValueError("制作项目 v2 资源未闭合，禁止部分导入：" + ", ".join(sorted(external)[:5]))
 
     warnings.append(
         "资源字符串扫描只覆盖可见的 ASCII/UTF-16LE 直接引用；它不是完整语义解析或递归依赖闭包证明。"

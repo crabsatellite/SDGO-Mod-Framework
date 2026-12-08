@@ -134,6 +134,7 @@ class Workspace:
                 'presentation':{role:{'asset_sha':None,'caption':'商城设定售价' if role=='shop' else '由扭蛋模块设定概率'} for role in ('shop','capsule')},
                 'parse_warnings':parsed.get('warnings',[]),'created':now(),'updated':now(),'status':'draft'}
             if project:
+                draft['project_schema_version']=project.get('schema_version',1)
                 if project.get('project_key'):draft['family_key']=project['project_key']
                 if project.get('native_programs'):draft['native_programs']=copy.deepcopy(project['native_programs'])
                 if project.get('native_content'):draft['native_content']=copy.deepcopy(project['native_content'])
@@ -625,6 +626,24 @@ class Workspace:
         for name,entry in owned.items():
             if Path(name).suffix.lower()!='.bin':
                 required.update(scan_resource_references(self.blob(entry['sha']),Path(name).suffix))
+        if draft.get('project_schema_version',1)>=2:
+            from owner.maps import mod_format
+            from . import model_audio_events
+            for name,entry in sorted(owned.items()):
+                try:blob_raw=member_files.get(entry['path']) or self.blob(entry['sha'])
+                except (ValueError,OSError):continue
+                if name.endswith('.mod'):
+                    try:
+                        parsed_mod=mod_format.parse(blob_raw)
+                        sound_map=model_audio_events.inspect_mod_sound_events(parsed_mod)
+                        for hits in sound_map.values():
+                            for _fr,zsd_vpath in hits:required.add(model_audio_events.normalize_sound_vpath(zsd_vpath))
+                    except ValueError as error:
+                        need('mod_audio_protocol',f'{name} 模型音效协议校验失败：{error}',name,'error')
+                elif name.endswith('.zsd'):
+                    try:model_audio_events.validate_zsd_3d_wav(blob_raw)
+                    except ValueError as error:
+                        need('zsd_audio_protocol',f'{name} 3D 音效格式无效：{error}',name,'error')
         for name in sorted(required):
             name=name.replace('\\','/').lower()
             if name not in owned and not self.baseline.exists(name):need('resource','缺少资源：'+name,name,accept=Path(name).suffix)
@@ -685,7 +704,7 @@ class Workspace:
             from .native_server_fields import stock_templates,describe as describe_server_fields
             server_templates={kind:stock_templates(self.repository.catalog,kind) for kind in ('skill','funnel')}
             state=self.read();result={'revision':model.revision(state),
-                'capabilities':{'projects':{'protocol':'sdgo.unit-project','schema_version':1,'metadata_first':True,'bundled_media':True},
+                'capabilities':{'projects':{'protocol':'sdgo.unit-project','schema_version':2,'supported_schema_versions':[1,2],'metadata_first':True,'bundled_media':True},
                     'form_graph':{'schema':'sdgo.unit-transform-graph/1','directed_record_report':True,
                         'retains_other_entries':True,'infers_inventory_or_runtime_support':False,
                         'authoring_profile':'native-directed-forms-v1','maximum_family_forms':model.MAX_DIRECTED_FORMS,

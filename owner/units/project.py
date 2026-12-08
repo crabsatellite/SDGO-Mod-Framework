@@ -13,7 +13,8 @@ import zipfile
 
 
 PROTOCOL='sdgo.unit-project'
-SCHEMA_VERSION=1
+SCHEMA_VERSION=2
+SUPPORTED_SCHEMA_VERSIONS=(1,2)
 METADATA_FIELDS={'description','short_description','gameplay_notes','aliases','search_examples','tags',
                  'series','model_number','english_name','sources','visibility','declared_unit_id','ace_pilot'}
 ACE_PILOT_KINDS={'named','role'}
@@ -151,7 +152,7 @@ def export_project(workspace,draft):
     if any(text.values()):definitions['item_text']=text
     from .blueprint_templates import validate_project_bindings
     validate_project_bindings(definitions,files=files)
-    manifest={'protocol':PROTOCOL,'schema_version':SCHEMA_VERSION,'name':draft['name'],
+    manifest={'protocol':PROTOCOL,'schema_version':SCHEMA_VERSION if draft.get('project_schema_version')==2 else 1,'name':draft['name'],
         'project_key':draft['family_key'],
         'metadata':normalize_metadata(draft.get('metadata',{})),
         'media':normalize_media(draft.get('media',{}),draft.get('assets',[])),
@@ -167,7 +168,7 @@ def export_project(workspace,draft):
         manifest['native_content']=normalize_bindings(draft['native_content'])
         validate_content(manifest['native_content'],files=files)
     resolve_native_parts(files=files,definitions=definitions,native_programs=manifest.get('native_programs',[]),native_content=manifest.get('native_content',[]))
-    files['project.json']=json.dumps(manifest,ensure_ascii=False,sort_keys=True).encode('utf-8')
+    files['project.json']=(json.dumps(manifest,ensure_ascii=False,sort_keys=True,indent=2)+'\n').encode('utf-8')
     from .archive import MAX_FILES,MAX_EXPANDED
     if len(files)>MAX_FILES or sum(len(raw) for raw in files.values())>MAX_EXPANDED:
         raise ValueError('制作项目超过可重新导入的文件数量或展开容量上限')
@@ -183,7 +184,8 @@ def read_project(files):
     if raw is None:return None
     try:value=json.loads(raw.decode('utf-8-sig'))
     except (UnicodeError,ValueError):raise ValueError('制作项目声明不是有效的UTF-8 JSON') from None
-    if not isinstance(value,dict) or value.get('protocol')!=PROTOCOL or value.get('schema_version')!=SCHEMA_VERSION:
+    schema_version=value.get('schema_version')
+    if not isinstance(value,dict) or value.get('protocol')!=PROTOCOL or type(schema_version) is not int or schema_version not in SUPPORTED_SCHEMA_VERSIONS:
         raise ValueError('不支持的制作项目声明')
     expected=value.get('files')
     if not isinstance(expected,dict) or set(expected)!=set(files)-{'project.json'}:
@@ -213,7 +215,7 @@ def read_project(files):
     from .native_content import normalize_bindings as normalize_content
     native_content=normalize_content(value.get('native_content',[]))
     parts=resolve_native_parts(files=files,definitions=definitions,native_programs=native_programs,native_content=native_content)
-    return {'name':name,'project_key':project_key,'metadata':normalize_metadata(value.get('metadata',{})),
+    return {'name':name,'schema_version':schema_version,'project_key':project_key,'metadata':normalize_metadata(value.get('metadata',{})),
         'media':normalize_media(value.get('media',{}),assets),'presentation':value.get('presentation',{}),
         'assets':assets,'definitions':definitions,
         'client_template_bindings':parts['blueprints'],'native_programs':native_programs,

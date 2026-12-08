@@ -13,12 +13,13 @@ Manager 的 `GET /api/providers/units/api/units` 返回当前接口能力描述�
 
 ## 机体资料项目与共享素材
 
-`sdgo.unit-project`（`schema_version: 1`）是独立于玩家运行包的制作项目协议，支持先建立不含机体记录的 `metadata-only` 项目保存资料与海报：
+`sdgo.unit-project`（默认 `schema_version: 1`，扩展音频/特效闭环包支持 `schema_version: 2`）是独立于玩家运行包的制作项目协议，支持先建立不含机体记录的 `metadata-only` 项目保存资料与海报：
 
 - 根 `project.json` 声明 `project_key`、`name`、`metadata`、`media`、`assets`、制作 definitions、presentation 与完整 `files` SHA-256 清单（`assets/<sha>.png` 携带原图与规范化制作图，不含 DLL、连接凭据、账户或绝对路径）。
 - `metadata` 包含 `description`、`short_description`、`gameplay_notes`、`aliases`、`search_examples`、`tags`、`series`、`model_number`、`english_name`、`sources`（`visibility: "private"`）与可选 `declared_unit_id`；可选 `ace_pilot`（`display_name` 最多 48 Unicode 字符 / 64 UTF-16 code unit，`kind` 为 `named` 或 `role`）可在王牌出战时整场替代机体名（可用 `tools/export_unit_ace_pilots.py` 编译为独立的 `owner-pilots.json` 随服主内容交付）。
 - `media.activity_poster` 保存原图 `source_sha` 与 `361×322` 派生图 `asset_sha`。
 - Manager 接口：`POST /api/providers/units/api/units/projects`（新建）、`GET .../projects`（检索）、`GET .../drafts/<id>/project`（导出项目）、`POST /api/providers/capsules/api/projects/media`（复用至扭蛋目录）。独立活动机草稿按同级同货币原生参考生成价格、频率与陪跑建议（10000 格序列频率，非独立抽样概率）。
+- `schema_version: 2` 严格音频/特效闭环校检：提交 `schema_version: 2` 的 `.sdunit.zip` 时，导入端按失败即拒收原则强校验所有 `.mod` 动作 `CFrameEventSys` 帧事件中的 `cmd=11`（`Play3DSound`）音效槽位、`.zsd` 须为 44.1 kHz 单声道非静音 PCM16 WAV，以及武器记录的五项音频/特效资源路径（`@164` / `@224` / `@288` / `@348` / `@1465`），任何资源缺失或格式无效一律拒绝导入；`Baseline.record("skill", ...)` 亦提供公开的只读技能目录记录查询。
 
 ## 制作输入与编码校验
 
