@@ -14,6 +14,8 @@ MODULES = {
     "sdgo_collection_capsule.EligibleRoots": "eligible_roots.sql",
 }
 POOL_MARKER = "-- SDGO_COLLECTION_POOL --"
+LEGACY_TRANSACTION_LOOKUP = "SELECT @tx=transaction_id FROM sys.dm_tran_current_transaction;"
+CURRENT_TRANSACTION_LOOKUP = "SET @tx=CURRENT_TRANSACTION_ID();"
 
 
 def literal(value: str) -> str:
@@ -90,9 +92,12 @@ IF OBJECT_ID(N'dbo.tbl_Users',N'U') IS NULL OR OBJECT_ID(N'dbo.tbl_UserUnits',N'
  OR OBJECT_ID(N'dbo.tbl_ItemCategory',N'U') IS NULL OR OBJECT_ID(N'dbo.tbl_UserDropItemBox',N'U') IS NULL
  OR OBJECT_ID(N'dbo.tbl_CapsulePicked',N'U') IS NULL
  RAISERROR('Required native capsule tables/procedure are missing',16,1);
-DECLARE @transactionProbe bigint;
-SELECT @transactionProbe=transaction_id FROM sys.dm_tran_current_transaction;
-IF @transactionProbe IS NULL RAISERROR('Transaction tracking permission is missing',16,1);
+IF CONVERT(int,SERVERPROPERTY('ProductMajorVersion'))<13
+BEGIN
+ DECLARE @transactionProbe bigint;
+ SELECT @transactionProbe=transaction_id FROM sys.dm_tran_current_transaction;
+ IF @transactionProbe IS NULL RAISERROR('Transaction tracking permission is missing',16,1);
+END;
 """
     sql += HERE.joinpath("schema.sql").read_text(encoding="utf-8") + "\n"
     for item in unit_items:
@@ -273,10 +278,23 @@ def module_updates():
     for name, filename in MODULES.items():
         body = module_body(filename)
         kind = "TRIGGER" if filename.startswith("catalog_") else "PROCEDURE"
-        sha = hashlib.sha256(body.encode("utf-16-le")).hexdigest()
-        sql += _remove_owned_module(name, kind) + dynamic(body)
-        sql += f"INSERT sdgo_collection_capsule.Modules VALUES({literal(name)},{literal(sha)},{literal(body)});\n"
+        sql += _remove_owned_module(name, kind)
+        if LEGACY_TRANSACTION_LOOKUP not in body:
+            sql += _install_module(name, body)
+            continue
+        # Keep the original lookup on SQL Server 2014. On newer engines the
+        # session function supplies the same ID without a server-wide grant.
+        # Dynamic DDL keeps the newer function out of the legacy SQL parser.
+        modern = body.replace(LEGACY_TRANSACTION_LOOKUP, CURRENT_TRANSACTION_LOOKUP)
+        sql += "IF CONVERT(int,SERVERPROPERTY('ProductMajorVersion'))>=13\nBEGIN\n"
+        sql += _install_module(name, modern) + "END\nELSE\nBEGIN\n"
+        sql += _install_module(name, body) + "END;\n"
     return sql
+
+
+def _install_module(name: str, body: str) -> str:
+    sha = hashlib.sha256(body.encode("utf-16-le")).hexdigest()
+    return dynamic(body) + f"INSERT sdgo_collection_capsule.Modules VALUES({literal(name)},{literal(sha)},{literal(body)});\n"
 
 
 def retire_history_triggers():

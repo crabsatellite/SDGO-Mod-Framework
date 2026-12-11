@@ -2,7 +2,7 @@
 
 [简体中文](startup-crash-fix.zh-CN.md) · [Back to the feature index](../README.md)
 
-Stops the game from occasionally crashing on the loading screen right after startup when a randomly chosen loading screen references a unit missing from the client's data.
+Repairs two startup crashes involving the loading-screen unit and the Miles audio library.
 
 | mod | host | part |
 |---|---|---|
@@ -13,6 +13,8 @@ Stops the game from occasionally crashing on the loading screen right after star
 At startup, the game picks a loading screen at random, and some loading sets reference units that do not exist in the client's unit data. Previously, picking one of those sets crashed the game immediately on the loading screen or when clicking login.
 
 With this fix active, any loading set whose unit is missing is replaced by the nearest loading set whose unit exists (searching earlier sets first, then later ones), so both the loading screen and the login animation always have a valid unit. Even if optional login-showcase fitting is unavailable, this startup crash protection stays active on the original loading selection.
+
+When `SetCooperativeLevel` fails on the supported Miles build, its common cleanup now releases the DirectSound object once. Miles can continue through its own audio fallback. A successful DirectSound startup uses the normal driver.
 
 ## Installation and status
 
@@ -37,6 +39,7 @@ startup_crash_fix: loading set <set id> picked: its unit <unit id> is missing, s
 | `... no set has a known unit; shown as the game would` | no valid replacement set exists in this client's data |
 | `required symbol gate.show_set_unit ...` | unsupported client build; the mod stays off |
 | `login showcase fitting unavailable; original startup crash protection remains active` | startup protection is active; update the framework to restore showcase fitting |
+| `Miles DirectSound initialization cleanup verified` | The audio cleanup repair is active for this process |
 
 ## Technical details
 

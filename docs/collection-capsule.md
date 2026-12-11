@@ -2,6 +2,8 @@
 
 [简体中文](collection-capsule.zh-CN.md) · [Back to the feature index](../README.md)
 
+When installing or upgrading on SQL Server 2016 or later, the catalog triggers now read their own session's transaction ID without a server-wide grant. SQL Server 2014 continues to use its existing transaction lookup permission.
+
 Collection capsule adds an independently configurable activity capsule machine to the game's native **`活动扭蛋机`** (Activity capsule) page. It helps players complete their unit collection first and refill missing units afterward—without consuming any owned units.
 
 - **Who configures it:** The server owner sets prices, quotas, posters, and exclusions in **SDGO Mod Manager** and distributes the exported `player\` package. Players install the player package and draw directly in game.

@@ -139,7 +139,7 @@ Repairs for crashes, freezes, disconnected sessions and incorrect displays in ex
 | [Mission HUD timer synchronization](docs/mission-timer-sync.md) <!-- catalog: `mission_timer_sync` --> | Keep the upper-right mission timer aligned with the central red countdown |
 | [IME candidates and commit fix](docs/ime-fix.md) <!-- catalog: `ime_fix` --> | Restore Chinese candidates and replace the old preedit range without residual letters |
 | [Input method freeze fix](docs/findwindow-fix.md) <!-- catalog: `findwindow_fix` --> | Stop input methods such as iFlytek from freezing or crashing the repack client |
-| [Startup crash fix](docs/startup-crash-fix.md) <!-- catalog: `startup_crash_fix` --> | Stop random crashes on the loading screen at game start |
+| [Startup crash fix](docs/startup-crash-fix.md) <!-- catalog: `startup_crash_fix` --> | Repair loading-screen crashes from missing units and repeated DirectSound cleanup |
 | [Wait-room window initialization guard](docs/waitroom-window-fix.md) <!-- catalog: `waitroom_window_fix` --> | Fix the client sometimes closing right after a room is created |
 | [Native data and lifecycle guards](docs/native-data-guard.md) <!-- catalog: `native_data_guard` --> | Wait for initial inventory before page navigation or joining another room, guard missing unit data and beam damage bounds, and retain crash diagnostics |
 | [Hangar preview loading guard](docs/hangar-preview-guard.md) <!-- catalog: `hangar_preview_guard` --> | Safely reject failed unit-list and main-hangar GPU loads; retain native thumbnails or the empty-model branch |

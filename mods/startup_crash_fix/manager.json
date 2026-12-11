@@ -7,11 +7,11 @@
   "hosts": [
     "client"
   ],
-  "description": "避免部分缺失机体导致启动读取界面崩溃。",
+  "description": "修复缺失机体导致的读取界面崩溃，以及兼容音频库在 DirectSound 初始化失败时的重复释放。",
   "provides": {
     "login.showcase.selector": 1
   },
   "settings": [],
   "presentation": "automatic_fix",
-  "mechanism": "在已验证的启动加载逻辑中跳过缺失机体引用，不改写原生游戏 EXE。"
+  "mechanism": "在已验证的启动加载逻辑中处理缺失机体引用，并让兼容音频库的原生失败流程释放一次 DirectSound 对象。"
 }

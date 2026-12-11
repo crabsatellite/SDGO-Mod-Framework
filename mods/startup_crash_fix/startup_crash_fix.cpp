@@ -30,6 +30,7 @@
 #include "sdgo/login_showcase_api.h"
 #include "sdgo/sdgo_api.h"
 
+#include "miles_cleanup.h"
 #include "model_fit.h"
 
 namespace
@@ -363,5 +364,11 @@ SDGO_MOD_ENTRY
     if (!Bind(g_modelUpdate, "model.commit"))
         api->Log(mod, SDGO_LOG_WARN,
                  "login showcase fitting unavailable; original startup crash protection remains active");
+    using sdgo::startup_crash_fix::MilesCleanup;
+    const auto audio = sdgo::startup_crash_fix::InstallMilesCleanup(GetModuleHandleW(L"Mss32.dll"));
+    if (audio == MilesCleanup::Installed)
+        api->Log(mod, SDGO_LOG_INFO, "Miles DirectSound initialization cleanup verified");
+    else if (audio == MilesCleanup::ProtectionFailed)
+        api->Log(mod, SDGO_LOG_WARN, "Miles DirectSound cleanup could not complete memory protection change");
     return 1;
 }
