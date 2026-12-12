@@ -2,9 +2,12 @@
 
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <string>
 
 #include "sdgo/sdgo_api.h"
+#include "sdgo/recovered_errors.h"
 
 namespace
 {
@@ -69,6 +72,13 @@ int wmain(int argc, wchar_t** argv)
         return 4;
     }
 
+    if (!multiMode) {
+        const auto root = std::filesystem::path(corePath).parent_path();
+        std::filesystem::create_directories(root / L"logs" / L"crashes");
+        std::ofstream report(std::filesystem::path(sdgo::diagnostics::RecoveredPath(root.wstring())));
+        report << "{\"record_id\":7654321}\n";
+        if (!report) return 6;
+    }
     // Simulate CRT / native game code trying to overwrite the unhandled exception filter.
     SetUnhandledExceptionFilter(&DummyClobberFilter);
 

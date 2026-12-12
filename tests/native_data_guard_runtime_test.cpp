@@ -7,11 +7,14 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
 #include "sdgo/sdgo_api.h"
 #include "sdgo/native_data_guard_observer.h"
+#include "sdgo/recovered_errors.h"
 
 namespace {
 unsigned checks = 0;
@@ -37,6 +40,9 @@ void* unitIndexingDestroyHook = nullptr;
 void* primaryWeaponMaskHook = nullptr;
 void* alternateWeaponMaskHook = nullptr;
 void* projectileLookupHook = nullptr;
+uint8_t projectileObject[0xC48]{};
+std::wstring guardDirectory;
+const wchar_t* ModDirectory(SdgoMod*) { return guardDirectory.c_str(); }
 bool missingUnit = false, missingName = false, missingSymbol = false;
 bool missingGrid = false, nullUnitRecord = false;
 unsigned informationRefreshes = 0;
@@ -216,10 +222,13 @@ __declspec(naked) unsigned __stdcall InvokeProjectileSite(void*, unsigned, const
     __asm { push ebp }
     __asm { mov ebp, esp }
     __asm { sub esp, 2D0h }
+    __asm { push ebx }
+    __asm { lea ebx, projectileObject }
     __asm { mov edx, [ebp+16] }
     __asm { mov [ebp-2D0h], edx }
     __asm { mov eax, [ebp+12] }
     __asm { call dword ptr [ebp+8] }
+    __asm { pop ebx }
     __asm { mov esp, ebp }
     __asm { pop ebp }
     __asm { ret 12 }
@@ -450,6 +459,11 @@ void Run(SdgoModLoadFn entry, HMODULE dll) {
     SdgoApi api{}; api.size = sizeof(api); api.version = SDGO_API_VERSION;
     api.Symbol = Symbol; api.HookCode = HookCode; api.HookSite = HookSite;
     api.HookImport = HookImport; api.Log = Log;
+    const auto testRoot = std::filesystem::temp_directory_path() /
+        (L"sdgo-guard-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
+    Check(std::filesystem::create_directory(testRoot), "create private diagnostic fixture directory");
+    guardDirectory = (testRoot / L"mods" / L"native_data_guard").wstring();
+    api.ModDirectory = ModDirectory;
     api.host_base=GetModuleHandleW(nullptr);
     missingSymbol = true;
     Check(!entry(&api, nullptr) && !lookupHook && bounds[6] == 0x7F,
@@ -460,8 +474,13 @@ void Run(SdgoModLoadFn entry, HMODULE dll) {
           primaryWeaponMaskHook && alternateWeaponMaskHook && projectileLookupHook &&
           exceptionHook && stackWalkHook, "production DLL activates all verified guard paths");
     Check(OriginalReadFaults(), "the unguarded stale lookup output reproduces the original invalid read");
+    Put(projectileObject, 0xC44, 7654321u);
+    SetLastError(0xA55A);
     Check(InvokeProjectileSite(projectileLookupHook, 0xFFFF0000u, reinterpret_cast<const void*>(0x10)) == 0x100,
           "a failed AL result with stale output takes native cleanup");
+    Check(GetLastError() == 0xA55A, "writing a recovered error preserves the original last error");
+    Check(logs.back().find("record_id=7654321 reason=lookup_failed") != std::string::npos &&
+          logs.back().find("report=saved") != std::string::npos, "the relevant missing ID reaches the error log");
     Check(InvokeProjectileSite(projectileLookupHook, 1, nullptr) == 0x100,
           "an empty successful lookup takes native cleanup");
     for (uint8_t kind : std::array<uint8_t, 3>{0, 1, 2}) {
@@ -469,6 +488,18 @@ void Run(SdgoModLoadFn entry, HMODULE dll) {
         Check(InvokeProjectileSite(projectileLookupHook, 0xFFFF0001u, unit.data()) == kind,
               "each present record follows its original dispatch");
     }
+    {
+        std::ifstream report(std::filesystem::path(sdgo::diagnostics::RecoveredPath(testRoot.wstring())));
+        std::string first, second, extra;
+        Check(std::getline(report, first) && std::getline(report, second) && !std::getline(report, extra),
+              "only missing lookups create persistent diagnostics");
+        Check(first.find("\"record_id\":7654321") != std::string::npos &&
+              first.find("\"reason\":\"lookup_failed\"") != std::string::npos &&
+              second.find("\"reason\":\"empty_result\"") != std::string::npos &&
+              second.find("\"session_event\":2") != std::string::npos,
+              "recovered diagnostics retain the missing identity and both lookup outcomes");
+    }
+    std::filesystem::remove_all(testRoot);
     Put(unit.data(), 0x249, 0x80u);
     Check(InvokeWeaponMaskSite(primaryWeaponMaskHook, nullptr, 0) == 0,
           "a missing primary definition returns an empty native mask");

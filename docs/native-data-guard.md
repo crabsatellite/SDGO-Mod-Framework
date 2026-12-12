@@ -31,6 +31,10 @@ It targets `GOnline-54BE1568-00C97000` and verifies all required instruction sig
 
 ## Logs and troubleshooting
 
+When a projectile lookup fails, the client immediately writes a local error record to `sdgo/logs/crashes/recovered-*.jsonl` and continues playing. Each entry includes UTC time, process and thread IDs, game state, lookup site, table kind, missing ID, reason and session event number. Search for the same `record_id` to identify recurring errors and check the referring unit scripts, data and resources.
+
+If the same process later crashes, its diagnostic ZIP includes `recovered-errors.jsonl`. The file limit is 8 MiB per process. If the file is full or a write fails, `sdgo.log` records the missing ID with `report=write_failed_or_full`.
+
 - `native data guards active`: confirms activation in `sdgo\logs\sdgo.log`.
 - `base information unavailable`: a detail-page refresh was skipped for a unit whose primary record was missing (logged with the unit ID). Reselect the unit after loading finishes; if it persists, the server owner needs to check that unit's client resources.
 - `wait-room camera sample` / `wait-room camera data is not ready`: bounded warnings when an out-of-range camera index was rejected or a camera frame was deferred.

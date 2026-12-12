@@ -16,6 +16,7 @@
 #include "hooks.h"
 #include "log.h"
 #include "sdgo/sdgo_api.h"
+#include "sdgo/recovered_errors.h"
 
 namespace
 {
@@ -768,6 +769,9 @@ namespace
         sdgo::crash_zip::ZipWriter zip;
         zip.AddText("crash-summary.txt", result.summaryUtf8);
         zip.AddText("crash-report.json", sdgo::crash::SanitizeText(reportJson, gameDir));
+        const auto recovered = sdgo::diagnostics::RecoveredPath(cfg.root);
+        if (!recovered.empty() && GetFileAttributesW(recovered.c_str()) != INVALID_FILE_ATTRIBUTES)
+            zip.AddFile("recovered-errors.jsonl", recovered, kMaxZipEntryLogBytes);
 
         const std::wstring sdgoIni = cfg.root + L"\\sdgo.ini";
         const bool includeMinidump = GetPrivateProfileIntW(L"crash", L"include_minidump", 1, sdgoIni.c_str()) != 0;

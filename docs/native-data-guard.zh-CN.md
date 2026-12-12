@@ -31,6 +31,10 @@
 
 ## 日志与排错
 
+弹体查询失败时，客户端立即在 `sdgo/logs/crashes/recovered-*.jsonl` 保存一条错误记录，游戏可以继续运行。每次发生都会记录 UTC 时间、进程和线程、游戏状态、查询位置、表类型、缺失编号、失败原因和本次运行的事件序号。用 `record_id` 可以检索同一编号的重复错误。服主可用这个编号检查引用该记录的机体脚本、对应数据和资源。
+
+如果同一进程随后崩溃，诊断 ZIP 会附带 `recovered-errors.jsonl`。每个进程的文件上限为 8 MiB。文件已满或写入失败时，`sdgo.log` 会记录出错编号和 `report=write_failed_or_full`。报告保存在本机。
+
 - `native data guards active`：在 `sdgo\logs\sdgo.log` 中确认已启用。
 - `base information unavailable`：因基础记录不可用而跳过了详情刷新（日志附带机体 ID）。加载完成后重新选择机体即可；若持续出现，需由服主核查该机体的客户端资源。
 - `wait-room camera sample` / `wait-room camera data is not ready`：相机下标越界或未就绪时的有限次数警告。

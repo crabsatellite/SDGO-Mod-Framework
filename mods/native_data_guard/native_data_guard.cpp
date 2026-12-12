@@ -7,7 +7,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include "sdgo/sdgo_api.h"
+#include "sdgo/recovered_errors.h"
 #include "sdgo/native_data_guard_observer.h"
 #include "camera_guard.h"
 #include "material_guard.h"
@@ -61,6 +63,46 @@ bool g_boundsCorrected = false;
 const DWORD g_defaultMxcsr = 0x1F80;
 const uint8_t g_missingInformationRecord[0x40]{};
 
+std::wstring g_recoveredPath;
+volatile LONG g_projectileErrors = 0;
+
+void __stdcall ReportMissingProjectile(uint32_t id, uint32_t found) noexcept {
+    const DWORD savedError = GetLastError();
+    sdgo::native_inventory_guard::State state{};
+    sdgo::native_inventory_guard::Read(sdgo::native_inventory_guard::CurrentApp(), state);
+    const char* reason = found ? "empty_result" : "lookup_failed";
+    const auto occurrence = static_cast<unsigned long>(InterlockedIncrement(&g_projectileErrors));
+    SYSTEMTIME utc{};
+    GetSystemTime(&utc);
+    char line[512]{};
+    const int length = sprintf_s(line,
+        "{\"schema_version\":1,\"event\":\"missing_projectile_record\","
+        "\"utc\":\"%04u-%02u-%02uT%02u:%02u:%02u.%03uZ\","
+        "\"pid\":%lu,\"tid\":%lu,\"game_state\":%u,\"site\":\"projectile_split\","
+        "\"grid_kind\":10,\"record_id\":%u,\"reason\":\"%s\","
+        "\"session_event\":%lu,\"action\":\"native_cleanup\",\"network_upload\":false}\n",
+        utc.wYear, utc.wMonth, utc.wDay, utc.wHour, utc.wMinute, utc.wSecond, utc.wMilliseconds,
+        GetCurrentProcessId(), GetCurrentThreadId(), state.current, id, reason, occurrence);
+    bool written = false;
+    if (!g_recoveredPath.empty() && length > 0) {
+        HANDLE file = CreateFileW(g_recoveredPath.c_str(), FILE_APPEND_DATA | FILE_READ_ATTRIBUTES,
+            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file != INVALID_HANDLE_VALUE) {
+            DWORD bytes = 0;
+            LARGE_INTEGER size{};
+            if (GetFileSizeEx(file, &size) && size.QuadPart + length <= 8 * 1024 * 1024)
+                written = WriteFile(file, line, static_cast<DWORD>(length), &bytes, nullptr) &&
+                          bytes == static_cast<DWORD>(length);
+            CloseHandle(file);
+        }
+    }
+    g_api->Log(g_mod, SDGO_LOG_ERROR,
+        "projectile_split: grid_kind=10 record_id=%u reason=%s game_state=%u session_event=%lu "
+        "action=native_cleanup report=%s", id, reason, state.current, occurrence,
+        written ? "saved" : "write_failed_or_full");
+    SetLastError(savedError);
+}
+
 // Grid::Find returns a bool in AL. On failure the out parameter retains
 // unrelated stack data. The native temporary list already exists here, so
 // take its normal destruction path before returning to the animation loop.
@@ -73,6 +115,24 @@ __declspec(naked) void ProjectileLookupResult() {
     __asm { popfd }
     __asm { jmp dword ptr [g_projectileContinue] }
 missing:
+    // EBX is the native object whose +0xC44 was passed to Grid::Find.
+    // Keep the fault path observational and preserve the game's FP state.
+    __asm { pushad }
+    __asm { mov edx, esp }
+    __asm { sub esp, 210h }
+    __asm { and esp, 0FFFFFFF0h }
+    __asm { mov [esp+200h], edx }
+    __asm { fxsave [esp] }
+    __asm { fninit }
+    __asm { ldmxcsr dword ptr [g_defaultMxcsr] }
+    __asm { cld }
+    __asm { movzx ecx, al }
+    __asm { push ecx }
+    __asm { push dword ptr [ebx+0C44h] }
+    __asm { call ReportMissingProjectile }
+    __asm { fxrstor [esp] }
+    __asm { mov esp, [esp+200h] }
+    __asm { popad }
     __asm { popfd }
     __asm { jmp dword ptr [g_projectileCleanup] }
 }
@@ -634,6 +694,17 @@ SDGO_MOD_ENTRY {
     if (!api || api->size < offsetof(SdgoApi, HookImport) + sizeof(api->HookImport) ||
         !api->Symbol || !api->HookCode || !api->HookSite || !api->HookImport || !api->Log) return 0;
     g_api = api; g_mod = mod;
+    if (api->ModDirectory) {
+        const auto* directory = api->ModDirectory(mod);
+        if (directory && *directory) {
+            const auto root = std::filesystem::path(directory).parent_path().parent_path();
+            g_recoveredPath = sdgo::diagnostics::RecoveredPath(root.wstring());
+            std::error_code error;
+            std::filesystem::create_directories(root / L"logs" / L"crashes", error);
+            if (error || g_recoveredPath.empty())
+                api->Log(mod, SDGO_LOG_ERROR, "Unable to prepare the recovered error report directory");
+        }
+    }
     auto symbol = [&](const char* name) { return api->Symbol(mod, name); };
     g_grid = reinterpret_cast<GridData>(symbol("grid.data"));
     g_find = reinterpret_cast<GridFind>(symbol("grid.find"));

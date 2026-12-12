@@ -199,6 +199,8 @@ namespace
         CHECK(entries.count("crash.dmp") == 1);
         CHECK(entries.count("logs/sdgo.log") == 1);
         CHECK(entries.count("logs/sdgo.prev.log") == 1);
+        CHECK(entries.count("recovered-errors.jsonl") == 1);
+        CHECK(entries.at("recovered-errors.jsonl").find("\"record_id\":7654321") != std::string::npos);
 
         const std::string& dmp = entries.at("crash.dmp");
         CHECK(dmp.size() > 64);
