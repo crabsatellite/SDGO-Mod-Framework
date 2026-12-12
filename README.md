@@ -86,7 +86,7 @@ Everyday frame-rate, display, hangar and claim controls.
 |---|---|
 | [FPS cap](docs/fps-limit.md) <!-- catalog: `fps_limit` --> | Raise the rendering ceiling while keeping native gameplay speed |
 | [Native borderless display](docs/native-display.md) <!-- catalog: `native_display` --> | **Beta** · Native widescreen battles, independent HUD sizing, and custom local UI artwork |
-| [Hangar manager](docs/hangar-manager.md) <!-- catalog: `hangar_manager` --> | Sort the hangar, preview and exchange duplicate units on the unit-management page; results appear at once without a re-login; imported units included |
+| [Hangar manager](docs/hangar-manager.md) <!-- catalog: `hangar_manager` --> | Sort and exchange duplicate units, including imported units. Track refresh progress after confirmation and recover missing pages on slow connections. |
 | [Storage claim all](docs/storage-claim.md) <!-- catalog: `storage_claim` --> | Claim every item or gift across all pages in the current Storage tab with one confirmation |
 | [Automatic hangar capacity](docs/hangar-capacity.md) <!-- catalog: `hangar_capacity` --> | Dynamically expand hangars from `1200` up to `6000` slots with headroom and cross-1200 paging (WorldServer) |
 | [Chinese shop localization and search](docs/shop-localization.md) <!-- catalog: `shop_localization` --> | Translate names, descriptions and previews with Chinese search; diagnose dictionary and content-text problems in Manager |

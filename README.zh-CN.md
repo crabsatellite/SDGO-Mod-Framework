@@ -85,7 +85,7 @@
 |---|---|
 | [FPS 上限](docs/fps-limit.zh-CN.md) <!-- catalog: `fps_limit` --> | 提高渲染帧率上限，保留原生游戏速度 |
 | [原生无边框显示](docs/native-display.zh-CN.md) <!-- catalog: `native_display` --> | **Beta** · 宽屏战斗渲染、独立 HUD 缩放与自定义本地界面贴图 |
-| [机库管理](docs/hangar-manager.zh-CN.md) <!-- catalog: `hangar_manager` --> | 在机体管理页整理机库、预览并兑换重复机体，结果当场刷新、无需重新登录，支持导入机体 |
+| [机库管理](docs/hangar-manager.zh-CN.md) <!-- catalog: `hangar_manager` --> | 整理机库、预览并兑换重复机体，支持导入机体。服务器确认后显示同步进度，连接慢时自动补查缺页 |
 | [保管库一键领取](docs/storage-claim.zh-CN.md) <!-- catalog: `storage_claim` --> | 在保管库页内确认一次，按顺序领取当前页签全部分页的物品或礼物 |
 | [自动机库容量](docs/hangar-capacity.zh-CN.md) <!-- catalog: `hangar_capacity` --> | 按账号持有数量与预留空位自动将机库从 `1200` 扩充至最高 `6000` 格，并支持超 1200 分页与换槽（WorldServer） |
 | [商城汉化与中文检索](docs/shop-localization.zh-CN.md) <!-- catalog: `shop_localization` --> | 汉化名称、说明和预览，支持中文组合检索；Manager 可检查词典与内容文本异常 |

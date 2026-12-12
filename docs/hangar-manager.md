@@ -40,7 +40,7 @@ Players receive the Mod with the server owner's client package or update, or by 
 ### Sort your hangar
 
 1. Open the native **`机体管理`** (Unit management) page and click **`一键整理`** (Sort).
-2. The page displays `"正在服务器整理"` (sorting on the server) — click **`停止整理`** (Stop sorting) to stop scanning or multi-step exchange batches (an already-submitted single-step server sort still finishes refreshing in ~1 second).
+2. The page displays **正在服务器整理** during a sort. Stop cancels unsent steps. A submitted sort continues to refresh until its result arrives or the connection fails.
 3. The server sorts all units by grade (`S/A/B/C`), sub-rank, unit ID, acquisition time and instance ID (changing slot numbers only; locks, sortie units, decks and training remain intact) and refreshes the hangar in place without requiring re-login.
 
 ### Exchange duplicate units
@@ -50,7 +50,7 @@ Players receive the Mod with the server owner's client package or update, or by 
    - Copies are grouped by unit number (different paint variants share the same unit number; lock any copy you want to keep).
    - Locked, sortie, deck, rental and trained units are never exchanged.
 3. Click **`确认兑换`** (Confirm exchange), verify the list and counts, then click **`再次确认兑换`** (Confirm exchange again). Two confirmations are required before anything is exchanged.
-   - **GB batch exchange** runs in a single server transaction: if any item is stale or invalid, nothing is deducted; when complete, exchanged units disappear and your GB balance updates in place without requiring re-login.
+   - **GB batch exchange** runs in one transaction. After confirmation you see the number exchanged and the refresh progress. If the exchange succeeded but the refresh failed, sign in again to check the hangar and balance. Do not submit the exchange again.
    - **EXP capsule exchange** uses the native per-unit dismantle flow and also refreshes in place without requiring re-login. Click **`停止后续请求`** (Stop remaining requests) at any time to halt subsequent requests (already confirmed steps remain final).
    - Click **`返回机库`** (Return to hangar) or leave the page at any time before the second confirmation to cancel the preview and restore the native buttons.
 
@@ -69,7 +69,7 @@ Example `units.tsv` rows (tab-separated):
 ## Technical details
 
 - **Owner rule export & standalone install:** Server owners can refresh `units.tsv` read-only from the database with `python export_hangar_rules.py --server-ini "D:\Server\StoreServer.ini" --output units.tsv` (requires `pyodbc`, or use `--snapshot` for table JSON). Standalone client packages can also install via `powershell -ExecutionPolicy Bypass -File install_hangar.ps1 -GameDir "D:\Games\SDGO"` (`-RefreshRules` updates `units.tsv`). Supported client: `GOnline-54BE1568-00C97000`.
-- **Protocol & live refresh:** Sort and GB batch exchange travel over native mail send `0x0891` (345 bytes); the server derives the account from its own session and writes a receipt read by Manager. World's `CRequest::ReqSendMsg` executes the command synchronously and replies `0x06AD` (committed) or `0x079F` (refused). The client copies replies from `hangar.packet_prehandler`, requests slot pages via `REQ_UNIT_SLOT_PAGE` `0x04FF` (`sp_GetUserUnitPage_V2`), applies each `0x08F2` record through `CUnitInfo::SyncFullData`, clears stale slots (`hangar.slot_clear`), and re-requests user info (`0x06B3` -> `0x05C1`) to update the active sortie unit and GB balance before redrawing. Unconfirmed sync failures leave the cache intact and prompt re-login.
+- **Confirmation and refresh**. The client tracks server acknowledgements separately from slot pages and the balance. New page replies extend the wait. After at least 20 seconds without page progress, the client can request outstanding pages again. Both page and balance recovery are limited to two rounds. Empty replies lack page numbers, so the client verifies every retained unit instance before clearing stale slots. Retries only read data.
 - **Capacity safety & SQL guard:** Sorting updates only `tbl_UserUnits.UserUnitSlotNumber` and expands registered capacity in 6-slot blocks up to `6000` (preventing native login slot-writer overflow when imported units exceed `24 + ExpandSlotCount`). The server installer also adds a deletion guard trigger rejecting any SQL `DELETE` statement spanning more than one `AccountNumber` and logging full deleted unit rows plus bounded SQL session/app/host metadata to a dedicated audit table within the caller's transaction.
 - **Dismantle warning dimmer guard (`1323.uir`):** Also guards `CServiceModalIndexingPopup::InitUnitDestroyDlg` and `OnUIEvent` so the native black `BGIcon` overlay never remains stuck on screen when pushing the confirmation modal fails or aborts early.
 - **Item exchange protocol:** Uses native dismantle `0x06D2` (19 bytes; reward `1` = GB, `2` = item) and detail `0x078B` (14 bytes) addressed by `UserUnitNumber`.

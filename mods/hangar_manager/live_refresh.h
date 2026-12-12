@@ -11,13 +11,13 @@
 // through the native CUnitInfo::SyncFullData, clears occupied slots that no
 // page reported, and re-requests the user info (0x06B3). Its 0x05C1 reply
 // rebuilds the active-unit record (whose slot moves with a sort) and the GB
-// balance, so the refresh ends only once that reply has been handled. No
-// record is fabricated; anything missing leaves the old "re-login" path in
-// place.
+// balance. Confirmation of the mutation and completion of this read-only
+// refresh are separate. Never replay an exchange or a sort.
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <unordered_set>
 #include <vector>
 
 namespace sdgo::hangar::live {
@@ -77,12 +77,21 @@ class Refresh {
 public:
     // A send is about to happen whose success reply (expected count) proves the
     // server committed; acknowledgements are counted from here.
-    void Begin(size_t expectedAcks, uint64_t now, uint64_t ackTimeout, uint64_t reloadTimeout) {
+    void Begin(size_t expectedAcks, uint64_t now, uint64_t ackTimeout, uint64_t reloadTimeout,
+               const std::vector<uint64_t>& survivors = {}) {
         state_ = State::AwaitAck;
         expected_ = expectedAcks;
         ok_ = refused_ = 0;
         sendsDone_ = false;
         ackDeadline_ = now + ackTimeout;
+        ackTimeout_ = ackTimeout;
+        committed_ = false;
+        retryRounds_ = retryPage_ = infoRetries_ = 0;
+        retrying_ = false;
+        survivors_.clear();
+        survivors_.insert(survivors.begin(),survivors.end());
+        missing_ = survivors_;
+        slotIds_.assign(kMaxSlots + 1,0);
         reloadTimeout_ = reloadTimeout;
         pages_ = nextPage_ = replies_ = errors_ = written_ = cleared_ = 0;
         seen_.assign(kMaxSlots + 1, 0);
@@ -97,10 +106,13 @@ public:
     bool Tick(uint64_t now, uint32_t capacity, const std::vector<Packet>& packets, const Io& io,
               int maxSendsPerTick = 4) {
         if (state_ == State::Idle) return false;
+        const auto previous = answeredPages_ + emptyReplies_;
+        const auto oldAck = ok_;
         for (const auto& p : packets) Consume(p, capacity, io);
         if (state_ == State::AwaitAck) {
             if (refused_) return Finish(Result::Refused);
-            if (sendsDone_ && ok_ >= expected_) StartReload(now, capacity);
+            if (ok_ > oldAck && ok_ <= expected_ && sendsDone_) ackDeadline_ = now + ackTimeout_;
+            if (sendsDone_ && ok_ >= expected_ && capacity) StartReload(now, capacity);
             else if (now >= ackDeadline_) return Finish(Result::Unknown);
         }
         if (state_ == State::AwaitInfo) {
@@ -108,25 +120,53 @@ public:
             // it, so success is reported one tick after the reply was seen.
             if (infoSeenEarlier_) return Finish(Result::Refreshed);
             if (infoSeen_) { infoSeenEarlier_ = true; return false; }
-            if (now >= reloadDeadline_) return Finish(Result::Unknown);
+            if (now >= reloadDeadline_) {
+                if (survivors_.empty() || infoRetries_ >= kRetryLimit || !io.user_info || !io.user_info(io.user))
+                    return Finish(Result::Unknown);
+                ++infoRetries_;
+                reloadDeadline_ = now + kInfoTimeout;
+            }
             return false;
         }
         if (state_ != State::Reload) return false;
         // A page error or a record the client cannot hold ends the reload at once;
         // the cache keeps what it had and the re-login path applies.
-        if (errors_) return Finish(Result::Unknown);
-        for (int sent = 0; sent < maxSendsPerTick && nextPage_ < pages_; ++sent) {
+        if (errors_ || !capacity || capacity != capacity_) return Finish(Result::Unknown);
+        // The timeout measures silence, not total duration. Count only new
+        // replies, never our own sends or duplicates of an occupied page.
+        if (answeredPages_ + emptyReplies_ > previous) reloadDeadline_ = now + reloadTimeout_;
+        if (now >= reloadDeadline_ && !retrying_) {
+            // Empty page replies have no page number. Retrying is only safe
+            // with an independent list of all surviving native instances.
+            if (survivors_.empty() || retryRounds_ >= kRetryLimit) return Finish(Result::Unknown);
+            ++retryRounds_;
+            retrying_ = true;
+            retryPage_ = 0;
+            reloadDeadline_ = now + reloadTimeout_;
+        }
+        for (int sent = 0; sent < maxSendsPerTick; ++sent) {
+            uint32_t page;
+            if (retrying_) {
+                while (retryPage_ < nextPage_ && answered_[retryPage_]) ++retryPage_;
+                if (retryPage_ >= nextPage_) {
+                    retrying_ = false;
+                    reloadDeadline_ = now + reloadTimeout_;
+                    break;
+                }
+                page = retryPage_++;
+            } else {
+                if (nextPage_ >= pages_ || nextPage_ >= answeredPages_ + emptyReplies_ + kWindow) break;
+                page = nextPage_++;
+            }
             uint8_t request[10] = {};
             request[0] = static_cast<uint8_t>(kPageRequest & 0xFF);
             request[1] = static_cast<uint8_t>(kPageRequest >> 8);
-            const uint32_t page = nextPage_;
             std::memcpy(request + 6, &page, sizeof(page));
             if (!io.send || !io.send(io.user, request, sizeof(request))) return Finish(Result::Unknown);
-            ++nextPage_;
         }
         // A non-empty reply answers the page of its slots, so a native lazy
         // load of a page already answered is not counted twice.
-        if (answeredPages_ + emptyReplies_ >= pages_ && nextPage_ >= pages_) {
+        if (answeredPages_ + emptyReplies_ >= pages_ && nextPage_ >= pages_ && missing_.empty()) {
             for (uint32_t slot = 1; slot <= capacity && slot <= kMaxSlots; ++slot) {
                 if (seen_[slot] || !io.occupied || !io.occupied(io.user, static_cast<uint16_t>(slot))) continue;
                 if (io.clear) io.clear(io.user, static_cast<uint16_t>(slot));
@@ -138,7 +178,6 @@ public:
             reloadDeadline_ = now + kInfoTimeout;
             return false;
         }
-        if (now >= reloadDeadline_) return Finish(Result::Unknown);
         return false;
     }
 
@@ -151,9 +190,18 @@ public:
     uint32_t cleared() const { return cleared_; }
     size_t acknowledged() const { return ok_; }
     size_t expected() const { return expected_; }
+    bool committed() const { return committed_; }
+    uint32_t retries() const { return retryRounds_ + infoRetries_; }
+    uint32_t accounted() const {
+        const auto count = answeredPages_ + emptyReplies_;
+        return count > pages_ ? pages_ : count;
+    }
+    size_t missing() const { return missing_.size(); }
 
 private:
     void StartReload(uint64_t now, uint32_t capacity) {
+        committed_ = true;
+        capacity_ = capacity;
         state_ = State::Reload;
         const uint32_t slots = capacity > kMaxSlots ? static_cast<uint32_t>(kMaxSlots) : capacity;
         pages_ = static_cast<uint32_t>((slots + kPageSlots - 1) / kPageSlots);
@@ -174,7 +222,11 @@ private:
         if (p.opcode != kPageReply || p.size < 7) return;
         ++replies_;
         const uint8_t count = p.data[6];
-        if (!count) { ++emptyReplies_; return; }
+        if (!count) {
+            if (emptyReplies_ + answeredPages_ < nextPage_) ++emptyReplies_;
+            return;
+        }
+        if (count > kPageSlots || p.size != 7 + kRecordBytes * count) { ++errors_; return; }
         for (uint8_t i = 0; i < count; ++i) {
             const uint8_t* record = p.data.data() + 7 + i * kRecordBytes;
             uint32_t type = 0;
@@ -184,10 +236,21 @@ private:
             // A record outside the client's allocated slot pages cannot be
             // written natively; the reload then stays incomplete (re-login).
             if (!type || !slot || slot > capacity || slot > kMaxSlots) { ++errors_; continue; }
+            const uint32_t page = (slot - 1u) / kPageSlots;
+            if (page >= nextPage_) continue;
+            if (!survivors_.empty()) {
+                uint64_t uid = 0;
+                std::memcpy(&uid,record+8,sizeof(uid));
+                if (!survivors_.count(uid) || (seen_[slot] ? slotIds_[slot]!=uid : !missing_.erase(uid))) {
+                    ++errors_;
+                    continue;
+                }
+                slotIds_[slot] = uid;
+            }
+            if (seen_[slot]) continue;
             if (io.write) io.write(io.user, record);
             seen_[slot] = 1;
             ++written_;
-            const uint32_t page = (slot - 1u) / kPageSlots;
             if (!answered_[page]) { answered_[page] = 1; ++answeredPages_; }
         }
     }
@@ -203,6 +266,12 @@ private:
     uint32_t generation_ = 0;
     size_t expected_ = 0, ok_ = 0, refused_ = 0;
     bool sendsDone_ = false;
+    bool committed_ = false, retrying_ = false;
+    uint32_t capacity_ = 0, retryRounds_ = 0, retryPage_ = 0, infoRetries_ = 0;
+    uint64_t ackTimeout_ = 0;
+    std::unordered_set<uint64_t> survivors_, missing_;
+    std::vector<uint64_t> slotIds_;
+    static constexpr uint32_t kWindow = 12, kRetryLimit = 2;
     uint64_t ackDeadline_ = 0, reloadDeadline_ = 0, reloadTimeout_ = 0;
     uint32_t pages_ = 0, nextPage_ = 0, replies_ = 0, errors_ = 0, written_ = 0, cleared_ = 0;
     std::vector<uint8_t> seen_, answered_;

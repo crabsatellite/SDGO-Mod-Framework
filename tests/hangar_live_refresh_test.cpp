@@ -87,6 +87,7 @@ bool AwaitInfo(live::Refresh& r, uint64_t now, uint32_t capacity, const live::Io
 struct Rec {
     uint16_t slot;
     uint32_t type;
+    uint64_t uid = 0;
 };
 
 live::Packet Page(const std::vector<Rec>& records) {
@@ -98,6 +99,7 @@ live::Packet Page(const std::vector<Rec>& records) {
         uint8_t* r = bytes.data() + 7 + i * live::kRecordBytes;
         std::memcpy(r, &records[i].type, 4);
         std::memcpy(r + 4, &records[i].slot, 2);
+        std::memcpy(r + 8, &records[i].uid, 8);
     }
     live::Packet p;
     assert(live::Capture(op, bytes.data(), &p));
@@ -226,6 +228,66 @@ void TestCapacityAndDuplicates() {
     assert(f.cache.size() == 2 && f.cleared == std::vector<uint16_t>({3}));
 }
 
+void TestSlowLargeInventory() {
+    Fake f;
+    auto io = MakeIo(f);
+    live::Refresh r;
+    std::vector<uint64_t> ids;
+    for (unsigned p=0; p<227; ++p) ids.push_back(5000+p);
+    r.Begin(11,0,15000,20000,ids);
+    r.SendsDone();
+    assert(!r.Tick(5,1362,std::vector<live::Packet>(11,Ack(live::kSendOk)),io));
+    assert(r.committed() && r.acknowledged()==11);
+    for (unsigned p=0; p<227; ++p) {
+        const auto page=Page({{static_cast<uint16_t>(6*p+1),100,ids[p]}});
+        assert(f.requestedPages.size()>p && f.requestedPages.size()-p<=12);
+        assert(!r.Tick(105+p*100,1362,{page},io));
+        if(p==199) assert(r.committed() && r.accounted()==200 && r.state()==live::State::Reload);
+    }
+    assert(AwaitInfo(r,23000,1362,io) && r.result()==live::Result::Refreshed);
+    assert(r.written()==227 && r.missing()==0 && r.retries()==0 && f.requestedPages.size()==227);
+}
+
+void TestReadRecovery() {
+    Fake f;
+    auto io=MakeIo(f);
+    live::Refresh r;
+    f.cache={{12,900}};
+    r.Begin(1,0,1000,2000,{101,102});
+    r.SendsDone();
+    assert(!r.Tick(10,18,{Ack(live::kSendOk)},io));
+    const auto first=Page({{1,51,101}});
+    assert(!r.Tick(100,18,{first,Page({})},io));
+    assert(!r.Tick(2100,18,{first},io));
+    assert(r.retries()==1 && f.requestedPages==std::vector<uint32_t>({0,1,2,1,2}));
+    // A late empty page cannot authorize clearing an unseen survivor.
+    assert(!r.Tick(2200,18,{Page({})},io));
+    assert(f.cleared.empty() && r.missing()==1 && f.userInfo==0);
+    const auto delayed=Page({{7,52,102}});
+    assert(!r.Tick(2400,18,{delayed,delayed},io));
+    assert(f.userInfo==1 && r.written()==2 && f.cleared==std::vector<uint16_t>({12}));
+    assert(!r.Tick(12400,18,{},io) && f.userInfo==2);
+    assert(AwaitInfo(r,12410,18,io) && r.result()==live::Result::Refreshed);
+
+    // Repeated stalls are bounded, preserve the cache and remember the commit.
+    f=Fake{}; f.cache={{12,900}};
+    r.Begin(1,0,1000,2000,{101,102});
+    r.SendsDone();
+    assert(!r.Tick(1,12,{Ack(live::kSendOk)},io));
+    assert(!r.Tick(2,12,{first},io));
+    assert(!r.Tick(2002,12,{},io));
+    assert(!r.Tick(4002,12,{},io));
+    assert(r.Tick(6002,12,{},io));
+    assert(r.committed() && r.retries()==2 && r.missing()==1 && f.cleared.empty());
+    assert(f.requestedPages==std::vector<uint32_t>({0,1,1,1}));
+    assert(f.userInfo==0);
+    // Reject stale records rather than writing the wrong post-exchange unit.
+    r.Begin(1,0,1000,2000,{999});
+    r.SendsDone();
+    assert(!r.committed() && !r.Tick(1,6,{Ack(live::kSendOk)},io));
+    assert(r.Tick(2,6,{first},io) && r.result()==live::Result::Unknown && !r.written());
+}
+
 } // namespace
 
 int main() {
@@ -233,6 +295,8 @@ int main() {
     TestSortRefresh();
     TestRefusedAndTimeout();
     TestCapacityAndDuplicates();
+    TestSlowLargeInventory();
+    TestReadRecovery();
     std::puts("hangar live refresh offline contract passed");
     return 0;
 }

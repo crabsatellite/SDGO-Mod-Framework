@@ -258,11 +258,28 @@ int __fastcall PacketPre(void* self,void*,uint32_t a,uint32_t b,uint32_t c,uint3
     }
     return g_packetPre(self,a,b,c,opcode,packet);
 }
-void StartLive(LiveKind kind,size_t expectedAcks) {
+uint64_t g_liveSession=0;
+uint64_t g_progressAt=0;
+uint64_t CurrentLiveSession() {
+    __try {
+        const auto* session=g_session();
+        if(!session || Read<int>(session,0x14)<0)return 0;
+        return (static_cast<uint64_t>(g_epoch)<<32)^reinterpret_cast<uintptr_t>(session)^static_cast<uint32_t>(Read<int>(session,0x14));
+    }__except(EXCEPTION_EXECUTE_HANDLER){return 0;}
+}
+void StartLive(LiveKind kind,size_t expectedAcks,const Snapshot& before) {
+    std::unordered_set<uint64_t> removed;
+    if(kind==LiveKind::GB)for(const auto& action:g_preview.actions)removed.insert(action.first);
+    std::vector<uint64_t> survivors;
+    for(const auto& unit:before.units)if(!removed.count(unit.uid))survivors.push_back(unit.uid);
+    if(survivors.empty() || !before.session || CurrentLiveSession()!=before.session)
+        throw std::runtime_error("no stable inventory for reload");
+    g_liveSession=before.session;g_progressAt=0;
     AcquireSRWLockExclusive(&g_liveLock);g_liveInbox.clear();ReleaseSRWLockExclusive(&g_liveLock);
     g_liveKind=kind;
     const auto now=GetTickCount64();
-    g_live.Begin(expectedAcks,now,std::max<uint64_t>(g_timeout,15000)+expectedAcks*500ull,std::max<uint64_t>(g_timeout,20000));
+    g_live.Begin(expectedAcks,now,std::max<uint64_t>(g_timeout,15000)+expectedAcks*500ull,
+                 std::max<uint64_t>(g_timeout,20000),survivors);
     InterlockedExchange(&g_liveListening,1);
 }
 void StopListening(){InterlockedExchange(&g_liveListening,0);}
@@ -357,7 +374,7 @@ void SubmitGB() {
     auto requests=ServerGBRequests(sender,id,g_preview,g_keep,g_sortAfter,g_includeHighLevel);
     g_gbBefore=g_preview.before;g_gbRequests=std::move(requests);g_gbIndex=0;
     g_liveRemoved=g_preview.removed;g_liveExpectedGB=g_preview.expectedGB;
-    StartLive(LiveKind::GB,g_gbRequests.size());
+    StartLive(LiveKind::GB,g_gbRequests.size(),g_gbBefore);
     g_submittingGB=true;g_hasPreview=false;g_ui.Arm(false);
     Status(L"正在提交服务端批量回收；完成提交前可以停止。");
     g_api->Log(g_mod,SDGO_LOG_INFO,"server GB batch queued: %s; %u selected units, %u messages; no per-unit detail requests",id.c_str(),static_cast<unsigned>(g_preview.removed),static_cast<unsigned>(g_gbRequests.size()));
@@ -372,7 +389,9 @@ void BeginSort() {
         const auto bytes=ServerSortRequest(sender,id);
         // The World answers this send only after the mail procedure returned:
         // 0x06AD once the sort committed, 0x079F when it was refused.
-        StartLive(LiveKind::Sort,1);g_live.SendsDone();g_hasPreview=false;
+        Snapshot before;
+        if(!GetSnapshot(before)){Status(L"机库尚未就绪，未发送整理请求。");return;}
+        StartLive(LiveKind::Sort,1,before);g_live.SendsDone();g_hasPreview=false;
         if(!Send(bytes.data(),static_cast<int>(bytes.size()))){g_live.Abort();StopListening();Status(L"无法提交服务端整理，请检查连接。");return;}
         Status(L"正在服务器整理机库……");
         g_api->Log(g_mod,SDGO_LOG_INFO,"server sort request submitted: %s; waiting for the server's answer",id.c_str());
@@ -480,7 +499,8 @@ void HandleButton(void* self,void* control) {
         else if(g_scanning){g_scanning=false;g_detailPending=0;Status(L"预览已取消，没有发送兑换请求。");}
         else if(g_mutating){g_runner.Cancel();Status(L"停止追加请求；等待最后一笔已发送请求的结果。");}
         else if(g_live.state()!=live::State::Idle){
-            Status(g_liveKind==LiveKind::Sort
+            if(g_live.committed())Status(L"服务器已确认，正在同步机库和余额，请稍候。");
+            else Status(g_liveKind==LiveKind::Sort
                 ?L"服务器正在执行本次整理并刷新机库，请稍候完成。"
                 :L"服务器正在执行本次 GB 批量回收并刷新机库，请稍候完成。");
         }
@@ -551,21 +571,38 @@ void FinishLive() {
         g_api->Log(g_mod,SDGO_LOG_WARN,"%s refused by the server; nothing changed",sort?"server sort":"server GB batch");
     } else {
         g_needsRelog=true;
-        Status(sort?L"未能确认整理结果，请退出并重新登录查看。":L"未能确认回收结果，请退出并重新登录查看 GB。");
-        g_api->Log(g_mod,SDGO_LOG_WARN,"%s: server answer or slot pages incomplete (%u/%u acknowledged, %u/%u pages); relog required",
+        if(g_live.committed())
+            Status(sort?L"整理已完成，机库同步未完成。请重新登录查看。":L"回收已完成，机库或 GB 同步未完成。请重新登录查看，不要重复兑换。");
+        else
+            Status(sort?L"尚未收到整理确认，请重新登录核对。":L"回收结果尚未确认，请重新登录核对，不要重复兑换。");
+        g_api->Log(g_mod,SDGO_LOG_ERROR,"%s: server answer or slot pages incomplete (%u/%u acknowledged, %u/%u pages); committed=%u missing=%u read retries=%u; relog required",
             sort?"server sort":"server GB batch",static_cast<unsigned>(g_live.acknowledged()),static_cast<unsigned>(g_live.expected()),
-            g_live.replies(),g_live.pages());
+            g_live.accounted(),g_live.pages(),static_cast<unsigned>(g_live.committed()),static_cast<unsigned>(g_live.missing()),g_live.retries());
     }
     RecordTestReply();
 }
 void PumpLive() {
     if(g_live.state()==live::State::Idle)return;
+    if(CurrentLiveSession()!=g_liveSession){g_live.Abort();FinishLive();return;}
     std::vector<live::Packet> packets;
     AcquireSRWLockExclusive(&g_liveLock);packets.swap(g_liveInbox);ReleaseSRWLockExclusive(&g_liveLock);
     const uint32_t capacity=LiveCapacity();
-    if(!capacity && g_live.state()==live::State::AwaitAck && packets.empty())return;
     live::Io io;io.send=&LiveSend;io.write=&LiveWrite;io.occupied=&LiveOccupied;io.clear=&LiveClear;io.user_info=&LiveUserInfo;
-    if(g_live.Tick(GetTickCount64(),capacity,packets,io))FinishLive();
+    const auto now=GetTickCount64();
+    const auto retries=g_live.retries();
+    const auto was=g_live.state();
+    if(g_live.Tick(now,capacity,packets,io)){FinishLive();return;}
+    if(g_live.retries()!=retries)
+        g_api->Log(g_mod,SDGO_LOG_WARN,"committed hangar refresh stalled: %u/%u pages, %u expected units missing, read retry %u",
+            g_live.accounted(),g_live.pages(),static_cast<unsigned>(g_live.missing()),g_live.retries());
+    if(g_live.committed() && (now>=g_progressAt || g_live.state()!=was || g_live.retries()!=retries)) {
+        const auto done=g_liveKind==LiveKind::Sort?std::wstring(L"整理已完成。"):
+            L"已回收 "+std::to_wstring(g_liveRemoved)+L" 台。";
+        if(g_live.state()==live::State::AwaitInfo)Status(done+L"正在同步 GB 和出击机体。");
+        else Status(done+L"正在同步机库 "+std::to_wstring(g_live.accounted())+L"/"+
+                    std::to_wstring(g_live.pages())+L" 页。");
+        g_progressAt=now+1000;
+    }
 }
 void Pump() {
     const auto now=GetTickCount64();
