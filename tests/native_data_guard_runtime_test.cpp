@@ -36,6 +36,7 @@ void* unitIndexingCopyHook = nullptr;
 void* unitIndexingDestroyHook = nullptr;
 void* primaryWeaponMaskHook = nullptr;
 void* alternateWeaponMaskHook = nullptr;
+void* projectileLookupHook = nullptr;
 bool missingUnit = false, missingName = false, missingSymbol = false;
 bool missingGrid = false, nullUnitRecord = false;
 unsigned informationRefreshes = 0;
@@ -202,6 +203,45 @@ __declspec(naked) void OriginalInformationSite() {
 __declspec(naked) void FinishWeaponMask() {
     __asm { ret }
 }
+__declspec(naked) void ProjectileResultRead() {
+    __asm { mov eax, [ebp-2D0h] }
+    __asm { movzx eax, byte ptr [eax+6E9h] }
+    __asm { ret }
+}
+__declspec(naked) void ProjectileCleanup() {
+    __asm { mov eax, 100h }
+    __asm { ret }
+}
+__declspec(naked) unsigned __stdcall InvokeProjectileSite(void*, unsigned, const void*) {
+    __asm { push ebp }
+    __asm { mov ebp, esp }
+    __asm { sub esp, 2D0h }
+    __asm { mov edx, [ebp+16] }
+    __asm { mov [ebp-2D0h], edx }
+    __asm { mov eax, [ebp+12] }
+    __asm { call dword ptr [ebp+8] }
+    __asm { mov esp, ebp }
+    __asm { pop ebp }
+    __asm { ret 12 }
+}
+
+int RecognizeMissingRecord(EXCEPTION_POINTERS* exception) {
+    const auto* record = exception->ExceptionRecord;
+    return record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION &&
+           record->NumberParameters >= 2 && record->ExceptionInformation[0] == 0 &&
+           record->ExceptionInformation[1] == 0x6F9
+        ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH;
+}
+
+bool OriginalReadFaults() {
+    __try {
+        InvokeProjectileSite(reinterpret_cast<void*>(&ProjectileResultRead), 0,
+                             reinterpret_cast<const void*>(0x10));
+    } __except (RecognizeMissingRecord(GetExceptionInformation())) {
+        return true;
+    }
+    return false;
+}
 __declspec(naked) void OriginalWeaponMaskSite() {
     __asm { or eax, dword ptr [ebx+249h] }
     __asm { ret }
@@ -286,6 +326,8 @@ void* Symbol(SdgoMod*, const char* key) {
     if (!std::strcmp(key, "native_data_guard.name_call_bracketed")) return code + 72;
     if (!std::strcmp(key, "native_data_guard.unit_finalize")) return reinterpret_cast<void*>(&FinalizeUnit);
     if (!std::strcmp(key, "native_data_guard.weapon_mask_finish")) return reinterpret_cast<void*>(&FinishWeaponMask);
+    if (!std::strcmp(key, "native_data_guard.projectile_cleanup")) return reinterpret_cast<void*>(&ProjectileCleanup);
+    if (!std::strcmp(key, "native_data_guard.projectile_lookup_result")) return reinterpret_cast<void*>(&ProjectileResultRead);
     if (!std::strcmp(key, "native_data_guard.information_denominator"))
         return reinterpret_cast<void*>(&OriginalInformationSite);
     if (!std::strcmp(key, "native_data_guard.information_refresh"))
@@ -331,6 +373,11 @@ int HookCode(SdgoMod*, const char* key, void* detour, void** original) {
     exceptionHook = detour; *original = reinterpret_cast<void*>(&OriginalExceptionWriter); return 1;
 }
 int HookSite(SdgoMod*, const char* key, void* detour, void** original) {
+    if (!std::strcmp(key, "native_data_guard.projectile_lookup_result")) {
+        projectileLookupHook = detour;
+        *original = reinterpret_cast<void*>(&ProjectileResultRead);
+        return 1;
+    }
     if (BeamGuardHook(key, detour, original)) return 1;
     if (InventoryGuardSiteHook(key, detour, original)) return 1;
     if (!std::strcmp(key, "native_data_guard.decal_material_result")) {
@@ -410,8 +457,18 @@ void Run(SdgoModLoadFn entry, HMODULE dll) {
     missingSymbol = false;
     Check(entry(&api, nullptr) && lookupHook && unitHook && informationHook && informationRefreshHook &&
           deferredHook && completionHook && unitIndexingCopyHook && unitIndexingDestroyHook &&
-          primaryWeaponMaskHook && alternateWeaponMaskHook &&
+          primaryWeaponMaskHook && alternateWeaponMaskHook && projectileLookupHook &&
           exceptionHook && stackWalkHook, "production DLL activates all verified guard paths");
+    Check(OriginalReadFaults(), "the unguarded stale lookup output reproduces the original invalid read");
+    Check(InvokeProjectileSite(projectileLookupHook, 0xFFFF0000u, reinterpret_cast<const void*>(0x10)) == 0x100,
+          "a failed AL result with stale output takes native cleanup");
+    Check(InvokeProjectileSite(projectileLookupHook, 1, nullptr) == 0x100,
+          "an empty successful lookup takes native cleanup");
+    for (uint8_t kind : std::array<uint8_t, 3>{0, 1, 2}) {
+        unit[0x6E9] = kind;
+        Check(InvokeProjectileSite(projectileLookupHook, 0xFFFF0001u, unit.data()) == kind,
+              "each present record follows its original dispatch");
+    }
     Put(unit.data(), 0x249, 0x80u);
     Check(InvokeWeaponMaskSite(primaryWeaponMaskHook, nullptr, 0) == 0,
           "a missing primary definition returns an empty native mask");

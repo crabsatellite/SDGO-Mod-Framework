@@ -12,6 +12,7 @@ Prevents client crashes caused by missing unit data or premature page/room actio
 
 The client mod `native_data_guard` guards several native data and UI-lifecycle paths that can crash or disconnect the unpatched game:
 
+- **Missing projectile records.** If a battle animation requests an unavailable record or the lookup returns an empty result, the client releases the temporary list through its normal cleanup path and continues processing animations. Valid records use the original animation logic.
 - **Funnel mount names:** accepts only valid mount indices 1–6; invalid indices return an empty name instead of reading past the table.
 - **Multi-target beam damage:** ends hit settlement cleanly when a piercing beam hits more than 12 targets instead of crashing out of bounds.
 - **Missing unit names and info records:** displays `未命名` (unnamed) when a name record is missing, skips a detail-page refresh when a unit's primary record is unavailable, and keeps the default percentage when a derived record is missing.
