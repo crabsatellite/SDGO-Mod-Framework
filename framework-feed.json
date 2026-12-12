@@ -3,12 +3,12 @@
   "kind": "sdgo-framework-runtime",
   "source_id": "af01a76ab7ecb52ac0730657308e7aaf",
   "repository": "crabsatellite/SDGO-Mod-Framework",
-  "version": "1.16.92-beta.5151",
+  "version": "1.16.93-beta.5171",
   "channel": "beta",
-  "source_commit": "5602ed5a60147083297c77159103ca78a36edf3c",
+  "source_commit": "49034d27941b5a395f984d0bfa831e2754eaff04",
   "asset": {
-    "path": "releases/SDGO-ModFramework-1.16.92-beta.5151.zip",
-    "bytes": 54867508,
-    "sha256": "5ab9cc32f8be538ca669f25aeb1d8b0fc4efee3784d5b7d51f9e1c8f50b3c338"
+    "path": "releases/SDGO-ModFramework-1.16.93-beta.5171.zip",
+    "bytes": 54897958,
+    "sha256": "2cf77194922616e331cd363099f757b1f2f2167cbda3154c7537083e436f5aa8"
   }
 }
