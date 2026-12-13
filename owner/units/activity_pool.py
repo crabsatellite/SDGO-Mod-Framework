@@ -54,10 +54,12 @@ def compile_pool(rewards,*,size=POOL_SIZE):
         for i in range(size):
             position=(i+1)%size
             if sequence[i]['CategoryID']!=sequence[position]['CategoryID']:continue
-            forbidden={position,(position-1)%size,(position+1)%size}
             changed=False
-            for j in range(size):
-                if j in forbidden:continue
+            # Search forward from this conflict around the ring. Reusing
+            # the head as a swap buffer drains rare rewards from early draws.
+            # The swapped cell and its two neighbours are never candidates.
+            for offset in range(2,size-1):
+                j=(position+offset)%size
                 a=sequence[position]['CategoryID'];b=sequence[j]['CategoryID']
                 if (b!=sequence[(position-1)%size]['CategoryID'] and b!=sequence[(position+1)%size]['CategoryID']
                     and a!=sequence[(j-1)%size]['CategoryID'] and a!=sequence[(j+1)%size]['CategoryID']):

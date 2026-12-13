@@ -6,6 +6,21 @@ from owner.units.activity_pool import compile_pool
 
 
 class ActivityPool(unittest.TestCase):
+    def test_repeat_repairs_preserve_local_spacing_across_the_cycle_boundary(self):
+        # Three quantities of the same two common rewards cause many ties.
+        weights = [1, 1, 9, 9, 6, 6, 5, 5, 4, 3, 2, 1]
+        rows = [dict(category_id=3+i%2 if 2 <= i < 8 else i+1,
+                     amount=1+i//2, weight=w) for i, w in enumerate(weights)]
+        compiled = compile_pool(rows)
+        sequence = compiled['sequence']
+        self.assertEqual(compiled['adjacent_category_repeats'], 0)
+        self.assertEqual(Counter((r['CategoryID'], r['Amount']) for r in sequence),
+                         {(r['category_id'], r['amount']): r['entries']
+                          for r in compiled['rewards']})
+        indices = [i for i, r in enumerate(sequence) if r['CategoryID'] in (1, 2)]
+        self.assertEqual(len(indices), 384)
+        self.assertLessEqual(max(b-a for a, b in zip(indices, indices[1:]+[indices[0]+10000])), 55)
+
     def test_native_sequence_exact_counts_spread_and_reproducibility(self):
         rows=[{'category_id':1119000,'amount':1,'weight':{'numerator':31,'denominator':350},'role':'featured'},
               {'category_id':1120001,'amount':1,'weight':{'numerator':319,'denominator':350}}]

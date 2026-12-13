@@ -6,6 +6,12 @@
 
 Server owners manage fixed, custom, and activity capsule machines in the **`扭蛋机`** (Capsules) panel of SDGO Mod Manager: create, search, edit, retire, restore, reorder, pick native six-slot templates, adjust prices and weights, manage custom candidates, crop unit portraits, compile client overlays, and apply paired client/server data. Players keep using the original in-game capsule screens and normal launcher.
 
+## Activity reward spacing
+
+The native server picks a starting point and steps through a cycle of 10,000 entries. Weights describe the whole cycle. A short run can still vary. When two neighbouring rewards share a category, the compiler now looks nearby for a valid swap instead of repeatedly moving rewards away from the beginning. Each category and quantity keeps its entry count.
+
+For an existing pool, review the server changes and apply the recompiled sequence. Updating the editor alone leaves the installed sequence in place. Keep the existing machine ID and player progress.
+
 ## Built-in fixed-pool defaults
 
 The Mod bundles **35 editable supplementary pools** (machines `79`–`113`, IDs `7901`–`11301`) to cover ordinary A/B/C units and their rare variants.
