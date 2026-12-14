@@ -1,6 +1,6 @@
 # Shop catalog manager
 
-[简体中文](shop-catalog.zh-CN.md) · [Back to the feature index](../README.md)
+[简体中文](shop-catalog.zh-CN.md) · [Back to the feature index](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/README.md)
 
 ![Shop catalog: create an offer, adjust its price and save the draft](shop-catalog-demo.webp)
 
@@ -44,7 +44,7 @@ These presets are ordinary editable offers: rename, reprice, unlist, or retire t
 
 Use **`导出配置`** (Export config) and **`导入配置`** (Import config) to exchange `shop.json` within the same catalog workspace without credentials or local paths.
 
-When a client folder is configured, successful application also writes acquisition data for visible unit and blueprint offers (distinguishing purchases from rentals and removing unlisted offers) so players with [unit acquisition sources](acquisition-sources.md) enabled can see them in the encyclopedia.
+When a client folder is configured, successful application also writes acquisition data for visible unit and blueprint offers (distinguishing purchases from rentals and removing unlisted offers) so players with [unit acquisition sources](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/acquisition-sources.md) enabled can see them in the encyclopedia.
 
 ## Large catalogs and identity capacity
 
@@ -56,7 +56,7 @@ New offers fill the managed ID range first, then free product IDs in the same na
 
 ## Example: sell an already registered Training Unit
 
-Assume a fictional unit and its permanent item category are already applied to the same database with matching client icons. (Authors who want JSON draft templates can also see [the shop authoring templates](../examples/shop).)
+Assume a fictional unit and its permanent item category are already applied to the same database with matching client icons. (Authors who want JSON draft templates can also see [the shop authoring templates](https://github.com/crabsatellite/SDGO-Mod-Framework/tree/master/examples/shop).)
 
 1. Click **`刷新物品目录`** (Refresh item catalog), pick the unit's item category, enter `"训练机使用权"`, and click **`新增商品`** (Add offer).
 2. Set label `"永久"`, price `1000`, currency `GB`, `validity=1`, leave **`上架`** unchecked, and click **`保存商品`**.
@@ -69,7 +69,7 @@ Assume a fictional unit and its permanent item category are already applied to t
 - **Zero price**: Prices must be positive integers; the native shop hides zero-price options.
 - **No valid preset source on first bind**: Verify the server has at least one visible single-item offer for each of the five types (permanent unit, rental unit, operator, blueprint, consumable).
 - **External modification conflict**: If another tool edited managed SQL rows externally, Manager refuses to overwrite them and rolls back the transaction.
-- **Localization search not finding new offers**: Run **`更新中文检索`** after **`应用到游戏`**, and ensure the client has the [shop localization Mod](shop-localization.md) installed.
+- **Localization search not finding new offers**: Run **`更新中文检索`** after **`应用到游戏`**, and ensure the client has the [shop localization Mod](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/shop-localization.md) installed.
 
 ## Technical details
 
@@ -97,4 +97,4 @@ Uninstalling retires offers owned by this catalog first and restores backups whi
 - **Currency & validity**: `GB` maps to native currency `1` (GP), `MB` to `2` (GC). Permanent units use `validity=1`; rentals use rental days; consumables follow native quantity/validity.
 - **Schema & IDs**: JSON uses `schema_version=1`; native profiles use `Schema=1`. Product IDs use offsets `1..9999` in the template's tab; SKUs preserve the template prefix with a nonzero five-digit suffix. Type `0x23` display records allocate free keys only in `210001..260000`, skipping keys occupied by other tables.
 - **SQL transaction & computed columns**: Input rows stage into a temp table matching the destination database's collation and execute a reusable ownership-guarded transaction body (avoiding huge `NOT IN` lists). Native computed columns and UDFs are preserved by updating underlying subitems and verifying parent quantity, validity, price, and currency in the same transaction.
-- **Native list & verification**: Native replies remain 8 products and 24 options per page. Read-only GameTest `pages.shop.catalog` previews buy/gift dialogs without purchasing; real purchase verification uses `OwnerPurchaseAssertions` (`pages.shop.purchase`) with isolated SQL before/after inventory checks and relogin persistence (see [native testing guide](game-test.md)).
+- **Native list & verification**: Native replies remain 8 products and 24 options per page. Read-only GameTest `pages.shop.catalog` previews buy/gift dialogs without purchasing; real purchase verification uses `OwnerPurchaseAssertions` (`pages.shop.purchase`) with isolated SQL before/after inventory checks and relogin persistence (see [native testing guide](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/game-test.md)).

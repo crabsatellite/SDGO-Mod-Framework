@@ -68,7 +68,7 @@ In the **`除外名单`** (Exclusion list) section:
 
 Single-form imported units (with no transform chain) join the pool automatically once installed with permanent gift metadata. If you import an ambiguous reciprocal multi-form unit family, click **`登记导入机体的初始形态`** (Register imported unit's initial form) and select its `sdgo.unit-family` JSON file (after the units exist in the database), then regenerate matched resources. Until registered, you can quarantine an unfinished family in the exclusion list so other draws keep working.
 
-For ordinary capsule setup and unit imports, see the [Capsule catalog](capsule-catalog.md), [Unit import](unit-import.md), [Acquisition sources](acquisition-sources.md), and [SDGO Mod Manager](mod-manager.md) guides.
+For ordinary capsule setup and unit imports, see the [Capsule catalog](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/capsule-catalog.md), [Unit import](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/unit-import.md), [Acquisition sources](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/acquisition-sources.md), and [SDGO Mod Manager](https://github.com/crabsatellite/SDGO-Mod-Framework/blob/master/docs/mod-manager.md) guides.
 
 ## Concrete examples
 
