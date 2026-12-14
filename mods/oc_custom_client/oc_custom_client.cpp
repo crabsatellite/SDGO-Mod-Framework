@@ -2050,6 +2050,22 @@ void __fastcall AddPlayerHook(void* manager, void*, void* unit, int local, int p
     if ((local & 0xFF) && unit) ApplyAfterAddPlayer(static_cast<std::uint8_t*>(unit));
 }
 
+void __cdecl AddPlayerPostBroker(void*, void* unit, int local, std::uint32_t) {
+    if ((local & 0xFF) && unit) ApplyAfterAddPlayer(static_cast<std::uint8_t*>(unit));
+}
+
+bool AttachAddPlayerHook(const SdgoApi* api, SdgoMod* mod) {
+    using RegisterFn = int(__cdecl*)(void(__cdecl*)(void*, void*, int, std::uint32_t));
+    HMODULE dll = GetModuleHandleW(L"mission_cutscene_fix.dll");
+    if (dll) {
+        auto reg = reinterpret_cast<RegisterFn>(
+            GetProcAddress(dll, "SdgoMissionCutsceneRegisterAddPlayerPostV1"));
+        if (reg && reg(&AddPlayerPostBroker) != 0) return true;
+    }
+    return api->HookCode(mod, "oc_custom.client_add_player", reinterpret_cast<void*>(&AddPlayerHook),
+                         reinterpret_cast<void**>(&g_add_player_original)) != 0;
+}
+
 // Site detour on `call 0x675850` inside the stat setup (ECX = unit). Every
 // register and the flags are preserved; the trampoline performs the call.
 // --- Battle special (fatal attack) damage ----------------------------------------
@@ -3847,8 +3863,7 @@ SDGO_MOD_ENTRY {
         if (!g_derive || !api->HookSite ||
             !api->HookSite(mod, "oc_custom.client_unit_derive_call", reinterpret_cast<void*>(&DeriveCallDetour),
                            &g_derive_original) ||
-            !api->HookCode(mod, "oc_custom.client_add_player", reinterpret_cast<void*>(&AddPlayerHook),
-                           reinterpret_cast<void**>(&g_add_player_original))) {
+            !AttachAddPlayerHook(api, mod)) {
             Log(SDGO_LOG_WARN, "oc: the battle unit setup hooks are unavailable; speed and agility gains inactive");
         }
     }

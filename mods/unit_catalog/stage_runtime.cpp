@@ -113,11 +113,26 @@ void Advance(void* unit){
             static_cast<unsigned long>(state.hp),static_cast<unsigned long>(state.maximum),static_cast<unsigned long>(rule.percent));
     }
 }
-void __fastcall Tick(void* skill,void*,void* unit,std::uint32_t a,std::uint32_t b,std::uint32_t c){
-    originalUpdate(skill,unit,a,b,c);
+void RunSkillPostTick(void* unit){
     const DWORD error=GetLastError();alignas(16) unsigned char fp[512];_fxsave(fp);
     unit_form_chain::TickTrackedActors();
     Advance(unit);combat_mechanics_client::Tick();_fxrstor(fp);SetLastError(error);
+}
+void __cdecl SkillLifecyclePostTick(void*,void* unit,std::uint32_t,std::uint32_t,std::uint32_t){
+    RunSkillPostTick(unit);
+}
+void __fastcall Tick(void* skill,void*,void* unit,std::uint32_t a,std::uint32_t b,std::uint32_t c){
+    originalUpdate(skill,unit,a,b,c);
+    RunSkillPostTick(unit);
+}
+bool AttachSkillTick(const SdgoApi* input,SdgoMod* module){
+    using RegisterPostTickFn=int(__cdecl*)(void(__cdecl*)(void*,void*,std::uint32_t,std::uint32_t,std::uint32_t));
+    HMODULE dll=GetModuleHandleW(L"skill_lifecycle_fix.dll");
+    if(dll){
+        auto reg=reinterpret_cast<RegisterPostTickFn>(GetProcAddress(dll,"SdgoSkillLifecycleRegisterPostTickV1"));
+        if(reg&&reg(&SkillLifecyclePostTick)!=0)return true;
+    }
+    return input->HookCode(module,"unit_catalog.stage_skill_update",reinterpret_cast<void*>(&Tick),reinterpret_cast<void**>(&originalUpdate))!=0;
 }
 void __fastcall InputTick(void* unit,void*,void* input){
     originalPlayerInput(unit,input);
@@ -160,7 +175,7 @@ bool Attach(const SdgoApi* input,SdgoMod* module,const unit_catalog::Catalog& ca
          (!unit_scripts_client::Enabled() || !api->host_base)) || installed) return true;
     manager=reinterpret_cast<void**>(api->Symbol(mod,"game.unit_manager"));find=reinterpret_cast<Find>(api->Symbol(mod,"um.find_object"));
     if(!manager||!find)return false;
-    installed=api->HookCode(mod,"unit_catalog.stage_skill_update",reinterpret_cast<void*>(&Tick),reinterpret_cast<void**>(&originalUpdate))&&
+    installed=AttachSkillTick(api,mod)&&
         api->HookCode(mod,"unit_catalog.stage_player_input",reinterpret_cast<void*>(&InputTick),reinterpret_cast<void**>(&originalPlayerInput))&&
         api->HookCode(mod,"combat.transform_request",reinterpret_cast<void*>(&Gate),reinterpret_cast<void**>(&originalRequest));
     return installed;

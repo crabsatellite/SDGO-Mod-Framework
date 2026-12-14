@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "distribution": "public",
+  "id": "skill_lifecycle_fix",
+  "title": "血量被动技能生命周期修复",
+  "category": "fixes",
+  "hosts": ["client"],
+  "presentation": "automatic_fix",
+  "description": "修复血量阈值被动技能在复活满血或被回复至阈值以上后仍残留生效，以及击破零血时未清理技能效果或误触发的问题。",
+  "mechanism": "在 CSkill::CheckCondition 中优先处理零血单位的技能清理并阻止零血误激活；当血量阈值被动（类型 1/2）已激活且当前血量百分比高于阈值时执行原生 Deactivate，不再被原版提前返回跳过。",
+  "settings": []
+}

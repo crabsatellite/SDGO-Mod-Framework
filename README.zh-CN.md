@@ -65,6 +65,7 @@
 | [AI 机师互动台词（可选）](docs/ai-dialogue.zh-CN.md) <!-- catalog: `ai_dialogue` --> | AI 机师按战况和机体人设说台词、给队友建议；需自填 DeepSeek 密钥，默认关闭 |
 | [每局随机机体](docs/room-random.zh-CN.md) <!-- catalog: `room_random`、`room_random_client` --> | 房名写 `!rand`，每局从各自机库随机选择出击机体或战舰编队 |
 | [完整对战 All Map](docs/all-maps.zh-CN.md) <!-- catalog: `all_maps` --> | 房间选择 All Map 时从完整原生对战地图目录抽取，任务专用图仍留在任务模式 |
+| [等候室房主按 M 键随机换图](docs/waitroom-random-map.zh-CN.md) <!-- catalog: `waitroom_random_map` --> | 普通对战房房主按 `M` 键即可从当前模式可用地图池随机切换下一张地图 |
 | [三种强化体系，一个客户端](docs/over-custom.zh-CN.md) <!-- catalog: `oc_custom_client`、`oc_custom_server`、`oc_custom_battle` --> | 房间可选 OC、G改 1.0 或 G改 2.0，各套配装互不覆盖；支持工厂 OC 加点、挑战、EX 技能、保留成功／保护卡与双方一致的六维图和部件查看 |
 | [新手保护](docs/newcomer-protection.zh-CN.md) <!-- catalog: `newcomer_protection`、`newcomer_protection_client` --> | 为服主指定玩家配置任务和对战的生命、普通武器伤害倍率，并在客户端自动同步完整生命条；必杀维持原规则，名单仅留服务端 |
 | [好友机体赠送（可选）](docs/friend-unit-gift.zh-CN.md) <!-- catalog: `friend_unit_gift_client`、`friend_unit_gift_server` --> | 右键在线或离线好友并在机体管理中选机赠送，对方可在保管库接收或退还；默认关闭，需由服主开启 |
@@ -134,7 +135,9 @@
 | 功能 | 简介 |
 |---|---|
 | [战斗头顶机体名称完整显示](docs/nameplate-width-fix.zh-CN.md) <!-- catalog: `nameplate_width_fix` --> | 长机体名称超出 256 像素时自动加宽头顶文字纹理与公告板，避免左右截断 |
-| [任务界面计时同步](docs/mission-timer-sync.zh-CN.md) <!-- catalog: `mission_timer_sync` --> | 让右上角任务计时与中央红字倒计时同步 |
+| [任务界面与脚本计时修复](docs/mission-timer-sync.zh-CN.md) <!-- catalog: `mission_timer_sync` --> | 让右上角任务计时与中央红字倒计时同步，并修复任务脚本计时器跨整点回绕卡阶段 |
+| [任务过场失控与玩家列表保护](docs/mission-cutscene-fix.zh-CN.md) <!-- catalog: `mission_cutscene_fix` --> | 修复任务第 2–8 阶段自然过场后失控，并阻止重复写入玩家列表及空对象隐藏导致的崩溃 |
+| [血量被动技能生命周期修复](docs/skill-lifecycle-fix.zh-CN.md) <!-- catalog: `skill_lifecycle_fix` --> | 修复血量阈值被动在复活或回血超阈值后残留生效，以及零血时未清理或误触发的问题 |
 | [中文输入法候选与提交修复](docs/ime-fix.zh-CN.md) <!-- catalog: `ime_fix` --> | 恢复候选窗请求，按旧拼音范围提交中文，保留英文和数字前后缀 |
 | [输入法卡死修复](docs/findwindow-fix.zh-CN.md) <!-- catalog: `findwindow_fix` --> | 防止讯飞等输入法让整合包客户端卡死或崩溃 |
 | [启动崩溃修复](docs/startup-crash-fix.zh-CN.md) <!-- catalog: `startup_crash_fix` --> | 修复缺失机体和 DirectSound 重复清理引发的启动闪退 |

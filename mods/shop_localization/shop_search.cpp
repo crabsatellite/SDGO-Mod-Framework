@@ -16,13 +16,17 @@ using sdgo::shop_search::QueryDisposition;
 
 using SearchFn = void(__thiscall*)(void*, std::uint32_t, void*);
 using EditTextFn = void*(__thiscall*)(void*);
+using EditClearFn = void(__thiscall*)(void*);
 using WideToCpFn = const char*(__cdecl*)(UINT, const wchar_t*);
 using ResourceToStringFn = void*(__thiscall*)(void*, void*);
 using NativeAssignFn =
     void*(__thiscall*)(void*, const wchar_t*, std::uint32_t);
 
+constexpr std::size_t kEditProfanityFilterOffset = 0x28C;
+
 SearchFn g_search = nullptr;
 EditTextFn g_editText = nullptr;
+EditClearFn g_editClear = nullptr;
 WideToCpFn g_wideToCp = nullptr;
 ResourceToStringFn g_resourceToString = nullptr;
 NativeAssignFn g_nativeAssign = nullptr;
@@ -32,6 +36,7 @@ const bool* g_searchEnabled = nullptr;
 const bool* g_interfaceEnabled = nullptr;
 std::uintptr_t g_submitConvertReturn = 0;
 std::uintptr_t g_pageConvertReturn = 0;
+std::uintptr_t g_submitClearReturn = 0;
 std::uintptr_t g_rankAllReturn = 0;
 std::uintptr_t g_paymentAllReturn = 0;
 thread_local std::array<char, sdgo::shop_search::kDatabaseSearchBytes + 1>
@@ -148,40 +153,65 @@ void LogRejected(QueryDisposition disposition, std::size_t units)
         static_cast<unsigned>(units));
 }
 
+void DisableShopSearchProfanityFilter(void* edit)
+{
+    if (!edit)
+        return;
+    __try {
+        // CUIEditBox::GetText (+0x28C) applies chat profanity masking, which
+        // corrupts legitimate unit names in the shop search box. Only clear it
+        // on the shop search edit box (self+0xB4); chat edit boxes stay intact.
+        auto* flag = static_cast<std::uint8_t*>(edit) + kEditProfanityFilterOffset;
+        if (*flag != 0)
+            *flag = 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
 void __fastcall Search(
     void* self, void*, std::uint32_t eventArgument, void* clickedControl)
 {
     if (SearchEnabled() && self) {
         void* searchButton = nullptr;
         void* edit = nullptr;
-        if (ReadControls(self, &searchButton, &edit) &&
-            clickedControl == searchButton && edit && g_editText) {
-            std::array<char16_t, 4097> query = {};
-            std::size_t querySize = 0;
-            const auto read = ReadNativeString(
-                g_editText(edit), query.data(), query.size(), &querySize);
-            if (read != NativeReadDisposition::Ok) {
-                const auto disposition =
-                    read == NativeReadDisposition::TooLong
-                    ? QueryDisposition::TooLong
-                    : QueryDisposition::InvalidUtf16;
-                LogRejected(disposition, querySize);
-                ShowRejected(disposition);
-                return;
-            }
-            {
-                const auto prepared = PrepareQuery(
-                    std::u16string_view(query.data(), querySize));
-                if (prepared.disposition == QueryDisposition::TooLong ||
-                    prepared.disposition == QueryDisposition::InvalidUtf16) {
-                    LogRejected(prepared.disposition, querySize);
-                    ShowRejected(prepared.disposition);
+        if (ReadControls(self, &searchButton, &edit)) {
+            DisableShopSearchProfanityFilter(edit);
+            if (clickedControl == searchButton && edit && g_editText) {
+                std::array<char16_t, 4097> query = {};
+                std::size_t querySize = 0;
+                const auto read = ReadNativeString(
+                    g_editText(edit), query.data(), query.size(), &querySize);
+                if (read != NativeReadDisposition::Ok) {
+                    const auto disposition =
+                        read == NativeReadDisposition::TooLong
+                        ? QueryDisposition::TooLong
+                        : QueryDisposition::InvalidUtf16;
+                    LogRejected(disposition, querySize);
+                    ShowRejected(disposition);
                     return;
+                }
+                {
+                    const auto prepared = PrepareQuery(
+                        std::u16string_view(query.data(), querySize));
+                    if (prepared.disposition == QueryDisposition::TooLong ||
+                        prepared.disposition == QueryDisposition::InvalidUtf16) {
+                        LogRejected(prepared.disposition, querySize);
+                        ShowRejected(prepared.disposition);
+                        return;
+                    }
                 }
             }
         }
     }
     g_search(self, eventArgument, clickedControl);
+}
+
+void __fastcall EditClear(void* edit, void*)
+{
+    const auto caller = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
+    if (SearchEnabled() && g_submitClearReturn && caller == g_submitClearReturn)
+        return;
+    g_editClear(edit);
 }
 
 const char* __cdecl WideToCp(UINT codePage, const wchar_t* text)
@@ -246,6 +276,10 @@ bool BindSearchHooks(
         api->Symbol(mod, "shop_localization.search.submit");
     const auto editText =
         api->Symbol(mod, "shop_localization.search.edit_text");
+    const auto editClear =
+        api->Symbol(mod, "shop_localization.search.edit_clear");
+    const auto submitClearCall =
+        api->Symbol(mod, "shop_localization.search.call.submit_clear");
     const auto wideToCp =
         api->Symbol(mod, "shop_localization.search.wide_to_cp");
     const auto submitCall =
@@ -274,6 +308,9 @@ bool BindSearchHooks(
         reinterpret_cast<std::uintptr_t>(submitCall) + 5;
     g_pageConvertReturn =
         reinterpret_cast<std::uintptr_t>(pageCall) + 5;
+    g_submitClearReturn = submitClearCall
+        ? reinterpret_cast<std::uintptr_t>(submitClearCall) + 5
+        : 0;
     g_rankAllReturn =
         reinterpret_cast<std::uintptr_t>(rankAllCall) + 5;
     g_paymentAllReturn =
@@ -290,6 +327,12 @@ bool BindSearchHooks(
             mod, "shop_localization.search.resource_to_string",
             reinterpret_cast<void*>(&ResourceToString),
             reinterpret_cast<void**>(&g_resourceToString)))
+        return false;
+    if (editClear && g_submitClearReturn &&
+        !api->HookCode(
+            mod, "shop_localization.search.edit_clear",
+            reinterpret_cast<void*>(&EditClear),
+            reinterpret_cast<void**>(&g_editClear)))
         return false;
     if (api->Log) {
         api->Log(

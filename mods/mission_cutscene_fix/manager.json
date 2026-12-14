@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "distribution": "public",
+  "id": "mission_cutscene_fix",
+  "title": "任务过场失控与玩家列表保护",
+  "category": "fixes",
+  "hosts": ["client"],
+  "presentation": "automatic_fix",
+  "description": "修复合作任务第 2–8 阶段自然播完过场后本机无法移动或射击的问题，并阻止过场隐藏/恢复期间重复写入玩家列表或压入空对象导致的退出崩溃。",
+  "mechanism": "在 CMissionMode::DemoEnd 完成自然过场退出后恢复本机玩家输入与操控标志（与跳过过场保持一致）；在 CGameDocument::AddPlayer 写入 m_lsPlayer 前去重；并在 phase_hide 查无对象时跳过空指针压入。",
+  "settings": []
+}

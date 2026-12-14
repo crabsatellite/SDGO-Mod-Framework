@@ -56,7 +56,7 @@ function Check-Package([string]$zip, [string[]]$expected) {
     } finally { $archive.Dispose() }
 }
 try {
-    $baseMods = @('acquisition_sources','capsule_currency_fix','findwindow_fix','ime_fix','startup_crash_fix','lobby_music_fix','agent_relay_log_fix','agent_room_view_error_fix','rank_progression_fix','new_account_profile','shop_labels','shop_art_localization','friend_list_fix','friend_list_client_fix','transform_input_fix','login_recovery','login_recovery_client','native_data_guard','waitroom_window_fix','scene_lifecycle_fix','loading_sync_fix','hangar_preview_guard','special_target_guard','mission_timer_sync','nameplate_width_fix','ui_localization','pve_ai_scoreboard','sticker_localization','server_net_safety')
+    $baseMods = @('acquisition_sources','capsule_currency_fix','findwindow_fix','ime_fix','startup_crash_fix','lobby_music_fix','agent_relay_log_fix','agent_room_view_error_fix','rank_progression_fix','new_account_profile','shop_labels','shop_art_localization','friend_list_fix','friend_list_client_fix','transform_input_fix','login_recovery','login_recovery_client','native_data_guard','waitroom_window_fix','scene_lifecycle_fix','loading_sync_fix','hangar_preview_guard','special_target_guard','mission_timer_sync','mission_cutscene_fix','skill_lifecycle_fix','nameplate_width_fix','ui_localization','pve_ai_scoreboard','sticker_localization','server_net_safety')
     $baseZip = Invoke-Package 'Base' '' (Join-Path $work 'base')
     Check-Package $baseZip $baseMods
     $customZip = Invoke-Package 'Full' 'pvp-ai' (Join-Path $work 'custom')
@@ -65,6 +65,8 @@ try {
     Check-Package $battleZip ($baseMods + @('match_ai','pvp_ai','battle_ai','battle_ai_server'))
     $allMapsZip = Invoke-Package 'Full' 'all-maps' (Join-Path $work 'all-maps')
     Check-Package $allMapsZip ($baseMods + @('all_maps'))
+    $randomMapZip = Invoke-Package 'Full' 'waitroom-random-map' (Join-Path $work 'waitroom-random-map')
+    Check-Package $randomMapZip ($baseMods + @('waitroom_random_map'))
     $missionZip = Invoke-Package 'Full' 'mission-behavior' (Join-Path $work 'mission-behavior')
     Check-Package $missionZip ($baseMods + @('mission_behavior','mission_behavior_server'))
     $missionArchive = [IO.Compression.ZipFile]::OpenRead($missionZip)

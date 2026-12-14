@@ -64,6 +64,7 @@ using SetHook = uint8_t(__fastcall*)(void*, void*, const void*, const void*);
 using ClearHook = void(__fastcall*)(void*, void*);
 using ParseHook = void*(__fastcall*)(void*, void*, void*, uint8_t);
 using LoadHook = uint8_t(__fastcall*)(void*, void*, const void*, const void*);
+using ShopRenderHook = void(__fastcall*)(void*, void*);
 using StatusHook = SdgoHangarPreviewGuardGetStatusV1Fn;
 
 void* rowHook = nullptr;
@@ -72,6 +73,7 @@ void* parseHook = nullptr;
 void* loadHook = nullptr;
 void* viewClearHook = nullptr;
 void* viewSetHook = nullptr;
+void* shopRenderHook = nullptr;
 void* vertex24BeforeHook = nullptr;
 void* vertex24AfterHook = nullptr;
 void* vertex32BeforeHook = nullptr;
@@ -122,6 +124,11 @@ unsigned originalParses = 0;
 unsigned originalLoads = 0;
 unsigned originalViewClears = 0;
 unsigned originalViewSets = 0;
+unsigned originalShopRenders = 0;
+unsigned gcObsCalls = 0;
+unsigned gcGraphicsCalls = 0;
+int lastGcGraphicsMode = -1;
+bool gcSawRenderCompleted = false;
 unsigned candidateDeletes = 0;
 unsigned rootDeletes = 0;
 unsigned unlocks = 0;
@@ -788,8 +795,31 @@ void Log(SdgoMod*, int level, const char*, ...) {
 
 const char* missingSymbol = nullptr;
 
+void __fastcall OriginalShopRender(void*, void*) {
+    ++originalShopRenders;
+    SetLastError(0x5151u);
+}
+
+void __cdecl FakeGcObs() {
+    ++gcObsCalls;
+    gcSawRenderCompleted = originalShopRenders > 0;
+    SetLastError(0x9991u);
+}
+
+void __cdecl FakeGcGraphics(int mode) {
+    ++gcGraphicsCalls;
+    lastGcGraphicsMode = mode;
+    SetLastError(0x9992u);
+}
+
 void* Symbol(SdgoMod*, const char* key) {
     if (missingSymbol && !std::strcmp(key, missingSymbol)) return nullptr;
+    if (!std::strcmp(key, "preview_guard.gc_obs"))
+        return reinterpret_cast<void*>(&FakeGcObs);
+    if (!std::strcmp(key, "preview_guard.gc_graphics"))
+        return reinterpret_cast<void*>(&FakeGcGraphics);
+    if (!std::strcmp(key, "preview_guard.shop_render_list"))
+        return reinterpret_cast<void*>(&OriginalShopRender);
     if (!std::strcmp(key, "preview_guard.row_set_return")) return setterReturnAddress;
     if (!std::strcmp(key, "preview_guard.hangar_set_return")) return hangarSetterReturnAddress;
     if (!std::strcmp(key, "preview_guard.close_source"))
@@ -842,6 +872,11 @@ int HookCode(SdgoMod*, const char* key, void* detour, void** original) {
     if (!std::strcmp(key, "preview_guard.view_set_model")) {
         viewSetHook = detour;
         *original = reinterpret_cast<void*>(&OriginalViewSet);
+        return 1;
+    }
+    if (!std::strcmp(key, "preview_guard.shop_render_list")) {
+        shopRenderHook = detour;
+        *original = reinterpret_cast<void*>(&OriginalShopRender);
         return 1;
     }
     return 0;
@@ -1552,6 +1587,14 @@ void Run(SdgoModLoadFn entry, HMODULE dll) {
 
     RunMainHangarCases(dll);
     RunView3DCases();
+    Check(shopRenderHook != nullptr, "shop render_list GC hook installed");
+    originalShopRenders = gcObsCalls = gcGraphicsCalls = 0;
+    lastGcGraphicsMode = -1;
+    gcSawRenderCompleted = false;
+    reinterpret_cast<ShopRenderHook>(shopRenderHook)(&rowOwner, nullptr);
+    Check(originalShopRenders == 1 && gcObsCalls == 1 && gcGraphicsCalls == 1 &&
+              lastGcGraphicsMode == 5 && gcSawRenderCompleted && GetLastError() == 0x5151u,
+          "shop render_list triggers zero-ref OBS + graphics(5) GC post-render and preserves LastError");
     VerifyObserverValidation();
 }
 

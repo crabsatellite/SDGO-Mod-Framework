@@ -72,9 +72,28 @@ void ObservePopupSafely(void* self)
     try {g_custom.ObservePopup(self);}
     catch(const std::exception&){CustomProducts::Clear();}
 }
+void __cdecl BeforeRenderList(void* self)
+{
+    RegisterCustom();ObserveSafely(self,0x88);
+}
+void __cdecl AfterRenderList(void*)
+{
+    CustomProducts::Clear();
+}
 void __fastcall RenderList(void* self,void*)
 {
     RegisterCustom();ObserveSafely(self,0x88);__try {g_render(self);}__finally {CustomProducts::Clear();}
+}
+bool AttachRenderListHook(const SdgoApi* api,SdgoMod* mod)
+{
+    using RegisterScopeFn=int(__cdecl*)(void(__cdecl*)(void*),void(__cdecl*)(void*));
+    HMODULE module=GetModuleHandleW(L"hangar_preview_guard.dll");
+    if(module) {
+        auto reg=reinterpret_cast<RegisterScopeFn>(
+            GetProcAddress(module,"SdgoPreviewGuardRegisterShopRenderScopeV1"));
+        if(reg&&reg(&BeforeRenderList,&AfterRenderList)!=0) return true;
+    }
+    return api->HookCode(mod,"shop_localization.render_list",reinterpret_cast<void*>(&RenderList),reinterpret_cast<void**>(&g_render))!=0;
 }
 void InitialPopup(void* self,size_t offset,InitialPopupFn original)
 {
@@ -426,7 +445,7 @@ SDGO_MOD_ENTRY
         if (!sdgo::unit_name_display::Attach(api,mod)) return 0;
         if (!BindSearchHooks(api, mod, &g_searchChinese, &g_interfaces)) return 0;
         if(!g_custom.Empty()&&(!api->HookCode(mod,"shop_localization.load_store",reinterpret_cast<void*>(&LoadStore),reinterpret_cast<void**>(&g_load))||
-           !api->HookCode(mod,"shop_localization.render_list",reinterpret_cast<void*>(&RenderList),reinterpret_cast<void**>(&g_render))||
+           !AttachRenderListHook(api,mod)||
            !api->HookCode(mod,"shop_localization.buy_options",reinterpret_cast<void*>(&BuyOptions),reinterpret_cast<void**>(&g_buyOptions))||
            !api->HookCode(mod,"shop_localization.gift_options",reinterpret_cast<void*>(&GiftOptions),reinterpret_cast<void**>(&g_giftOptions))||
            !api->HookCode(mod,"shop_localization.buy_popup",reinterpret_cast<void*>(&BuyPopup),reinterpret_cast<void**>(&g_buyPopup))||

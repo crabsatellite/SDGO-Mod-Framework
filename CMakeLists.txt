@@ -338,8 +338,45 @@ sdgo_add_mod(mission_behavior_server SERVER DESCRIPTION "OC and current mission 
              SOURCES mods/mission_behavior_server/mission_behavior_server.cpp FILES symbols.fragment.ini)
 sdgo_add_mod(mission_lives SERVER DESCRIPTION "Original mission life limits"
              SOURCES mods/mission_lives/mission_lives.cpp FILES symbols.fragment.ini)
-sdgo_add_mod(mission_timer_sync DESCRIPTION "Mission HUD timer synchronization"
+sdgo_add_mod(mission_timer_sync DESCRIPTION "Mission HUD and script timer synchronization"
              SOURCES mods/mission_timer_sync/mission_timer_sync.cpp FILES symbols.fragment.ini)
+if(BUILD_TESTING)
+    add_executable(mission_script_timer_test tests/mission_script_timer_test.cpp)
+    target_include_directories(mission_script_timer_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    sdgo_strict(mission_script_timer_test)
+    add_test(NAME mission_script_timer COMMAND mission_script_timer_test)
+    set_tests_properties(mission_script_timer PROPERTIES TIMEOUT 30)
+endif()
+sdgo_add_mod(mission_cutscene_fix DESCRIPTION "Mission cutscene control and player-list lifecycle fix"
+             SOURCES mods/mission_cutscene_fix/mission_cutscene_fix.cpp FILES symbols.fragment.ini)
+if(BUILD_TESTING)
+    add_executable(mission_cutscene_fix_dll_test tests/mission_cutscene_fix_dll_test.cpp)
+    target_link_libraries(mission_cutscene_fix_dll_test PRIVATE sdgo_api)
+    sdgo_strict(mission_cutscene_fix_dll_test)
+    add_dependencies(mission_cutscene_fix_dll_test mission_cutscene_fix)
+    add_test(NAME mission_cutscene_fix_actual_dll COMMAND mission_cutscene_fix_dll_test "$<TARGET_FILE:mission_cutscene_fix>")
+    set_tests_properties(mission_cutscene_fix_actual_dll PROPERTIES TIMEOUT 30)
+endif()
+sdgo_add_mod(skill_lifecycle_fix DESCRIPTION "HP-gated passive skill lifecycle fix"
+             SOURCES mods/skill_lifecycle_fix/skill_lifecycle_fix.cpp)
+if(BUILD_TESTING)
+    add_executable(skill_lifecycle_fix_dll_test tests/skill_lifecycle_fix_dll_test.cpp)
+    target_link_libraries(skill_lifecycle_fix_dll_test PRIVATE sdgo_api)
+    sdgo_strict(skill_lifecycle_fix_dll_test)
+    add_dependencies(skill_lifecycle_fix_dll_test skill_lifecycle_fix)
+    add_test(NAME skill_lifecycle_fix_actual_dll COMMAND skill_lifecycle_fix_dll_test "$<TARGET_FILE:skill_lifecycle_fix>")
+    set_tests_properties(skill_lifecycle_fix_actual_dll PROPERTIES TIMEOUT 30)
+endif()
+sdgo_add_mod(waitroom_random_map DESCRIPTION "Wait-room host M-key quick random PvP map"
+             SOURCES mods/waitroom_random_map/waitroom_random_map.cpp
+             FILES symbols.fragment.ini LIBS bcrypt user32)
+if(BUILD_TESTING)
+    add_executable(waitroom_random_map_test tests/waitroom_random_map_test.cpp)
+    target_include_directories(waitroom_random_map_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    sdgo_strict(waitroom_random_map_test)
+    add_test(NAME waitroom_random_map_policy COMMAND waitroom_random_map_test)
+    set_tests_properties(waitroom_random_map_policy PROPERTIES TIMEOUT 30)
+endif()
 sdgo_add_mod(nameplate_width_fix DESCRIPTION "Overhead unit nameplate width fix"
              SOURCES mods/nameplate_width_fix/nameplate_width_fix.cpp
              FILES symbols.fragment.ini LIBS user32 gdi32)
@@ -858,6 +895,9 @@ add_custom_target(sdgo_data ALL
 )
 # Direct builds of this lifecycle fix also need its admitted host signature.
 add_dependencies(waitroom_window_fix sdgo_data)
+add_dependencies(mission_cutscene_fix sdgo_data)
+add_dependencies(skill_lifecycle_fix sdgo_data)
+add_dependencies(waitroom_random_map sdgo_data)
 add_dependencies(unit_catalog sdgo_data)
 # A direct GameTest build needs its symbol map and the matching PvP observer
 # implementation; retaining an older installed DLL can hide new status exports.

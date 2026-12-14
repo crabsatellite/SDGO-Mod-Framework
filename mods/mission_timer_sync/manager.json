@@ -5,8 +5,8 @@
   "title": "任务界面计时同步",
   "category": "fixes",
   "hosts": ["client"],
-  "description": "修复任务右上角时钟因游戏更新不足而落后于中央红字倒计时的问题。",
+  "description": "修复任务右上角时钟落后于中央红字倒计时，以及任务脚本计时器（LaterCheckTime）跨整点回绕导致阶段或刷怪卡死的问题。",
   "settings": [],
   "presentation": "automatic_fix",
-  "mechanism": "用中央红字的原生任务截止时间更新右上角时钟显示。"
+  "mechanism": "用中央红字的原生任务截止时间更新右上角时钟显示，并将任务脚本 SetCheckTime / AddCheckTime / GetCheckTime / LaterCheckTime 改为单调秒表计算，避免 :59:59 跨整点归零。"
 }

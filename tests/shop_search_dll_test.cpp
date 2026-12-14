@@ -37,7 +37,10 @@ static_assert(sizeof(NativeString) == 24);
 
 struct Edit {
     NativeString text;
+    std::uint8_t padding[0x28C - sizeof(NativeString)] = {};
+    std::uint8_t profanityFilter = 1;
 };
+static_assert(offsetof(Edit, profanityFilter) == 0x28C);
 
 struct Shop {
     std::uint8_t padding[0xB4] = {};
@@ -80,6 +83,7 @@ using WideCaller = const char*(__cdecl*)(UINT, const wchar_t*);
 using ResourceCaller = void*(__cdecl*)(void*, void*);
 using SearchCaller =
     void(__cdecl*)(void*, std::uint32_t, void*);
+using ClearCaller = void(__cdecl*)(void*);
 
 struct Code {
     std::uint8_t* allocation = nullptr;
@@ -89,6 +93,8 @@ struct Code {
 Code g_submitConvert;
 Code g_pageConvert;
 Code g_outsideConvert;
+Code g_submitClear;
+Code g_outsideClear;
 Code g_rankAll;
 Code g_paymentAll;
 Code g_outsideResource;
@@ -96,6 +102,8 @@ Code g_searchCall;
 WideCaller g_submitCaller = nullptr;
 WideCaller g_pageCaller = nullptr;
 WideCaller g_outsideCaller = nullptr;
+ClearCaller g_submitClearCaller = nullptr;
+ClearCaller g_outsideClearCaller = nullptr;
 ResourceCaller g_rankAllCaller = nullptr;
 ResourceCaller g_paymentAllCaller = nullptr;
 ResourceCaller g_outsideResourceCaller = nullptr;
@@ -107,6 +115,7 @@ bool s_interfaceEnabled = true;
 unsigned g_hookCount = 0;
 unsigned g_nativeSearchCalls = 0;
 unsigned g_nativeWideCalls = 0;
+unsigned g_nativeClearCalls = 0;
 unsigned g_nativeResourceCalls = 0;
 unsigned g_nativeAssignCalls = 0;
 unsigned g_dialogCount = 0;
@@ -204,6 +213,21 @@ Code MakeSearchCaller(SearchCaller* caller)
     return result;
 }
 
+Code MakeClearCaller(ClearCaller* caller)
+{
+    auto* code = AllocateCode();
+    std::size_t at = 0;
+    const std::uint8_t loadSelf[] = {0x8B, 0x4C, 0x24, 0x04};
+    std::memcpy(code + at, loadSelf, sizeof(loadSelf));
+    at += sizeof(loadSelf);
+    Code result{code, code + at};
+    code[at++] = 0xE8;
+    at += 4;
+    code[at++] = 0xC3;
+    *caller = reinterpret_cast<ClearCaller>(code);
+    return result;
+}
+
 void PointString(
     NativeString* output, const std::wstring& storage)
 {
@@ -248,6 +272,14 @@ void* __fastcall NativeAssign(
 void* __fastcall NativeEditText(void* self, void*)
 {
     return &static_cast<Edit*>(self)->text;
+}
+
+void __fastcall NativeEditClear(void* self, void*)
+{
+    ++g_nativeClearCalls;
+    auto* edit = static_cast<Edit*>(self);
+    std::memset(&edit->text, 0, sizeof(edit->text));
+    edit->text.capacity = 7;
 }
 
 const char* __cdecl NativeWideToCp(
@@ -307,6 +339,7 @@ void __fastcall NativeSearch(
         g_submitCaller(874, g_savedQuery.c_str());
     ConstructPacket(
         &g_submitPacket, shop, shop.pageStart, converted);
+    g_submitClearCaller(shop.edit);
 }
 
 void SendPage(Shop* shop, std::uint32_t pageStart)
@@ -329,6 +362,12 @@ void* Symbol(SdgoMod*, const char* name)
     if (std::strcmp(
             name, "shop_localization.search.edit_text") == 0)
         return reinterpret_cast<void*>(&NativeEditText);
+    if (std::strcmp(
+            name, "shop_localization.search.edit_clear") == 0)
+        return reinterpret_cast<void*>(&NativeEditClear);
+    if (std::strcmp(
+            name, "shop_localization.search.call.submit_clear") == 0)
+        return g_submitClear.callSite;
     if (std::strcmp(
             name, "shop_localization.search.wide_to_cp") == 0)
         return reinterpret_cast<void*>(&NativeWideToCp);
@@ -377,6 +416,12 @@ int HookCode(
         SetCall(g_rankAll, detour);
         SetCall(g_paymentAll, detour);
         SetCall(g_outsideResource, detour);
+    } else if (std::strcmp(
+                   name,
+                   "shop_localization.search.edit_clear") == 0) {
+        *original = reinterpret_cast<void*>(&NativeEditClear);
+        SetCall(g_submitClear, detour);
+        SetCall(g_outsideClear, detour);
     } else {
         return 0;
     }
@@ -400,6 +445,8 @@ void PrepareCode()
     g_submitConvert = MakeWideCaller(&g_submitCaller);
     g_pageConvert = MakeWideCaller(&g_pageCaller);
     g_outsideConvert = MakeWideCaller(&g_outsideCaller);
+    g_submitClear = MakeClearCaller(&g_submitClearCaller);
+    g_outsideClear = MakeClearCaller(&g_outsideClearCaller);
     g_rankAll = MakeResourceCaller(&g_rankAllCaller);
     g_paymentAll =
         MakeResourceCaller(&g_paymentAllCaller);
@@ -415,6 +462,12 @@ void PrepareCode()
     SetCall(
         g_outsideConvert,
         reinterpret_cast<void*>(&NativeWideToCp));
+    SetCall(
+        g_submitClear,
+        reinterpret_cast<void*>(&NativeEditClear));
+    SetCall(
+        g_outsideClear,
+        reinterpret_cast<void*>(&NativeEditClear));
     SetCall(
         g_rankAll,
         reinterpret_cast<void*>(&NativeResourceToString));
@@ -511,7 +564,7 @@ int main()
             sdgo::shop_localization::BindSearchHooks(
                 &api, nullptr, &s_searchEnabled,
                 &s_interfaceEnabled) &&
-                g_hookCount == 3,
+                g_hookCount == 4,
             "submit, converter and scoped All hooks bind");
 
         Edit edit = {};
@@ -630,6 +683,15 @@ int main()
             TextCopy(output) == L"\u5168\u90E8",
             "All replacement is independent from name search switch");
         s_searchEnabled = true;
+
+        Check(
+            edit.profanityFilter == 0 && g_nativeClearCalls == 0 &&
+                TextCopy(edit.text) == query,
+            "shop search clears CUIEditBox profanity filter (+0x28C) and preserves query text");
+        g_outsideClearCaller(&edit);
+        Check(
+            g_nativeClearCalls == 1 && edit.text.size == 0,
+            "ClearText outside shop search submit remains native");
 
         query.assign(37, L'\u673A');
         PointString(&edit.text, query);

@@ -986,6 +986,19 @@ void __fastcall PhaseHide(uint8_t* mode,void*,uint32_t objectId) {
     g_phaseHide(mode,objectId);
     RecordPhaseGeometryEvent(objectId,1);
 }
+void __cdecl PhaseHidePostBroker(void*,uint32_t objectId) {
+    RecordPhaseGeometryEvent(objectId,1);
+}
+bool AttachPhaseHideHook(const SdgoApi* api,SdgoMod* mod) {
+    using RegisterFn=int(__cdecl*)(void(__cdecl*)(void*,uint32_t));
+    HMODULE dll=GetModuleHandleW(L"mission_cutscene_fix.dll");
+    if(dll) {
+        auto reg=reinterpret_cast<RegisterFn>(
+            GetProcAddress(dll,"SdgoMissionCutsceneRegisterPhaseHidePostV1"));
+        if(reg&&reg(&PhaseHidePostBroker)!=0) return true;
+    }
+    return api->HookCode(mod,"map.phase_hide",reinterpret_cast<void*>(&PhaseHide),reinterpret_cast<void**>(&g_phaseHide))!=0;
+}
 void __fastcall PhaseUnhide(uint8_t* mode,void*,uint32_t objectId) {
     g_phaseUnhide(mode,objectId);
     RecordPhaseGeometryEvent(objectId,2);
@@ -4953,7 +4966,7 @@ SDGO_MOD_ENTRY {
     if (!Read(g_script,check)||!Read(g_universalScript,check)) api->Log(mod,SDGO_LOG_ERROR,"missing AI policy script");
     if (!api->HookCode(mod,"npc.think",reinterpret_cast<void*>(&Think),reinterpret_cast<void**>(&g_think)) ||
         !api->HookCode(mod,"npc.init_ai",reinterpret_cast<void*>(&Init),reinterpret_cast<void**>(&g_init)) ||
-        !api->HookCode(mod,"map.phase_hide",reinterpret_cast<void*>(&PhaseHide),reinterpret_cast<void**>(&g_phaseHide)) ||
+        !AttachPhaseHideHook(api,mod) ||
         !api->HookCode(mod,"map.phase_unhide",reinterpret_cast<void*>(&PhaseUnhide),reinterpret_cast<void**>(&g_phaseUnhide)) ||
         !api->HookCode(mod,"npc.dispatch_ai",reinterpret_cast<void*>(&Dispatch),reinterpret_cast<void**>(&g_dispatch)) ||
         !api->HookCode(mod,"unit.effect_active",reinterpret_cast<void*>(&EffectActive),reinterpret_cast<void**>(&g_effectActive)) ||

@@ -44,8 +44,17 @@ using LeaveFn=void(__thiscall*)(void*);
 using ClearFn=void(__thiscall*)(void*);
 using DeleteFn=void*(__thiscall*)(void*,unsigned);
 using UnlockFn=long(__stdcall*)(void*);
+using ShopRenderFn=void(__thiscall*)(void*);
+using ShopRenderScopeFn=void(__cdecl*)(void*);
+struct ShopRenderScope { ShopRenderScopeFn before; ShopRenderScopeFn after; };
+using GcObsFn=void(__cdecl*)();
+using GcGraphicsFn=void(__cdecl*)(int);
 RowFn original_row=nullptr;SetFn original_set=nullptr;ParseFn original_parse=nullptr;
 LoadFn original_load=nullptr;ClearFn original_view_clear=nullptr;SetFn original_view_set=nullptr;
+ShopRenderFn original_shop_render=nullptr;GcObsFn gc_obs=nullptr;GcGraphicsFn gc_graphics=nullptr;
+constexpr LONG kMaxShopRenderScopes=8;
+ShopRenderScope g_shopRenderScopes[kMaxShopRenderScopes]={};
+volatile LONG g_shopRenderScopeCount=0;
 CloseFn close_source=nullptr;
 EnterFn enter_view_renderer=nullptr;LeaveFn leave_view_renderer=nullptr;
 LeaveFn leave_renderer=nullptr;void* row_set_return=nullptr;
@@ -110,6 +119,32 @@ uint8_t __fastcall SetViewModel(void* self,void*,const void* name,const void* an
         error=GetLastError();
     }
     SetLastError(error);return result;
+}
+
+void RunShopZeroRefGc() {
+    __try {
+        if(gc_obs)gc_obs();
+        if(gc_graphics)gc_graphics(5);
+    } __except(EXCEPTION_EXECUTE_HANDLER) {}
+}
+void InvokeShopRenderList(void* self) {
+    const LONG count=InterlockedCompareExchange(&g_shopRenderScopeCount,0,0);
+    for(LONG i=0;i<count;++i) {
+        if(g_shopRenderScopes[i].before)g_shopRenderScopes[i].before(self);
+    }
+    __try {
+        original_shop_render(self);
+    } __finally {
+        for(LONG i=count;i>0;--i) {
+            if(g_shopRenderScopes[i-1].after)g_shopRenderScopes[i-1].after(self);
+        }
+    }
+}
+void __fastcall ShopRenderList(void* self,void*) {
+    InvokeShopRenderList(self);
+    const auto error=GetLastError();
+    RunShopZeroRefGc();
+    SetLastError(error);
 }
 
 void __fastcall Row(void* self,void*,void* row) {
@@ -423,6 +458,18 @@ extern "C" __declspec(dllexport) int __cdecl SdgoHangarPreviewGuardGetStatusV2(S
     copy.active_hangar=current&&current->hangar&&current->setter_depth?1u:0u;
     *out=copy;return 1;
 }
+extern "C" __declspec(dllexport) int __cdecl SdgoPreviewGuardRegisterShopRenderScopeV1(
+    ShopRenderScopeFn before, ShopRenderScopeFn after) {
+    if((!before&&!after)||!original_shop_render)return 0;
+    const LONG slot=InterlockedIncrement(&g_shopRenderScopeCount)-1;
+    if(slot<0||slot>=kMaxShopRenderScopes) {
+        InterlockedDecrement(&g_shopRenderScopeCount);
+        return 0;
+    }
+    g_shopRenderScopes[slot]={before,after};
+    return 1;
+}
+
 SDGO_MOD_ENTRY {
     if(!api||!mod||api->version!=SDGO_API_VERSION||api->size<offsetof(SdgoApi,HookSite)+sizeof(api->HookSite)||
        !api->Symbol||!api->HookCode||!api->HookSite||!api->Log||original_row)return 0;
@@ -452,6 +499,11 @@ SDGO_MOD_ENTRY {
        !Site("preview_guard.model_result",reinterpret_cast<void*>(&ModelResultGate),&model_result_site)||
        !Site("preview_guard.row_result",reinterpret_cast<void*>(&RowResultGate),&row_result_site)||
        !Site("preview_guard.row_definition",reinterpret_cast<void*>(&RowDefinitionGate),&row_definition_site))return 0;
-    api->Log(mod,SDGO_LOG_INFO,"scoped preview failures release their native candidate; unit rows use native thumbnails and the main hangar keeps its original empty-model path");
+    if(Bind(gc_obs,"preview_guard.gc_obs")&&Bind(gc_graphics,"preview_guard.gc_graphics")&&
+       api->Symbol(mod,"preview_guard.shop_render_list")) {
+        if(!api->HookCode(mod,"preview_guard.shop_render_list",reinterpret_cast<void*>(&ShopRenderList),
+                          reinterpret_cast<void**>(&original_shop_render)))return 0;
+    }
+    api->Log(mod,SDGO_LOG_INFO,"scoped preview failures release their native candidate; shop page flips sweep zero-reference preview resources");
     return 1;
 }

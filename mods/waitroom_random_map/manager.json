@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "distribution": "public",
+  "id": "waitroom_random_map",
+  "title": "等候室房主按 M 键随机换图",
+  "category": "gameplay",
+  "hosts": ["client"],
+  "presentation": "toggle",
+  "description": "在普通对战等候室中，房主直接按 M 键即可从当前模式可用地图池随机切换下一张地图（自动避开当前地图，打字时不误触）。",
+  "mechanism": "监听等待房间窗口按键事件，在无输入框焦点且当前为普通对战房房主时，从客户端原生 CMapTable 读取当前模式可用地图并经原生选图封包 0x087C 切换地图。",
+  "settings": []
+}

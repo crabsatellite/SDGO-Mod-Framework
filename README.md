@@ -66,6 +66,7 @@ Battle rules, AI, progression, rewards and interactions between players.
 | [AI pilot dialogue (optional)](docs/ai-dialogue.md) <!-- catalog: `ai_dialogue` --> | AI pilots speak lines and suggest tactics based on the battle and their character; your own DeepSeek key, off by default |
 | [Per-round random loadouts](docs/room-random.md) <!-- catalog: `room_random`, `room_random_client` --> | Use `!rand` in the room title to draw each player’s sortie unit or battleship deck from their own hangar every round |
 | [Complete PvP All Map](docs/all-maps.md) <!-- catalog: `all_maps` --> | Make the room's All Map choice draw from the complete native PvP map catalog while keeping mission-only maps in missions |
+| [Wait-room host M-key quick random map](docs/waitroom-random-map.md) <!-- catalog: `waitroom_random_map` --> | Press `M` as a PvP wait-room host to immediately switch to another random playable map for the current mode |
 | [Three enhancement systems, one client](docs/over-custom.md) <!-- catalog: `oc_custom_client`, `oc_custom_server`, `oc_custom_battle` --> | Choose OC, G改 1.0, or G改 2.0 per room while preserving each loadout separately. Supports OC allocation, challenges, EX abilities, retained coupons, and shared inspection radar/parts across players |
 | [Newcomer protection](docs/newcomer-protection.md) <!-- catalog: `newcomer_protection`, `newcomer_protection_client` --> | Server-selected players receive configurable HP and ordinary weapon damage multipliers in missions and PvP with automatic client HP bar sync; special attacks stay native and the roster stays private |
 | [Friend unit gifts (optional)](docs/friend-unit-gift.md) <!-- catalog: `friend_unit_gift_client`, `friend_unit_gift_server` --> | Right-click an online or offline friend and pick a unit in unit management; the recipient accepts or returns it in Storage. Off until enabled by the server owner |
@@ -136,7 +137,9 @@ Repairs for crashes, freezes, disconnected sessions and incorrect displays in ex
 | Feature | Overview |
 |---|---|
 | [Overhead unit nameplate width fix](docs/nameplate-width-fix.md) <!-- catalog: `nameplate_width_fix` --> | Widen overhead battle nameplates when long unit names exceed 256 pixels |
-| [Mission HUD timer synchronization](docs/mission-timer-sync.md) <!-- catalog: `mission_timer_sync` --> | Keep the upper-right mission timer aligned with the central red countdown |
+| [Mission HUD timer synchronization](docs/mission-timer-sync.md) <!-- catalog: `mission_timer_sync` --> | Keep the upper-right mission timer aligned with the central red countdown and prevent mission script timers from wrapping across the top of the hour |
+| [Mission cutscene control and player-list fix](docs/mission-cutscene-fix.md) <!-- catalog: `mission_cutscene_fix` --> | Restore player controls after natural mission stage cutscenes and guard duplicate player-list entries and null phase hides |
+| [HP-gated passive skill lifecycle fix](docs/skill-lifecycle-fix.md) <!-- catalog: `skill_lifecycle_fix` --> | Deactivate HP-threshold passive skills after respawn/healing above threshold and clean up skills at zero HP |
 | [IME candidates and commit fix](docs/ime-fix.md) <!-- catalog: `ime_fix` --> | Restore Chinese candidates and replace the old preedit range without residual letters |
 | [Input method freeze fix](docs/findwindow-fix.md) <!-- catalog: `findwindow_fix` --> | Stop input methods such as iFlytek from freezing or crashing the repack client |
 | [Startup crash fix](docs/startup-crash-fix.md) <!-- catalog: `startup_crash_fix` --> | Repair loading-screen crashes from missing units and repeated DirectSound cleanup |

@@ -1,17 +1,34 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <mutex>
 #include <windows.h>
 
+#include "sdgo/mission_script_timer.h"
 #include "sdgo/sdgo_api.h"
 
 namespace {
 using GameApp = const std::uint8_t* (__cdecl*)();
 using RadarUpdate = void (__thiscall*)(void*);
+using SetCheckTimeFn = void (__thiscall*)(void*, std::int32_t);
+using AddCheckTimeFn = void (__thiscall*)(void*, std::int32_t, std::int32_t);
+using GetCheckTimeFn = std::int32_t (__thiscall*)(void*, std::int32_t);
+using LaterCheckTimeFn = std::uint8_t (__thiscall*)(void*, std::int32_t, std::int32_t);
 GameApp gameApp = nullptr;
 RadarUpdate updateRadar = nullptr;
+SetCheckTimeFn origSetCheckTime = nullptr;
+AddCheckTimeFn origAddCheckTime = nullptr;
+GetCheckTimeFn origGetCheckTime = nullptr;
+LaterCheckTimeFn origLaterCheckTime = nullptr;
 const void* missionModeVtable = nullptr;
 const void* missionInterfaceVtable = nullptr;
+std::mutex g_scriptTimerMutex;
+sdgo::mission_script_timer::ClockTable g_scriptTimers;
+
+std::int64_t MonotonicSeconds()
+{
+    return static_cast<std::int64_t>(GetTickCount64() / 1000ULL);
+}
 
 constexpr std::size_t kAppState = 0x4A0;
 constexpr std::size_t kAppGameMain = 0x4A4;
@@ -88,6 +105,69 @@ void __fastcall UpdateMissionRadar(void* radar, void*)
         std::memcpy(static_cast<std::uint8_t*>(radar) + kRadarDigits, &digits, sizeof(digits));
     SetLastError(error);
 }
+
+void __fastcall HookSetCheckTime(void* self, void*, std::int32_t key)
+{
+    origSetCheckTime(self, key);
+    if (!self)
+        return;
+    const auto error = GetLastError();
+    {
+        std::lock_guard<std::mutex> lock(g_scriptTimerMutex);
+        g_scriptTimers.Set(reinterpret_cast<std::uintptr_t>(self), key, MonotonicSeconds());
+    }
+    SetLastError(error);
+}
+
+void __fastcall HookAddCheckTime(void* self, void*, std::int32_t delta, std::int32_t key)
+{
+    origAddCheckTime(self, delta, key);
+    if (!self)
+        return;
+    const auto error = GetLastError();
+    {
+        std::lock_guard<std::mutex> lock(g_scriptTimerMutex);
+        g_scriptTimers.Add(reinterpret_cast<std::uintptr_t>(self), delta, key);
+    }
+    SetLastError(error);
+}
+
+std::int32_t __fastcall HookGetCheckTime(void* self, void*, std::int32_t key)
+{
+    if (self) {
+        const auto error = GetLastError();
+        std::int32_t elapsed = 0;
+        bool found = false;
+        {
+            std::lock_guard<std::mutex> lock(g_scriptTimerMutex);
+            found = g_scriptTimers.Get(
+                reinterpret_cast<std::uintptr_t>(self), key, MonotonicSeconds(), elapsed);
+        }
+        SetLastError(error);
+        if (found)
+            return elapsed;
+    }
+    return origGetCheckTime(self, key);
+}
+
+std::uint8_t __fastcall HookLaterCheckTime(
+    void* self, void*, std::int32_t seconds, std::int32_t key)
+{
+    if (self) {
+        const auto error = GetLastError();
+        bool passed = false;
+        bool found = false;
+        {
+            std::lock_guard<std::mutex> lock(g_scriptTimerMutex);
+            found = g_scriptTimers.Later(
+                reinterpret_cast<std::uintptr_t>(self), seconds, key, MonotonicSeconds(), passed);
+        }
+        SetLastError(error);
+        if (found)
+            return passed ? 1u : 0u;
+    }
+    return origLaterCheckTime(self, seconds, key);
+}
 } // namespace
 
 SDGO_MOD_ENTRY
@@ -100,7 +180,24 @@ SDGO_MOD_ENTRY
     gameApp = reinterpret_cast<GameApp>(api->Symbol(mod, "mission_timer.game_app"));
     missionModeVtable = api->Symbol(mod, "mission_timer.mission_mode_vtable");
     missionInterfaceVtable = api->Symbol(mod, "mission_timer.mission_interface_vtable");
-    return gameApp && missionModeVtable && missionInterfaceVtable &&
-           api->HookCode(mod, "mission_timer.radar_update", reinterpret_cast<void*>(&UpdateMissionRadar),
-                         reinterpret_cast<void**>(&updateRadar));
+    if (!gameApp || !missionModeVtable || !missionInterfaceVtable ||
+        !api->HookCode(mod, "mission_timer.radar_update",
+                       reinterpret_cast<void*>(&UpdateMissionRadar),
+                       reinterpret_cast<void**>(&updateRadar)))
+        return 0;
+
+    if (!api->HookCode(mod, "mission_timer.script_set_check_time",
+                       reinterpret_cast<void*>(&HookSetCheckTime),
+                       reinterpret_cast<void**>(&origSetCheckTime)) ||
+        !api->HookCode(mod, "mission_timer.script_add_check_time",
+                       reinterpret_cast<void*>(&HookAddCheckTime),
+                       reinterpret_cast<void**>(&origAddCheckTime)) ||
+        !api->HookCode(mod, "mission_timer.script_get_check_time",
+                       reinterpret_cast<void*>(&HookGetCheckTime),
+                       reinterpret_cast<void**>(&origGetCheckTime)) ||
+        !api->HookCode(mod, "mission_timer.script_later_check_time",
+                       reinterpret_cast<void*>(&HookLaterCheckTime),
+                       reinterpret_cast<void**>(&origLaterCheckTime)))
+        return 0;
+    return 1;
 }

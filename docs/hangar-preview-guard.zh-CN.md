@@ -29,3 +29,5 @@
 上传成功时保留原有原生指令。仅当失败发生在列表预览请求或已核验的机库主展示设置调用作用域内时，保护逻辑会跳过无效复制与不配对的解锁，完成原生文件解析后使用原生析构函数释放尚未登记的资源并向上层报告失败。临时字符串、候选模型、渲染临界区及行任务保留各自的原生清理路径；主展示调用方仍负责自身的渲染锁释放和空模型判断。此外，`RowDefinitionGate` 会在机体定义缺失时跳过列表预览行刷新；对于 `CUIRenderView3D` 视图（`view_clear_model` 与 `view_set_model`，涵盖悬浮窗与详情预览等路径），保护逻辑还会先获取视图自身的可重入临界区（`+0x274`）并在析构旧模型前先行置空句柄（`+0x250`）。
 
 开发者可通过 `sdgo/hangar_preview_guard_observer.h`（`SdgoHangarPreviewGuardGetStatusV1` 与 `SdgoHangarPreviewGuardGetStatusV2`）读取只读统计。仅用于回归测试的 GPU 故障注入（GameTest 中的 `MainHangarPreviewFault=1`）归属 GameTest，不包含在正式组件内。
+
+自 1.16.97 起，`hangar_preview_guard` 还会在每次商城列表刷新释放上一页三维预览模型引用后，主动调用客户端原生的零引用 OBS 与图形资源回收（`GarbageCollect_OBS` 与 `CResourceManager::GarbageCollect(5)`），降低浏览大目录商城时的 32 位内存增长（思路参考自 B 站作者 **[孤独的厨二](https://space.bilibili.com/17327084)**）。

@@ -11,10 +11,16 @@
 namespace {
 static_assert(sizeof(void*) == 4, "the admitted wait-room message ABI is Win32");
 using Dispatch = std::uint8_t(__thiscall*)(void*, HWND, UINT, WPARAM, LPARAM);
+using WaitroomListenerFn = int(__cdecl*)(
+    void* service, HWND window, UINT message, WPARAM wparam, LPARAM lparam,
+    std::uint8_t* handledResult);
 const SdgoApi* g_api = nullptr;
 SdgoMod* g_mod = nullptr;
 Dispatch g_original = nullptr;
 volatile LONG g_guarded = 0, g_forwarded = 0, g_lastThread = 0;
+constexpr LONG kMaxListeners = 8;
+WaitroomListenerFn g_listeners[kMaxListeners] = {};
+volatile LONG g_listenerCount = 0;
 
 bool MissingView(const void* service) {
     if (!service) return false;
@@ -36,6 +42,17 @@ std::uint8_t __fastcall WaitRoomMessage(void* service, void*, HWND window,
         SetLastError(error);
         return 0;
     }
+    const LONG listenerCount = InterlockedCompareExchange(&g_listenerCount, 0, 0);
+    for (LONG i = 0; i < listenerCount; ++i) {
+        if (auto listener = g_listeners[i]) {
+            std::uint8_t handled = 0;
+            if (listener(service, window, message, wparam, lparam, &handled) != 0) {
+                InterlockedIncrement(&g_forwarded);
+                SetLastError(error);
+                return handled;
+            }
+        }
+    }
     InterlockedIncrement(&g_forwarded);
     SetLastError(error);
     return g_original(service, window, message, wparam, lparam);
@@ -49,6 +66,18 @@ bool OriginalBody(const std::uint8_t* bytes) {
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
     return hash == 0x2db51eaau;
 }
+}
+
+extern "C" __declspec(dllexport) int __cdecl SdgoWaitroomWindowRegisterListenerV1(
+    WaitroomListenerFn listener) {
+    if (!listener || !g_original) return 0;
+    const LONG slot = InterlockedIncrement(&g_listenerCount) - 1;
+    if (slot < 0 || slot >= kMaxListeners) {
+        InterlockedDecrement(&g_listenerCount);
+        return 0;
+    }
+    g_listeners[slot] = listener;
+    return 1;
 }
 
 extern "C" __declspec(dllexport) int __cdecl SdgoWaitroomWindowSnapshotV1(
