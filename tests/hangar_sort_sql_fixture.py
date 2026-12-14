@@ -36,8 +36,17 @@ def run(ini):
                 UnicodeNote nvarchar(40) COLLATE Thai_CI_AS NULL;
             CREATE TABLE dbo.tbl_UnitGradeInfo(UnitGradeNumber int,UnitGradeNumber2 int,DeleteUnitPoint int,PRIMARY KEY(UnitGradeNumber,UnitGradeNumber2));
             INSERT dbo.tbl_UnitGradeInfo VALUES(1,2,400),(4,2,1600),(3,4,1200);
-            CREATE TABLE dbo.NativeDeleted(UserUnitNumber bigint)""")
+            CREATE TABLE dbo.NativeDeleted(UserUnitNumber bigint);
+            CREATE TABLE dbo.tbl_MixTreeFile(Idx int PRIMARY KEY,OutUnitID int,RepayPoint int);
+            INSERT dbo.tbl_MixTreeFile VALUES(200001,10,500),(200002,20,800),(200003,30,1000),(200004,99,400);
+            CREATE TABLE dbo.tbl_UserMixTreeItems(UserMixTreeItemNumber bigint PRIMARY KEY,AccountNumber int,SlotNumber int,MixTreeItemID int,CategoryNumber int,RemainCount int);
+            INSERT dbo.tbl_UserMixTreeItems VALUES
+                (50001,1,1,200001,150001,1),(50002,1,2,200001,150001,1),
+                (50003,1,3,200004,150004,1),(50004,1,4,200004,150004,1),(50005,1,5,200004,150004,1),
+                (50006,2,1,200002,150002,1);
+            CREATE TABLE dbo.NativeDeletedBlueprints(UserMixTreeItemNumber bigint)""")
         cur.execute('CREATE PROCEDURE dbo.sp_DeleteUserUnit @a int,@u bigint,@t int,@d tinyint,@ot int OUTPUT,@ti tinyint OUTPUT,@sh tinyint OUTPUT,@r tinyint OUTPUT,@s bigint OUTPUT,@c int OUTPUT,@sl int OUTPUT,@ret int OUTPUT AS BEGIN SET NOCOUNT ON; DELETE dbo.tbl_UserUnits WHERE AccountNumber=@a AND UserUnitNumber=@u AND UnitNumber=@t; SET @ret=CASE WHEN @@ROWCOUNT=1 THEN 0 ELSE 1 END; IF @ret=0 INSERT dbo.NativeDeleted VALUES(@u); END')
+        cur.execute('CREATE PROCEDURE dbo.sp_DeleteUserMixTreeItem @a int,@u bigint,@flag tinyint,@o1 int OUTPUT,@o2 int OUTPUT,@repay int OUTPUT,@o4 smallint OUTPUT,@ret int OUTPUT AS BEGIN SET NOCOUNT ON; SELECT @o1=B.MixTreeItemID,@o2=0,@repay=M.RepayPoint,@o4=0 FROM dbo.tbl_UserMixTreeItems B JOIN dbo.tbl_MixTreeFile M ON M.Idx=B.MixTreeItemID WHERE B.AccountNumber=@a AND B.UserMixTreeItemNumber=@u; DELETE dbo.tbl_UserMixTreeItems WHERE AccountNumber=@a AND UserMixTreeItemNumber=@u; SET @ret=CASE WHEN @@ROWCOUNT=1 THEN 0 ELSE 1 END; IF @ret=0 INSERT dbo.NativeDeletedBlueprints VALUES(@u); END')
         cur.execute('USE '+ident(billing));cur.execute('CREATE TABLE dbo.tbls_AccountPocket(f_idx int PRIMARY KEY,f_GP int); INSERT dbo.tbls_AccountPocket VALUES(1,10000),(2,777)')
         cur.execute('USE '+ident(common))
         cur.execute("CREATE TABLE dbo.tbl_Account_Pilot(f_idx int PRIMARY KEY,f_pilot nvarchar(20)); INSERT dbo.tbl_Account_Pilot VALUES(1,N'FixtureA'),(2,N'FixtureB')")
@@ -149,6 +158,28 @@ def run(ini):
             cur.execute('SELECT GB,DropItems FROM '+ident(game)+'.dbo.Untouched');assert tuple(cur.fetchone())==(12345,9)
             from hangar_gb_sql_cases import run_gb_cases
             run_gb_cases(cur,game,common,billing,mail)
+            # Verify blueprint cleanup (preview, duplicates_keep1, owned_unit, mismatch, idempotent replay)
+            pv_dup=server.preview_blueprints(1,'duplicates_keep1',1)
+            assert pv_dup['expected_count']==3 and pv_dup['expected_gb']==1300
+            pv_owned=server.preview_blueprints(1,'owned_unit',0)
+            assert pv_owned['expected_count']==2 and pv_owned['expected_gb']==1000
+            cur.execute('SELECT f_GP FROM '+ident(billing)+'.dbo.tbls_AccountPocket WHERE f_idx=1')
+            gp_before_bp=int(cur.fetchone()[0])
+            req_bp=str(uuid.uuid4())
+            ex_bp=server.execute_blueprint_cleanup(1,'duplicates_keep1',1,3,1300,request_id=req_bp)
+            assert ex_bp['deleted_count']==3 and ex_bp['granted_gb']==1300 and ex_bp['new_gp']==gp_before_bp+1300
+            ex_replay=server.execute_blueprint_cleanup(1,'duplicates_keep1',1,3,1300,request_id=req_bp)
+            assert ex_replay['deleted_count']==3 and ex_replay['granted_gb']==1300 and ex_replay['new_gp']==gp_before_bp+1300
+            cur.execute('SELECT COUNT(*) FROM '+ident(game)+'.dbo.tbl_UserMixTreeItems WHERE AccountNumber=1')
+            assert int(cur.fetchone()[0])==2
+            cur.execute('SELECT COUNT(*) FROM '+ident(game)+'.dbo.NativeDeletedBlueprints')
+            assert int(cur.fetchone()[0])==3
+            cur.execute('SELECT COUNT(*) FROM '+ident(game)+'.dbo.tbl_UserMixTreeItems WHERE AccountNumber=2')
+            assert int(cur.fetchone()[0])==1
+            bp_mismatch=False
+            try:server.execute_blueprint_cleanup(1,'owned_unit',0,99,9999)
+            except ValueError:bp_mismatch=True
+            assert bp_mismatch
             cur.execute('USE '+ident(game))
             cur.execute("CREATE TRIGGER dbo.FixtureBadSideEffect ON dbo.tbl_UserUnits AFTER UPDATE AS UPDATE dbo.tbl_UserUnits SET Paint=Paint+1 WHERE AccountNumber=1")
             cur.execute('UPDATE dbo.tbl_UserUnits SET UserUnitSlotNumber=UserUnitSlotNumber+10 WHERE AccountNumber=1')

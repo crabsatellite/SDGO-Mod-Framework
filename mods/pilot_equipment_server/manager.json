@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "distribution": "public",
+  "id": "pilot_equipment_server",
+  "title": "机师装备系统 · World 服务端",
+  "category": "gameplay",
+  "hosts": [
+    "world"
+  ],
+  "presentation": "configurable",
+  "description": "在 WorldServer 事务内管理玩家机师所有权与机体装配映射，将已配置的技能编号同步写入机体技能卡槽并保护其在对局结算后不被清零。",
+  "mechanism": "通过 friend_unit_gift_server 扩展通道（0x1050..0x1052）查询已拥有机师清单、执行跨机体唯一装配与卸下操作；拆解或移除机体时触发器自动解除关联并保留机师所有权。",
+  "dependencies": {
+    "required": [
+      {
+        "id": "friend_unit_gift_server",
+        "minimum": "0.1.4"
+      }
+    ]
+  },
+  "runtime_enabled_setting": "enabled",
+  "settings": [
+    {
+      "id": "enabled",
+      "key": "Enabled",
+      "label": "启用机师装备服务端",
+      "type": "boolean",
+      "default": true,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required",
+      "help": "关闭后拒绝来自客户端的机师查询与装配扩展请求。"
+    }
+  ]
+}

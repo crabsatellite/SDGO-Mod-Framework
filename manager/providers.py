@@ -518,8 +518,10 @@ def attach(workspace):
     from .maps import Maps
     from .newcomer_protection import NewcomerProtection
     from .engines.stickers import Stickers
+    from .encyclopedia import Encyclopedia
+    from .pilots import Pilots
     for cls in (Rewards, Operators, Capsules, Shop, Frp, AiCatalog, MissionBehavior, MissionLives,
                 CollectionCapsule, Hangar, Units, CalendarGifts, Announcements,
-                LoginShowcase, AiDialogue, Maps, NewcomerProtection, Stickers):
+                LoginShowcase, AiDialogue, Maps, NewcomerProtection, Stickers, Encyclopedia, Pilots):
         provider = cls(workspace)
         workspace.providers[provider.id] = provider

@@ -19,6 +19,12 @@
       "target": "server",
       "purpose": "Parameterized framework operation; result data remains on the selected server"
     },
+    "manager/engines/hangar/blueprint_cleanup.sql": {
+      "ownership": "framework",
+      "kind": "query",
+      "target": "server",
+      "purpose": "Parameterized blueprint cleanup procedure; player inventory and receipts remain on the selected server"
+    },
     "manager/engines/operators/resources/server/drop.sql": {
       "ownership": "framework",
       "kind": "query",
@@ -174,6 +180,12 @@
       "kind": "schema",
       "target": "server",
       "purpose": "Generic exact RGB cosmetic schema; player appearance rows remain server-side"
+    },
+    "mods/pilot_equipment_server/pilot_schema.sql": {
+      "ownership": "framework",
+      "kind": "schema",
+      "target": "server",
+      "purpose": "Generic reusable pilot equipment catalog, ownership, assignment, receipt, and SkillPartID trigger schema; player data remains server-side"
     }
   },
   "owner_content": "Owner profiles, generated client assets and shared configuration; never part of framework Releases",

@@ -11,11 +11,14 @@ import re
 from ... import storage
 from ...database import connect
 
-VERSION = '1.3.0'
+VERSION = '1.4.0'
 RECIPIENT = 'SDGOHangar'
 PREFIX = '!sdgo-sort-v1 '
 GUARD = 'sdgo_mod_InventoryDeleteGuard'
 AUDIT = 'sdgo_mod_HangarUnitDeleteAudit'
+BLUEPRINT_PROC = 'sdgo_mod_CleanupBlueprints'
+BLUEPRINT_AUDIT = 'sdgo_mod_HangarBlueprintDeleteAudit'
+BLUEPRINT_JOB = 'sdgo_mod_HangarBlueprintJob'
 AUDIT_METADATA = {'AuditId','DeletedUtc','SessionId','ClientApplication','ClientHost'}
 PARAMETERS = ['@v_idx','@v_pilot','@v_toIdx','@v_toPilot','@v_msg','@v_kind',
               '@v_productid','@v_giftboxIdx',*[f'@v_categoryNumber{i}' for i in range(1,5)],
@@ -34,6 +37,37 @@ def ident(name):
     if not isinstance(name,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,127}',name):
         raise ValueError('数据库标识符无效')
     return '['+name+']'
+
+
+def audit_rows_count(cur, table):
+    cur.execute("SELECT OBJECT_ID(?, 'U')", 'dbo.' + table)
+    if not cur.fetchone()[0]:
+        return 0
+    cur.execute('SELECT COUNT_BIG(*) FROM dbo.' + table)
+    return int(cur.fetchone()[0])
+
+
+def blueprint_cleanup_installed(cur, base_installed, bp_hash):
+    cur.execute("SELECT OBJECT_DEFINITION(OBJECT_ID('dbo." + BLUEPRINT_PROC + "'))")
+    bp_sql = cur.fetchone()[0]
+    cur.execute("SELECT OBJECT_ID('dbo." + BLUEPRINT_JOB + "','U'), OBJECT_ID('dbo." + BLUEPRINT_AUDIT + "','U')")
+    job_id, audit_id = cur.fetchone()
+    return bool(base_installed and bp_hash and bp_sql and digest(bp_sql) == bp_hash and job_id and audit_id)
+
+
+def _blueprint_validate_args(account_number, mode, keep_copies):
+    account_number = int(account_number)
+    if account_number <= 0:
+        raise ValueError('账号编号无效')
+    if mode not in ('duplicates_keep1', 'owned_unit', 'both'):
+        raise ValueError('设计图清理模式无效')
+    keep_copies = int(keep_copies)
+    if mode == 'owned_unit':
+        if keep_copies != 0:
+            raise ValueError('已拥有机体清理模式仅支持 KeepCopies=0')
+    elif not 1 <= keep_copies <= 20:
+        raise ValueError('重复设计图保留份数必须在 1–20 之间')
+    return account_number, mode, keep_copies
 
 
 def digest(text):
@@ -200,7 +234,7 @@ class Server:
             row=cur.fetchone()
             base_installed=bool(row and live and digest(live)==row[0])
             cur.execute("SELECT COL_LENGTH('dbo.sdgo_mod_HangarMailBackup','GBInstalledHash')")
-            gb_hash=guard_hash=None
+            gb_hash=guard_hash=bp_hash=None
             if cur.fetchone()[0]:
                 cur.execute('SELECT GBInstalledHash FROM dbo.sdgo_mod_HangarMailBackup WHERE Id=1')
                 gb_row=cur.fetchone();gb_hash=gb_row[0] if gb_row else None
@@ -208,6 +242,10 @@ class Server:
             if cur.fetchone()[0]:
                 cur.execute('SELECT GuardInstalledHash FROM dbo.sdgo_mod_HangarMailBackup WHERE Id=1')
                 guard_row=cur.fetchone();guard_hash=guard_row[0] if guard_row else None
+            cur.execute("SELECT COL_LENGTH('dbo.sdgo_mod_HangarMailBackup','BlueprintInstalledHash')")
+            if cur.fetchone()[0]:
+                cur.execute('SELECT BlueprintInstalledHash FROM dbo.sdgo_mod_HangarMailBackup WHERE Id=1')
+                bp_row=cur.fetchone();bp_hash=bp_row[0] if bp_row else None
             cur.execute('USE '+ident(self.game))
             columns=unit_columns(cur)
             cur.execute("SELECT COLUMN_NAME,DATA_TYPE FROM "+ident(self.billing)+".INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA='dbo' AND TABLE_NAME='tbls_AccountPocket'")
@@ -224,23 +262,27 @@ class Server:
             guard_installed=bool(sort_installed and guard_hash and guard_sql and
                                  digest(guard_sql)==guard_hash and audit_valid and
                                  guard_enabled(cur))
-            installed=sort_installed and guard_installed
+            bp_installed=blueprint_cleanup_installed(cur,sort_installed,bp_hash)
+            installed=sort_installed and guard_installed and bp_installed
             audit_rows=0
             if audit_valid:
                 cur.execute('SELECT COUNT_BIG(*) FROM dbo.'+AUDIT)
                 audit_rows=int(cur.fetchone()[0])
+            bp_audit_rows=audit_rows_count(cur,BLUEPRINT_AUDIT)
             gb_counts={}
             if gb_installed:
                 cur.execute('SELECT State,COUNT(*) FROM dbo.sdgo_mod_HangarGBJob GROUP BY State')
                 gb_counts={r[0]:int(r[1]) for r in cur.fetchall()}
             completed=0;last=None
-            if installed:
+            if sort_installed and guard_installed:
                 cur.execute('SELECT COUNT(*),MAX(CompletedUtc) FROM dbo.sdgo_mod_HangarSortReceipt')
                 count=cur.fetchone();completed=int(count[0]);last=str(count[1]) if count[1] else None
             return {'installed':installed,'version':VERSION,'activation':'hot_reload',
-                    'mechanism':'使用已认证的游戏会话在服务端事务内执行排序与批量回收',
+                    'mechanism':'使用已认证的游戏会话在服务端事务内执行排序、批量回收与设计图清理',
                     'completed_requests':completed,'last_completed_utc':last,
                     'gb_batch_installed':gb_installed,'gb_batches':gb_counts,
+                    'blueprint_cleanup_installed':bp_installed,
+                    'blueprint_audit_rows':bp_audit_rows,
                     'delete_guard_installed':guard_installed,
                     'delete_audit_rows':audit_rows,
                     'unrelated_mail_preserved':True,'inventory_changed_by_check':False}
@@ -268,7 +310,8 @@ class Server:
             cur.execute("IF OBJECT_ID('dbo.sdgo_mod_HangarMailBackup','U') IS NULL CREATE TABLE dbo.sdgo_mod_HangarMailBackup(Id int NOT NULL PRIMARY KEY CHECK(Id=1),OriginalSql nvarchar(max) NOT NULL,InstalledHash varchar(64) NULL,GameInstalledHash varchar(64) NULL)")
             cur.execute("IF COL_LENGTH('dbo.sdgo_mod_HangarMailBackup','GBInstalledHash') IS NULL ALTER TABLE dbo.sdgo_mod_HangarMailBackup ADD GBInstalledHash varchar(64) NULL")
             cur.execute("IF COL_LENGTH('dbo.sdgo_mod_HangarMailBackup','GuardInstalledHash') IS NULL ALTER TABLE dbo.sdgo_mod_HangarMailBackup ADD GuardInstalledHash varchar(64) NULL")
-            cur.execute('SELECT OriginalSql,InstalledHash,GameInstalledHash,GBInstalledHash,GuardInstalledHash FROM dbo.sdgo_mod_HangarMailBackup WITH(UPDLOCK,HOLDLOCK) WHERE Id=1')
+            cur.execute("IF COL_LENGTH('dbo.sdgo_mod_HangarMailBackup','BlueprintInstalledHash') IS NULL ALTER TABLE dbo.sdgo_mod_HangarMailBackup ADD BlueprintInstalledHash varchar(64) NULL")
+            cur.execute('SELECT OriginalSql,InstalledHash,GameInstalledHash,GBInstalledHash,GuardInstalledHash,BlueprintInstalledHash FROM dbo.sdgo_mod_HangarMailBackup WITH(UPDLOCK,HOLDLOCK) WHERE Id=1')
             old=cur.fetchone()
             if old:
                 if digest(live)!=old[1]:raise ValueError('原生邮件过程有其他修改，请先核对，未覆盖')
@@ -300,7 +343,13 @@ class Server:
             existing_guard=cur.fetchone()[0]
             if existing_guard and (not old or not old[4] or digest(existing_guard)!=old[4]):
                 raise ValueError('机体删除防护触发器有其他修改，未覆盖')
+            cur.execute("SELECT OBJECT_DEFINITION(OBJECT_ID('dbo."+BLUEPRINT_PROC+"'))")
+            existing_bp=cur.fetchone()[0]
+            if existing_bp and (not old or not old[5] or digest(existing_bp)!=old[5]):
+                raise ValueError('设计图清理过程有其他修改，未覆盖')
             cur.execute("IF OBJECT_ID('dbo.sp_DeleteUserUnit','P') IS NULL RAISERROR('Native dismantle procedure missing',16,1)")
+            cur.execute("IF OBJECT_ID('dbo.sp_DeleteUserMixTreeItem','P') IS NULL RAISERROR('Native blueprint dismantle procedure missing',16,1)")
+            cur.execute("IF OBJECT_ID('dbo.tbl_UserMixTreeItems','U') IS NULL OR OBJECT_ID('dbo.tbl_MixTreeFile','U') IS NULL RAISERROR('Native blueprint tables missing',16,1)")
             cur.execute("IF OBJECT_ID('dbo.sdgo_mod_HangarGBJob','U') IS NULL CREATE TABLE dbo.sdgo_mod_HangarGBJob(AccountNumber int NOT NULL,RequestId uniqueidentifier NOT NULL,HeaderSet bit NOT NULL DEFAULT 0,CommitRequested bit NOT NULL DEFAULT 0,KeepCopies int NULL,EntryCount int NULL,ExpectedGB bigint NULL,SortAfter bit NULL,AllowHighLevel bit NOT NULL DEFAULT 0,State varchar(12) NOT NULL DEFAULT 'pending',RemovedUnits int NULL,AwardedGB bigint NULL,LastError nvarchar(200) NULL,CreatedUtc datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),CompletedUtc datetime2 NULL,PRIMARY KEY(AccountNumber,RequestId))")
             cur.execute("IF COL_LENGTH('dbo.sdgo_mod_HangarGBJob','AllowHighLevel') IS NULL ALTER TABLE dbo.sdgo_mod_HangarGBJob ADD AllowHighLevel bit NOT NULL DEFAULT 0")
             cur.execute("IF OBJECT_ID('dbo.sdgo_mod_HangarGBSelection','U') IS NULL CREATE TABLE dbo.sdgo_mod_HangarGBSelection(AccountNumber int NOT NULL,RequestId uniqueidentifier NOT NULL,Position int NOT NULL,UserUnitNumber bigint NOT NULL,UnitNumber int NOT NULL,SlotNumber int NOT NULL,PRIMARY KEY(AccountNumber,RequestId,Position),UNIQUE(AccountNumber,RequestId,UserUnitNumber))")
@@ -321,11 +370,18 @@ class Server:
             cur.execute("SELECT OBJECT_DEFINITION(OBJECT_ID('dbo."+GUARD+"'))")
             guard_hash=digest(cur.fetchone()[0])
             if not guard_enabled(cur):raise ValueError('机体删除防护触发器未启用')
+            cur.execute("IF OBJECT_ID('dbo."+BLUEPRINT_JOB+"','U') IS NULL CREATE TABLE dbo."+BLUEPRINT_JOB+"(AccountNumber int NOT NULL,RequestId uniqueidentifier NOT NULL,Mode varchar(24) NOT NULL,DeletedCount int NULL,GrantedGB bigint NULL,State varchar(12) NOT NULL DEFAULT 'pending',LastError nvarchar(200) NULL,CreatedUtc datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),CompletedUtc datetime2 NULL,PRIMARY KEY(AccountNumber,RequestId))")
+            cur.execute("IF OBJECT_ID('dbo."+BLUEPRINT_AUDIT+"','U') IS NULL BEGIN CREATE TABLE dbo."+BLUEPRINT_AUDIT+"(AuditId bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_"+BLUEPRINT_AUDIT+" PRIMARY KEY,DeletedUtc datetime2(3) NOT NULL,SessionId int NOT NULL,ClientApplication nvarchar(128) NOT NULL,ClientHost nvarchar(128) NOT NULL,RequestId uniqueidentifier NOT NULL,AccountNumber int NOT NULL,UserMixTreeItemNumber bigint NOT NULL,MixTreeItemID int NOT NULL,OutUnitID int NOT NULL,RepayPoint int NOT NULL); CREATE INDEX IX_"+BLUEPRINT_AUDIT+"_AccountTime ON dbo."+BLUEPRINT_AUDIT+"(AccountNumber,DeletedUtc); END")
+            cur.execute("IF OBJECT_ID('dbo."+BLUEPRINT_PROC+"','P') IS NULL EXEC(N'CREATE PROCEDURE dbo."+BLUEPRINT_PROC+" AS RETURN;')")
+            bp_template=Path(__file__).with_name('blueprint_cleanup.sql').read_text(encoding='utf-8')
+            cur.execute(bp_template.replace('__BILLING_DB__',ident(self.billing)))
+            cur.execute("SELECT OBJECT_DEFINITION(OBJECT_ID('dbo."+BLUEPRINT_PROC+"'))")
+            bp_hash=digest(cur.fetchone()[0])
             cur.execute('USE '+ident(self.common))
             cur.execute(wrapper(self.game))
             cur.execute("SELECT OBJECT_DEFINITION(OBJECT_ID('dbo.sp_SendMsgGame'))")
             installed=digest(cur.fetchone()[0])
-            cur.execute('UPDATE dbo.sdgo_mod_HangarMailBackup SET InstalledHash=?,GameInstalledHash=?,GBInstalledHash=?,GuardInstalledHash=? WHERE Id=1',installed,game_hash,gb_hash,guard_hash)
+            cur.execute('UPDATE dbo.sdgo_mod_HangarMailBackup SET InstalledHash=?,GameInstalledHash=?,GBInstalledHash=?,GuardInstalledHash=?,BlueprintInstalledHash=? WHERE Id=1',installed,game_hash,gb_hash,guard_hash,bp_hash)
             cn.commit()
         except Exception:
             cn.rollback();raise
@@ -336,11 +392,11 @@ class Server:
         cn=self.connection()
         try:
             cur=cn.cursor()
-            cur.execute("SELECT COL_LENGTH('dbo.sdgo_mod_HangarMailBackup','GuardInstalledHash')")
-            if cur.fetchone()[0]:
-                cur.execute('SELECT OriginalSql,InstalledHash,GameInstalledHash,GBInstalledHash,GuardInstalledHash FROM dbo.sdgo_mod_HangarMailBackup WITH(UPDLOCK,HOLDLOCK) WHERE Id=1')
-            else:
-                cur.execute('SELECT OriginalSql,InstalledHash,GameInstalledHash,GBInstalledHash,CAST(NULL AS varchar(64)) FROM dbo.sdgo_mod_HangarMailBackup WITH(UPDLOCK,HOLDLOCK) WHERE Id=1')
+            cur.execute("SELECT COL_LENGTH('dbo.sdgo_mod_HangarMailBackup','GuardInstalledHash'), COL_LENGTH('dbo.sdgo_mod_HangarMailBackup','BlueprintInstalledHash')")
+            has_guard, has_bp = cur.fetchone()
+            guard_col = 'GuardInstalledHash' if has_guard else 'CAST(NULL AS varchar(64))'
+            bp_col = 'BlueprintInstalledHash' if has_bp else 'CAST(NULL AS varchar(64))'
+            cur.execute(f'SELECT OriginalSql,InstalledHash,GameInstalledHash,GBInstalledHash,{guard_col},{bp_col} FROM dbo.sdgo_mod_HangarMailBackup WITH(UPDLOCK,HOLDLOCK) WHERE Id=1')
             row=cur.fetchone()
             cur.execute("SELECT OBJECT_DEFINITION(OBJECT_ID('dbo.sp_SendMsgGame'))")
             if not row or digest(cur.fetchone()[0])!=row[1]:raise ValueError('邮件过程已变化，拒绝覆盖')
@@ -355,7 +411,11 @@ class Server:
             guard=cur.fetchone()[0]
             if guard and (not row[4] or digest(guard)!=row[4]):raise ValueError('机体删除防护触发器已变化，拒绝移除')
             if row[4] and not guard:raise ValueError('机体删除防护触发器已丢失，拒绝移除')
+            cur.execute("SELECT OBJECT_DEFINITION(OBJECT_ID('dbo."+BLUEPRINT_PROC+"'))")
+            bp=cur.fetchone()[0]
+            if bp and (not row[5] or digest(bp)!=row[5]):raise ValueError('设计图清理过程已变化，拒绝移除')
             if guard:cur.execute('DROP TRIGGER dbo.'+GUARD)
+            if bp:cur.execute('DROP PROCEDURE dbo.'+BLUEPRINT_PROC)
             if gb:cur.execute('DROP PROCEDURE dbo.sdgo_mod_HangarGBCommand')
             cur.execute('DROP PROCEDURE dbo.sdgo_mod_SortHangar')
             cur.execute('USE '+ident(self.common))
@@ -368,3 +428,116 @@ class Server:
         return {'installed':False,'activation':'server_install_required',
                 'inventory_changed':False,'receipts_preserved':True,
                 'delete_audit_preserved':True}
+
+    def list_accounts(self):
+        cn=self.connection()
+        try:
+            cur=cn.cursor()
+            cur.execute(f"""
+                SELECT U.AccountNumber, P.f_pilot,
+                       (SELECT COUNT(*) FROM {ident(self.game)}.dbo.tbl_UserMixTreeItems B
+                        WHERE B.AccountNumber=U.AccountNumber) AS BlueprintCount
+                FROM {ident(self.game)}.dbo.tbl_Users U
+                LEFT JOIN {ident(self.common)}.dbo.tbl_Account_Pilot P ON P.f_idx=U.AccountNumber
+                ORDER BY U.AccountNumber ASC
+            """)
+            return [{'account_number':int(r[0]),'pilot':str(r[1] or f'#{r[0]}'),'blueprint_count':int(r[2] or 0)}
+                    for r in cur.fetchall()]
+        finally:
+            cn.close()
+
+    def preview_blueprints(self, account_number, mode='duplicates_keep1', keep_copies=1):
+        import uuid as _uuid
+        account_number, mode, keep_copies = _blueprint_validate_args(account_number, mode, keep_copies)
+        status = self.status()
+        if not status.get('blueprint_cleanup_installed'):
+            raise ValueError('请先安装或更新「机库整理与批量回收服务端」通道')
+        cn=self.connection()
+        try:
+            cur=cn.cursor()
+            cur.execute('USE '+ident(self.game))
+            req_id=str(_uuid.uuid4())
+            cur.execute(
+                f"""DECLARE @dc int,@gb bigint,@rc int,@err nvarchar(200);
+                    EXEC dbo.{BLUEPRINT_PROC} ?,?,?,?,?,?,1,@dc OUTPUT,@gb OUTPUT,@rc OUTPUT,@err OUTPUT;
+                    SELECT @dc,@gb,@rc,@err;""",
+                account_number, req_id, mode, keep_copies, 0, 0
+            )
+            rows=[]
+            summary=None
+            while True:
+                if cur.description:
+                    fetched=cur.fetchall()
+                    if len(cur.description)==6:
+                        rows=fetched
+                    elif len(cur.description)==4 and fetched:
+                        summary=fetched[0]
+                if not cur.nextset():
+                    break
+            cn.rollback()
+            if summary is None:
+                raise ValueError('设计图预览返回格式异常')
+            dc, gb, rc, err = int(summary[0] or 0), int(summary[1] or 0), int(summary[2] or 0), str(summary[3] or '')
+            if rc != 0:
+                raise ValueError(err or f'设计图预览失败（code={rc}）')
+            instances=[{
+                'user_mix_tree_item_number':int(r[0]),
+                'mix_tree_item_id':int(r[1]),
+                'out_unit_id':int(r[2]),
+                'repay_point':int(r[3]),
+                'owned_target':bool(r[4]),
+                'total_copies':int(r[5]),
+            } for r in rows]
+            return {
+                'account_number':account_number,
+                'mode':mode,
+                'keep_copies':keep_copies,
+                'expected_count':dc,
+                'expected_gb':gb,
+                'instances':instances,
+            }
+        finally:
+            cn.close()
+
+    def execute_blueprint_cleanup(self, account_number, mode, keep_copies, expected_count, expected_gb, request_id=None):
+        import uuid as _uuid
+        account_number, mode, keep_copies = _blueprint_validate_args(account_number, mode, keep_copies)
+        expected_count=int(expected_count); expected_gb=int(expected_gb)
+        if expected_count<=0 or expected_gb<0 or expected_gb>2147483647:
+            raise ValueError('预期清理数量或返还 GB 无效')
+        status = self.status()
+        if not status.get('blueprint_cleanup_installed'):
+            raise ValueError('请先安装或更新「机库整理与批量回收服务端」通道')
+        req_id = str(_uuid.UUID(str(request_id))) if request_id else str(_uuid.uuid4())
+        cn=self.connection()
+        try:
+            cur=cn.cursor()
+            cur.execute('USE '+ident(self.game))
+            cur.execute(
+                f"""DECLARE @dc int,@gb bigint,@rc int,@err nvarchar(200);
+                    EXEC dbo.{BLUEPRINT_PROC} ?,?,?,?,?,?,0,@dc OUTPUT,@gb OUTPUT,@rc OUTPUT,@err OUTPUT;
+                    SELECT @dc,@gb,@rc,@err;""",
+                account_number, req_id, mode, keep_copies, expected_count, expected_gb
+            )
+            dc, gb, rc, err = cur.fetchone()
+            if int(rc or 0) != 0:
+                cn.commit()
+                raise ValueError(str(err or '') or f'设计图清理未完成（code={rc}）')
+            cur.execute(f'SELECT f_GP FROM {ident(self.billing)}.dbo.tbls_AccountPocket WHERE f_idx=?', account_number)
+            gp_row = cur.fetchone()
+            cn.commit()
+            return {
+                'account_number':account_number,
+                'request_id':req_id,
+                'deleted_count':int(dc or 0),
+                'granted_gb':int(gb or 0),
+                'new_gp':int(gp_row[0]) if gp_row else None,
+            }
+        except Exception:
+            try:
+                cn.rollback()
+            except Exception:
+                pass
+            raise
+        finally:
+            cn.close()

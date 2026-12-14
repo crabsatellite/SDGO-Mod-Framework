@@ -24,6 +24,14 @@ CombatMechanicsBundle MakeSampleBundle(std::uint32_t catalogHash) {
     hold.chargedWeaponId = 40002;
     hold.requiredHoldUpdates = 70;
     hold.singleCartridgeBurst = 1;
+    hold.chargedBeamPiercePercent = 100;
+    hold.chargedPierceShield = 1;
+    hold.chargeEffectScale = 1.25f;
+    std::snprintf(hold.mountNodeName, sizeof(hold.mountNodeName), "beamrifle");
+    std::snprintf(hold.chargingEffectPath, sizeof(hold.chargingEffectPath), "fxrs\\ag01.zfx");
+    std::snprintf(hold.readyEffectPath, sizeof(hold.readyEffectPath), "fxrs\\ag02.zfx");
+    std::snprintf(hold.chargeSoundPath, sizeof(hold.chargeSoundPath), "sdrs\\charge.zsd");
+    std::snprintf(hold.readySoundPath, sizeof(hold.readySoundPath), "sdrs\\ready.zsd");
     bundle.holdChargeRules.push_back(hold);
 
     HoldChargeRule burstOnly{};
@@ -100,6 +108,18 @@ void TestBundleRoundTripAndValidation() {
     assert(!parsed.Parse(invalid.Encode(), error, 0x12345678u));
 
     invalid = source;
+    invalid.holdChargeRules[0].chargedBeamPiercePercent = 101;
+    assert(!parsed.Parse(invalid.Encode(), error, 0x12345678u));
+
+    invalid = source;
+    invalid.holdChargeRules[0].mountNodeName[0] = '\0';
+    assert(!parsed.Parse(invalid.Encode(), error, 0x12345678u));
+
+    invalid = source;
+    std::snprintf(invalid.holdChargeRules[0].chargingEffectPath, sizeof(invalid.holdChargeRules[0].chargingEffectPath), "..\\bad.zfx");
+    assert(!parsed.Parse(invalid.Encode(), error, 0x12345678u));
+
+    invalid = source;
     invalid.fangVolleyRules[0].volleyCount = 9;
     assert(!parsed.Parse(invalid.Encode(), error, 0x12345678u));
 
@@ -119,19 +139,25 @@ void TestHoldChargeAndVolleyStateMachine() {
     const int chargedWeapon = 4;
 
     HoldChargeState state{};
-    // Tap (< 70 updates) fires baseWeaponPtr on release.
+    // Tap (< 70 updates) enters Charging then clears on release, firing baseWeaponPtr.
     for (int i = 0; i < 10; ++i) {
         const HoldTickDecision d = StepHoldCharge(
             state, rule, &fakeUnit, 15001, 2, &fakeSlot,
             &baseWeapon, &chargedWeapon, true, 1, i == 0, true);
         assert(d.maskInput);
         assert(!d.forcePressEdge);
+        assert(d.visualStage == ChargeVisualStage::Charging);
+        assert(d.visualStageChanged == (i == 0));
+        assert(d.playChargeSound == (i == 0));
+        assert(!d.playReadySound);
     }
     HoldTickDecision tapRelease = StepHoldCharge(
         state, rule, &fakeUnit, 15001, 2, &fakeSlot,
         &baseWeapon, &chargedWeapon, true, 1, false, false);
     assert(tapRelease.forcePressEdge);
     assert(!tapRelease.swapWeapon);
+    assert(tapRelease.visualStageChanged && tapRelease.visualStage == ChargeVisualStage::None);
+    assert(tapRelease.stopChargeSounds);
     assert(state.phase == 2);
 
     // Next idle restores cleanly when pending expires or after busy->idle.
@@ -142,12 +168,19 @@ void TestHoldChargeAndVolleyStateMachine() {
     assert(!afterCast.maskInput);
     assert(state.phase == 0);
 
-    // Full 70-update hold swaps to chargedWeaponPtr on release, holds through cast, then restores.
+    // Full 70-update hold transitions Charging -> Ready, swaps to chargedWeaponPtr on release, then restores.
     for (int i = 0; i < 72; ++i) {
         const HoldTickDecision d = StepHoldCharge(
             state, rule, &fakeUnit, 15001, 2, &fakeSlot,
             &baseWeapon, &chargedWeapon, true, 1, i == 0, true);
         assert(d.maskInput);
+        if (i == 0) {
+            assert(d.visualStageChanged && d.visualStage == ChargeVisualStage::Charging && d.playChargeSound);
+        } else if (i == 69) {
+            assert(d.visualStageChanged && d.visualStage == ChargeVisualStage::Ready && d.playReadySound);
+        } else if (i > 69) {
+            assert(!d.visualStageChanged && d.visualStage == ChargeVisualStage::Ready && !d.playReadySound);
+        }
     }
     assert(state.holdUpdates == 70);
     HoldTickDecision chargedRelease = StepHoldCharge(
@@ -156,6 +189,8 @@ void TestHoldChargeAndVolleyStateMachine() {
     assert(chargedRelease.forcePressEdge);
     assert(chargedRelease.swapWeapon);
     assert(chargedRelease.swapTargetPtr == &chargedWeapon);
+    assert(chargedRelease.visualStageChanged && chargedRelease.visualStage == ChargeVisualStage::None);
+    assert(chargedRelease.stopChargeSounds);
 
     // Busy frames retain charged payload and mask input.
     state.phase = 3;
@@ -260,6 +295,14 @@ void TestWave3ClientMechanics() {
     assert(ApplyMantleHitClient(mantle, abc, 9500, 10000, true, true, 400) == 400);
     assert(ApplyMantleHitClient(mantle, abc, 10000, 10000, true, true, 400) == 0);
     assert(mantle.remainingCapacity == 4600 && !mantle.nodesHidden);
+
+    // 100% charged beam pierce bypasses ABC Mantle completely without draining capacity.
+    assert(ComputeEffectiveBeamPierce(25, 100) == 100);
+    assert(ApplyMantleHitClient(mantle, abc, 10000, 10000, true, true, 1200, 100) == 1200);
+    assert(mantle.remainingCapacity == 4600 && !mantle.nodesHidden);
+    // 50% charged beam pierce lets half bypass and only half hit mantle.
+    assert(ApplyMantleHitClient(mantle, abc, 10000, 10000, true, true, 1000, 50) == 500);
+    assert(mantle.remainingCapacity == 4100 && !mantle.nodesHidden);
 }
 
 void TestWave3ServerGates() {
@@ -277,6 +320,15 @@ void TestWave3ServerGates() {
 
     auto nonBeam = unit_catalog_server::ComputeServerAbcMantleHullDamage(abc, 1000, false, 800);
     assert(nonBeam.finalHullDamage == 800 && nonBeam.newRemainingCapacity == 1000);
+
+    // Charged beam & shield pierce server gates.
+    assert(unit_catalog_server::ShouldBypassServerShield(bundle, 15001, 40002));
+    assert(!unit_catalog_server::ShouldBypassServerShield(bundle, 15001, 40001));
+    assert(unit_catalog_server::ResolveServerBeamPiercePercent(bundle, 15001, 40002) == 100);
+    auto fullPierce = unit_catalog_server::ComputeServerAbcMantleHullDamage(abc, 1000, true, 800, 100);
+    assert(fullPierce.finalHullDamage == 800 && fullPierce.absorbedDamage == 0 && fullPierce.newRemainingCapacity == 1000);
+    auto halfPierce = unit_catalog_server::ComputeServerAbcMantleHullDamage(abc, 1000, true, 800, 50);
+    assert(halfPierce.finalHullDamage == 400 && halfPierce.absorbedDamage == 400 && halfPierce.newRemainingCapacity == 600);
 
     const HpFormLockRule* hpLock = bundle.FindHpFormLock(15004);
     assert(hpLock != nullptr);

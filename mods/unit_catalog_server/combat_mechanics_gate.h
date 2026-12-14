@@ -38,11 +38,20 @@ struct AbcMantleDamageDecision {
     bool mantleBrokenOnHit = false;
 };
 
+bool ShouldBypassServerShield(const sdgo::combat_mechanics::CombatMechanicsBundle& bundle,
+                              std::uint32_t attackerUnitId,
+                              std::uint32_t weaponId);
+
+std::uint8_t ResolveServerBeamPiercePercent(const sdgo::combat_mechanics::CombatMechanicsBundle& bundle,
+                                            std::uint32_t attackerUnitId,
+                                            std::uint32_t weaponId);
+
 AbcMantleDamageDecision ComputeServerAbcMantleHullDamage(
     const sdgo::combat_mechanics::AbcMantleRule* rule,
     std::uint32_t remainingCapacity,
     bool isBeamWeapon,
-    std::uint32_t postShieldHullDamage);
+    std::uint32_t postShieldHullDamage,
+    std::uint8_t beamPiercePercent = 0);
 
 bool EvaluateServerHpFormLockTransition(
     const sdgo::combat_mechanics::HpFormLockRule* rule,

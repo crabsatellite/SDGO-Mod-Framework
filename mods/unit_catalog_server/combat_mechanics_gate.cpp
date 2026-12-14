@@ -17,6 +17,9 @@ namespace {
 
 using namespace sdgo::combat_mechanics;
 using WeaponFindFn = const void*(__thiscall*)(void* registry, std::uint32_t id);
+using CalcShieldDamageFn = std::uint32_t(__thiscall*)(
+    void* formBank, const void* weaponDef, std::uint8_t unk,
+    std::uint32_t damage, void* targetPilot, void* attackerPilot);
 
 CombatMechanicsBundle g_bundle;
 void* g_weaponRegistry = nullptr;
@@ -35,6 +38,7 @@ void* g_fangHitCont = nullptr;
 void* g_fangUpdateOrig = nullptr;
 void* g_fangUpdateCont = nullptr;
 void* g_hullDamageOrig = nullptr;
+CalcShieldDamageFn g_calcShieldOrig = nullptr;
 ServerScriptIncomingDamageFn g_scriptDamageHook = nullptr;
 
 struct ServerUnitKey {
@@ -291,6 +295,7 @@ struct HullSiteFrame {
     void* formBank = nullptr;
     std::uint32_t pilotId = 0;
     std::uint32_t attackerPilotId = 0;
+    std::uint32_t attackerUnitId = 0;
     std::uint32_t weaponId = 0;
     std::uint32_t rootUnitId = 0;
     std::uint32_t activeUnitId = 0;
@@ -301,6 +306,20 @@ struct HullSiteFrame {
     std::uint8_t rangeType = 0;
     std::uint8_t hitType = 0;
 };
+
+std::uint32_t TryReadPilotActiveUnitId(const std::uint8_t* pilot) {
+    if (!pilot) return 0;
+    __try {
+        const std::uint8_t slotIndex = pilot[0x33C];
+        if (slotIndex > 2) return 0;
+        const auto* slot = pilot + 0x340u + static_cast<std::size_t>(slotIndex) * 0x658u;
+        const std::uint32_t active = sdgo::unit_forms::Read32(slot + 0x60);
+        if (active > 1) return 0;
+        return sdgo::unit_forms::Read32(slot + 0x64u + static_cast<std::size_t>(active) * 0x2F0u);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
 
 bool TryReadHullSite(std::uintptr_t ebpVal, HullSiteFrame& out) {
     out = {};
@@ -317,6 +336,7 @@ bool TryReadHullSite(std::uintptr_t ebpVal, HullSiteFrame& out) {
         out.formBank = formBank;
         out.pilotId = sdgo::unit_forms::Read32(pilot);
         out.attackerPilotId = attackerPilot ? sdgo::unit_forms::Read32(attackerPilot) : 0;
+        out.attackerUnitId = TryReadPilotActiveUnitId(attackerPilot);
         out.rootUnitId = sdgo::unit_forms::Read32(targetUnit);
         out.hp = sdgo::unit_forms::Read32(targetUnit + 0x34);
         const std::uint32_t maxHp04 = sdgo::unit_forms::Read32(targetUnit + 0x04);
@@ -410,8 +430,10 @@ void __cdecl ProcessHullDamageSite(std::uintptr_t ebpVal) {
                 mState.initialized = true;
             }
             if (f.instantKill == 0 && f.postShieldDamage > 0) {
+                const std::uint8_t beamPiercePercent =
+                    ResolveServerBeamPiercePercent(g_bundle, f.attackerUnitId, f.weaponId);
                 const AbcMantleDamageDecision d = ComputeServerAbcMantleHullDamage(
-                    mantleRule, mState.remainingCapacity, isBeam, f.postShieldDamage);
+                    mantleRule, mState.remainingCapacity, isBeam, f.postShieldDamage, beamPiercePercent);
                 mState.remainingCapacity = d.newRemainingCapacity;
                 finalDamage = d.finalHullDamage;
             }
@@ -516,11 +538,46 @@ bool CanAuthorizeFangVolleyIndex(const sdgo::combat_mechanics::CombatMechanicsBu
     return static_cast<std::uint32_t>(fangIndex) < limit;
 }
 
+std::uint32_t __fastcall CalcShieldDamageDetour(
+    void* formBank, void* /*edx*/, const void* weaponDef, std::uint8_t unk,
+    std::uint32_t damage, void* targetPilot, void* attackerPilot) {
+    if (damage > 0 && weaponDef && !g_bundle.holdChargeRules.empty()) {
+        std::uint32_t weaponId = 0;
+        __try {
+            weaponId = sdgo::unit_forms::Read32(static_cast<const std::uint8_t*>(weaponDef));
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            weaponId = 0;
+        }
+        const std::uint32_t attackerUnitId = TryReadPilotActiveUnitId(
+            static_cast<const std::uint8_t*>(attackerPilot));
+        if (ShouldBypassServerShield(g_bundle, attackerUnitId, weaponId)) {
+            return damage;
+        }
+    }
+    return g_calcShieldOrig(formBank, weaponDef, unk, damage, targetPilot, attackerPilot);
+}
+
+bool ShouldBypassServerShield(const sdgo::combat_mechanics::CombatMechanicsBundle& bundle,
+                              std::uint32_t attackerUnitId,
+                              std::uint32_t weaponId) {
+    const auto* rule = bundle.FindChargedPierce(attackerUnitId, weaponId);
+    return rule != nullptr && rule->chargedPierceShield != 0;
+}
+
+std::uint8_t ResolveServerBeamPiercePercent(const sdgo::combat_mechanics::CombatMechanicsBundle& bundle,
+                                            std::uint32_t attackerUnitId,
+                                            std::uint32_t weaponId) {
+    const auto* rule = bundle.FindChargedPierce(attackerUnitId, weaponId);
+    if (!rule) return 0;
+    return (std::min)(static_cast<std::uint8_t>(100u), rule->chargedBeamPiercePercent);
+}
+
 AbcMantleDamageDecision ComputeServerAbcMantleHullDamage(
     const sdgo::combat_mechanics::AbcMantleRule* rule,
     std::uint32_t remainingCapacity,
     bool isBeamWeapon,
-    std::uint32_t postShieldHullDamage) {
+    std::uint32_t postShieldHullDamage,
+    std::uint8_t beamPiercePercent) {
 
     AbcMantleDamageDecision out{};
     out.newRemainingCapacity = remainingCapacity;
@@ -529,7 +586,16 @@ AbcMantleDamageDecision ComputeServerAbcMantleHullDamage(
     if (!rule || !isBeamWeapon || remainingCapacity == 0 || postShieldHullDamage == 0) {
         return out;
     }
-    const std::uint32_t absorbed = (std::min)(remainingCapacity, postShieldHullDamage);
+    const std::uint8_t pierce = (std::min)(static_cast<std::uint8_t>(100u), beamPiercePercent);
+    if (pierce == 100u) {
+        return out;
+    }
+    const std::uint32_t effectivePoolInput =
+        (pierce == 0u)
+            ? postShieldHullDamage
+            : static_cast<std::uint32_t>(
+                  (static_cast<std::uint64_t>(postShieldHullDamage) * static_cast<std::uint64_t>(100u - pierce) + 50ull) / 100ull);
+    const std::uint32_t absorbed = (std::min)(remainingCapacity, effectivePoolInput);
     out.absorbedDamage = absorbed;
     out.newRemainingCapacity = remainingCapacity - absorbed;
     out.mantleBrokenOnHit = (out.newRemainingCapacity == 0);
@@ -662,8 +728,11 @@ bool InstallCombatMechanicsGate(const SdgoApi* api, SdgoMod* mod,
         !api->HookSite(mod, "unit_catalog_server.fang_update_ammo_check",
                        reinterpret_cast<void*>(&FangUpdateAmmoCheckSite), &g_fangUpdateOrig) ||
         !api->HookSite(mod, "unit_catalog_server.hull_damage_site",
-                       reinterpret_cast<void*>(&HullDamageSite), &g_hullDamageOrig)) {
-        error = "failed to install BattleServer combat mechanics site hooks";
+                       reinterpret_cast<void*>(&HullDamageSite), &g_hullDamageOrig) ||
+        !api->HookCode(mod, "unit_catalog_server.calc_shield_damage",
+                       reinterpret_cast<void*>(&CalcShieldDamageDetour),
+                       reinterpret_cast<void**>(&g_calcShieldOrig))) {
+        error = "failed to install BattleServer combat mechanics hooks";
         return false;
     }
     return true;

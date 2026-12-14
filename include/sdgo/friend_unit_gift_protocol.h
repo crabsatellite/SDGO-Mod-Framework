@@ -964,4 +964,24 @@ using ClientRegisterExtensionTickFn = int(__cdecl*)(
 #define SDGO_FRIEND_UNIT_GIFT_CLIENT_REGISTER_EXTENSION_TICK_EXPORT \
     "SdgoFriendUnitGiftClientRegisterExtensionTickV1"
 
+enum class UnitDetailEventKind : std::uint8_t {
+    attached = 1,
+    refreshed = 2,
+    clicked = 3,
+    detached = 4,
+};
+
+using ClientUnitDetailObserverFn = void(__cdecl*)(
+    void* user,
+    std::uint8_t event_kind,
+    void* service,
+    void* root,
+    std::uint64_t unit_uid,
+    void* control);
+using ClientRegisterUnitDetailObserverFn = int(__cdecl*)(
+    ClientUnitDetailObserverFn callback,
+    void* user);
+#define SDGO_FRIEND_UNIT_GIFT_CLIENT_REGISTER_UNIT_DETAIL_OBSERVER_EXPORT \
+    "SdgoFriendUnitGiftClientRegisterUnitDetailObserverV1"
+
 } // namespace sdgo::friend_unit_gift

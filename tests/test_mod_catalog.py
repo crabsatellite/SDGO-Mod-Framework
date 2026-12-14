@@ -183,6 +183,18 @@ class CatalogTests(unittest.TestCase):
             {mod["feature"] for mod in selected["mods"] if mod["category"] != "fixes"},
         )
 
+    def test_pilot_equipment_closes_required_dependencies(self):
+        source = catalog.read_catalog(self.root)
+        selected = catalog.select_catalog(source, features=["pilot-equipment"])
+        mod_ids = {mod["id"] for mod in selected["mods"]}
+        self.assertTrue({
+            "pilot_equipment_client",
+            "pilot_equipment_server",
+            "friend_unit_gift_client",
+            "friend_unit_gift_server",
+            "skill_lifecycle_fix",
+        }.issubset(mod_ids))
+
     def test_required_dependency_closure_is_transitive_and_host_scoped(self):
         def mod(identity, feature, *, target="client", hosts=None, required=None):
             return {

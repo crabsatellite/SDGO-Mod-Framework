@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "distribution": "public",
+  "id": "pilot_equipment_client",
+  "title": "机师装备系统 · 客户端",
+  "category": "gameplay",
+  "hosts": [
+    "client"
+  ],
+  "presentation": "configurable",
+  "description": "在机体详情界面的 3D 视窗上方加入「机师装备」面板，可查看已拥有机师并在名下不同机体间自由装配／卸下（拆解或换机不会丢失机师），对战中触发对应觉醒技能时自动播放觉醒语音与 HUD 切入立绘（需配套服务端启用）。",
+  "mechanism": "通过 friend_unit_gift_client 扩展通道（0x1050..0x1052）同步机师装配并刷新本地机体数据；借由 skill_lifecycle_fix 帧后回调监听本地机体第 4 技能槽位激活沿，调用原生音频系统播报觉醒语音并在 2D HUD 渲染收尾点绘制平滑滑入/淡出的 D3D9 切入立绘。",
+  "dependencies": {
+    "required": [
+      {
+        "id": "friend_unit_gift_client",
+        "minimum": "0.1.15"
+      },
+      {
+        "id": "skill_lifecycle_fix",
+        "minimum": "0.1.0"
+      }
+    ]
+  },
+  "runtime_enabled_setting": "enabled",
+  "settings": [
+    {
+      "id": "enabled",
+      "key": "Enabled",
+      "label": "启用机师装备客户端",
+      "type": "boolean",
+      "default": true,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required",
+      "help": "启用后在机体信息界面显示「机师装备」入口并启用局内觉醒联动。"
+    },
+    {
+      "id": "show_cutin",
+      "key": "ShowCutin",
+      "label": "显示局内觉醒切入立绘",
+      "type": "boolean",
+      "default": true,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required",
+      "help": "对战中本地机体触发对应觉醒技能时显示 2.35 秒左滑入 HUD 切入立绘。"
+    },
+    {
+      "id": "play_voice",
+      "key": "PlayVoice",
+      "label": "播放局内觉醒语音",
+      "type": "boolean",
+      "default": true,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required",
+      "help": "对战中本地机体触发对应觉醒技能时播放服主配置的觉醒语音。"
+    }
+  ]
+}

@@ -74,7 +74,12 @@ function renderFrame(){
  $('host-select').hidden=!state.hosts.length;
  $('nav-mods').classList.toggle('selected',activePanel===null&&!archiveView);$('nav-archive').classList.toggle('selected',activePanel===null&&archiveView);$('nav-services').classList.toggle('selected',activePanel==='services');
  $('nav-updates').classList.toggle('selected',activePanel==='updates');
- $('provider-nav').replaceChildren();for(const panel of state.panels||[]){const item=button(panel.title,()=>leave()&&showProvider(panel.id),'nav-item ui-nav-item'+(activePanel===panel.id?' selected':''));item.prepend(icon(panel.id));$('provider-nav').append(item);}
+ $('game-provider-nav').replaceChildren();$('provider-nav').replaceChildren();
+ for(const panel of state.panels||[]){
+  const item=button(panel.title,()=>leave()&&showProvider(panel.id),'nav-item ui-nav-item'+(activePanel===panel.id?' selected':''));
+  item.prepend(icon(panel.id));
+  (panel.nav_group==='game'?$('game-provider-nav'):$('provider-nav')).append(item);
+ }
  $('owner-group').hidden=!owner;$('owner-show').hidden=owner;$('owner-hide').hidden=dev||hasServer();
  document.body.classList.toggle('is-developer',dev);$('ui-kit-link').hidden=!dev;enhance();
 }

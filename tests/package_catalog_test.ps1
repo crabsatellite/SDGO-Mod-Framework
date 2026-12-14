@@ -106,6 +106,14 @@ try {
     Check-Package $storageZip ($baseMods + @('storage_claim'))
     $multipullZip = Invoke-Package 'Full' 'capsule-multipull' (Join-Path $work 'capsule-multipull')
     Check-Package $multipullZip ($baseMods + @('friend_unit_gift_client','friend_unit_gift_server','capsule_multipull_client','capsule_multipull_server'))
+    $pilotZip = Invoke-Package 'Full' 'pilot-equipment' (Join-Path $work 'pilot-equipment')
+    Check-Package $pilotZip ($baseMods + @('friend_unit_gift_client','friend_unit_gift_server','pilot_equipment_client','pilot_equipment_server'))
+    $pilotArchive = [IO.Compression.ZipFile]::OpenRead($pilotZip)
+    try {
+        if (-not $pilotArchive.GetEntry('server/sdgo/mods/pilot_equipment_server/pilot_schema.sql')) {
+            throw 'Pilot equipment feature package lacks pilot_schema.sql'
+        }
+    } finally { $pilotArchive.Dispose() }
     $appearanceZip = Invoke-Package 'Full' 'unit-appearance' (Join-Path $work 'unit-appearance')
     Check-Package $appearanceZip ($baseMods + @('friend_unit_gift_client','friend_unit_gift_server','unit_appearance_client','unit_appearance_server'))
     $appearanceArchive = [IO.Compression.ZipFile]::OpenRead($appearanceZip)
@@ -127,7 +135,7 @@ try {
         if ($rewardArchive.GetEntry('frp/install_frp.ps1')) { throw 'Reward-only package unexpectedly contains the FRP toolkit' }
     } finally { $rewardArchive.Dispose() }
     $fullZip = Invoke-Package 'Full' '' (Join-Path $work 'full')
-    Check-Package $fullZip ($baseMods + @('ace_ai','ace_ai_server','newcomer_protection','newcomer_protection_client','capsule_catalog','capsule_price_probe','match_ai','pvp_ai','battle_ai','battle_ai_server','mission_ai','mission_behavior','mission_behavior_server','mission_lives','coop_ai','room_random','room_random_client','all_maps','waitroom_random_map','unit_catalog','unit_catalog_server','map_catalog','map_catalog_server','room_titles','room_titles_agent','room_titles_server','battle_rewards','daily_rewards','operator_catalog','operator_catalog_server','ai_catalog','ai_dialogue','net_probe','net_route','agent_udp_pool','shop_catalog','shop_localization','hangar_capacity','hangar_manager','storage_claim','collection_capsule','game_test_client','game_test_server','fps_limit','friend_unit_gift_client','friend_unit_gift_server','capsule_multipull_client','capsule_multipull_server','oc_custom_client','oc_custom_server','oc_custom_battle','announcements','login_showcase','unit_appearance_client','unit_appearance_server','appearance_probe','sticker_catalog','native_display','damage_numbers','motion_echo','resource_worker'))
+    Check-Package $fullZip ($baseMods + @('ace_ai','ace_ai_server','newcomer_protection','newcomer_protection_client','capsule_catalog','capsule_price_probe','match_ai','pvp_ai','battle_ai','battle_ai_server','mission_ai','mission_behavior','mission_behavior_server','mission_lives','coop_ai','room_random','room_random_client','all_maps','waitroom_random_map','unit_catalog','unit_catalog_server','map_catalog','map_catalog_server','room_titles','room_titles_agent','room_titles_server','battle_rewards','daily_rewards','operator_catalog','operator_catalog_server','ai_catalog','ai_dialogue','net_probe','net_route','agent_udp_pool','shop_catalog','shop_localization','hangar_capacity','hangar_manager','storage_claim','collection_capsule','game_test_client','game_test_server','fps_limit','friend_unit_gift_client','friend_unit_gift_server','capsule_multipull_client','capsule_multipull_server','pilot_equipment_client','pilot_equipment_server','oc_custom_client','oc_custom_server','oc_custom_battle','announcements','login_showcase','unit_appearance_client','unit_appearance_server','appearance_probe','sticker_catalog','native_display','damage_numbers','motion_echo','resource_worker'))
     $dailyZip = Invoke-Package 'Full' 'daily-rewards' (Join-Path $work 'daily')
     Check-Package $dailyZip ($baseMods + @('daily_rewards'))
     $dailyFolder = Join-Path $work 'daily-unpacked'

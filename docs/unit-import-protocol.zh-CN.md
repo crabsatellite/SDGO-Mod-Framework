@@ -89,7 +89,7 @@ RAR/ZIP 提供机体 BIN（4976 字节）、武器 BIN（1871 字节）与 `mdrs
 
 ### 数据驱动战斗机制与沙盒 Lua 脚本边车
 
-- **战斗机制边车（`combat-mechanics.bin` / `unit-combat-mechanics-authority.bin`，`SDGM` v1）**：由 `owner.units.combat_mechanics` 编译，支持蓄力替换武器、浮游齐射上限、抗光束披风减伤、耐久阈值锁定变形以及技能触发武器倍率等数据驱动规则，客户端与对战服独立校验加载。
+- **战斗机制边车（`combat-mechanics.bin` / `unit-combat-mechanics-authority.bin`，`SDGM` v2）**：由 `owner.units.combat_mechanics` 编译，支持蓄力替换武器（含骨骼挂点 `CEffect` 特效、`CSoundSystem` 蓄力/就绪音效与蓄力光抗/护盾穿透，灵感参考 [孤独的厨二](https://space.bilibili.com/17327084)）、浮游齐射上限、抗光束披风减伤、耐久阈值锁定变形以及技能触发武器倍率等数据驱动规则，客户端与对战服独立校验加载。
 - **沙盒 Lua 5.4 自定义脚本（`unit-scripts.bin` / `unit-scripts-authority.bin`，`SDGS` v1）**：由 `owner.units.unit_scripts` 编译，按机体编号绑定受内存（2 MiB）与指令预算（50,000）约束的自定义战斗回调，详细字段、回调与上下文 API 见[机体自定义脚本接口](unit-scripts.zh-CN.md)与中性示例 [`examples/unit-script.example.lua`](examples/unit-script.example.lua)。
 
 ### 原生模型路径与错误码

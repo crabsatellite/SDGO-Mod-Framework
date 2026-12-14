@@ -15,6 +15,14 @@ class CombatMechanicsCodecTest(unittest.TestCase):
                     "charged_weapon_id": 40002,
                     "required_hold_updates": 70,
                     "single_cartridge_burst": True,
+                    "charged_beam_pierce_percent": 100,
+                    "charged_pierce_shield": True,
+                    "charge_effect_scale": 1.25,
+                    "mount_node_name": "beamrifle",
+                    "charging_effect_path": "fxrs\\ag01.zfx",
+                    "ready_effect_path": "fxrs\\ag02.zfx",
+                    "charge_sound_path": "sdrs\\charge.zsd",
+                    "ready_sound_path": "sdrs\\ready.zsd",
                 }
             ],
             fang_volley_rules=[
@@ -64,6 +72,14 @@ class CombatMechanicsCodecTest(unittest.TestCase):
         decoded = combat_mechanics.decode(raw, 0x12345678)
         self.assertEqual(decoded["catalog_hash"], 0x12345678)
         self.assertEqual(len(decoded["hold_charge_rules"]), 1)
+        self.assertEqual(decoded["hold_charge_rules"][0]["charged_beam_pierce_percent"], 100)
+        self.assertTrue(decoded["hold_charge_rules"][0]["charged_pierce_shield"])
+        self.assertAlmostEqual(decoded["hold_charge_rules"][0]["charge_effect_scale"], 1.25)
+        self.assertEqual(decoded["hold_charge_rules"][0]["mount_node_name"], "beamrifle")
+        self.assertEqual(decoded["hold_charge_rules"][0]["charging_effect_path"], "fxrs\\ag01.zfx")
+        self.assertEqual(decoded["hold_charge_rules"][0]["ready_effect_path"], "fxrs\\ag02.zfx")
+        self.assertEqual(decoded["hold_charge_rules"][0]["charge_sound_path"], "sdrs\\charge.zsd")
+        self.assertEqual(decoded["hold_charge_rules"][0]["ready_sound_path"], "sdrs\\ready.zsd")
         self.assertEqual(decoded["fang_volley_rules"][0]["volley_count"], 2)
         self.assertEqual(decoded["abc_mantle_rules"][0]["cloak_node_name"], "MANTLE_NODE_A")
         self.assertEqual(decoded["abc_mantle_rules"][1]["cloak_node_name"], "MANTLE_NODE_B")

@@ -842,6 +842,10 @@ sdgo_add_mod(damage_numbers DESCRIPTION "floating real HP damage numbers"
 sdgo_add_mod(motion_echo DESCRIPTION "native 3D motion afterimages"
              SOURCES mods/motion_echo/motion_echo.cpp
              FILES symbols.fragment.ini)
+sdgo_add_mod(pilot_equipment_server SERVER DESCRIPTION "server reusable pilot equipment ownership, SkillPartID protection triggers, and extension RPCs"
+             SOURCES mods/pilot_equipment_server/pilot_equipment_server.cpp LIBS ole32 oleaut32 uuid FILES pilot_schema.sql)
+sdgo_add_mod(pilot_equipment_client DESCRIPTION "client reusable pilot equipment UI and battle awakening voice/cut-in banner"
+             SOURCES mods/pilot_equipment_client/pilot_equipment_client.cpp LIBS user32 bcrypt FILES symbols.fragment.ini)
 if(BUILD_TESTING)
     add_executable(damage_numbers_test tests/damage_numbers_test.cpp)
     sdgo_strict(damage_numbers_test)
@@ -1834,7 +1838,7 @@ if(BUILD_TESTING)
     set_tests_properties(friend_unit_gift_policy_offline PROPERTIES TIMEOUT 30)
     add_executable(friend_unit_gift_sql_emit tests/friend_unit_gift_sql_emit.cpp)
     sdgo_strict(friend_unit_gift_sql_emit)
-    foreach(gift_test IN ITEMS friend_unit_gift_protocol friend_unit_gift_client_model storage_extension_registry capsule_multipull_protocol)
+    foreach(gift_test IN ITEMS friend_unit_gift_protocol friend_unit_gift_client_model storage_extension_registry capsule_multipull_protocol pilot_equipment)
         add_executable(${gift_test}_test tests/${gift_test}_test.cpp)
         target_link_libraries(${gift_test}_test PRIVATE sdgo_api)
         sdgo_strict(${gift_test}_test)

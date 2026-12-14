@@ -8,6 +8,7 @@
 #include "sdgo/unit_transform_recovery.h"
 #include "form_chain_runtime.h"
 #include "stage_runtime.h"
+#include "combat_mechanics_runtime.h"
 #include "conditional_form_runtime.h"
 
 // Static PE export for authoring compatibility checks; readers do not execute
@@ -413,6 +414,7 @@ void __fastcall OnSwap(std::uint8_t* unit,void* edx){
     }
     ReconcileDormantModelEffects(Read<std::uint8_t*>(unit, kCurrentModel));
     ReconcileDormantModelEffects(Read<std::uint8_t*>(unit, kAlternateModel));
+    sdgo::combat_mechanics_client::Forget(unit);
     g_swap(unit,edx);
     conditional_forms::Commit(unit, confirmed);
     g_api->Log(g_mod,SDGO_LOG_INFO,"unit form chain: swap returned unit=%p current=%p alternate=%p trans=%u",unit,
@@ -437,6 +439,7 @@ bool HandOverPair(std::uint8_t* unit,const DeckSnapshot* snapshot){
 }
 
 void __fastcall OnDestroy(std::uint8_t* unit,void* edx){
+    sdgo::combat_mechanics_client::Forget(unit);
     sdgo::unit_stages::Forget(unit);
     conditional_forms::Forget(unit);
     Chain chain;bool known=false;

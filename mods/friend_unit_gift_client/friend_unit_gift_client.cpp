@@ -111,6 +111,12 @@ struct ExtensionTickListener {
 };
 std::array<ExtensionTickListener, 8> g_extension_ticks{};
 std::size_t g_extension_tick_count = 0;
+struct UnitDetailObserverListener {
+    sdgo::friend_unit_gift::ClientUnitDetailObserverFn callback = nullptr;
+    void* user = nullptr;
+};
+std::array<UnitDetailObserverListener, 8> g_unit_detail_observers{};
+std::size_t g_unit_detail_observer_count = 0;
 NativeInventorySync g_inventory_sync;
 NativeReplyQueue g_native_replies;
 NativeUnitDetailQueue g_native_details;
@@ -993,16 +999,37 @@ std::wstring OriginDates(const Detail& detail) {
 
 bool BeginUnitDetailProvenance(std::uint64_t unitUid);
 
+void NotifyUnitDetailObservers(
+    sdgo::friend_unit_gift::UnitDetailEventKind kind,
+    void* service,
+    void* root,
+    std::uint64_t unitUid,
+    void* control) noexcept {
+    for (std::size_t i = 0; i < g_unit_detail_observer_count; ++i) {
+        if (auto cb = g_unit_detail_observers[i].callback) {
+            cb(g_unit_detail_observers[i].user,
+               static_cast<std::uint8_t>(kind), service, root, unitUid, control);
+        }
+    }
+}
+
 void RefreshUnitDetailViewUnsafe() {
     auto* service = g_unit_detail_view.service();
     if (!service) return;
+    auto* root = Read<void*>(service, 0x44);
     if (!g_unit_detail_view_vtable_ok(service)) {
+        NotifyUnitDetailObservers(
+            sdgo::friend_unit_gift::UnitDetailEventKind::detached,
+            service, root, 0, nullptr);
         g_unit_detail_view.Detach(service);
         return;
     }
     const auto unitUid =
         Read<std::uint64_t>(service, 0x9C);
     g_unit_detail_view.SetUnit(unitUid);
+    NotifyUnitDetailObservers(
+        sdgo::friend_unit_gift::UnitDetailEventKind::refreshed,
+        service, root, unitUid, nullptr);
     const bool capable =
         g_native_ready && g_transport.Ready() &&
         g_model.CanReadProvenance();
@@ -2118,11 +2145,20 @@ void __fastcall UnitDetailInitHook(
                 service,
                 root,
                 g_ui)) {
+            NotifyUnitDetailObservers(
+                sdgo::friend_unit_gift::UnitDetailEventKind::detached,
+                service, root, 0, nullptr);
             g_unit_detail_view.Detach(service);
             return;
         }
+        NotifyUnitDetailObservers(
+            sdgo::friend_unit_gift::UnitDetailEventKind::attached,
+            service, root, Read<std::uint64_t>(service, 0x9C), nullptr);
         RefreshUnitDetailView();
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        NotifyUnitDetailObservers(
+            sdgo::friend_unit_gift::UnitDetailEventKind::detached,
+            service, nullptr, 0, nullptr);
         g_unit_detail_view.Detach(service);
     }
 }
@@ -2143,6 +2179,12 @@ void __fastcall UnitDetailRefreshHook(
 void UnitDetailEventUnsafe(
     void* service,
     void* control) {
+    if (service == g_unit_detail_view.service()) {
+        NotifyUnitDetailObservers(
+            sdgo::friend_unit_gift::UnitDetailEventKind::clicked,
+            service, Read<void*>(service, 0x44),
+            g_unit_detail_view.unit_uid(), control);
+    }
     if (!g_unit_detail_view.Click(
             service, control)) {
         return;
@@ -3275,6 +3317,22 @@ int __cdecl SdgoFriendUnitGiftClientRegisterExtensionTickV1(
     }
     if (g_extension_tick_count >= g_extension_ticks.size()) return 0;
     g_extension_ticks[g_extension_tick_count++] = {callback, user};
+    return 1;
+}
+
+extern "C" __declspec(dllexport)
+int __cdecl SdgoFriendUnitGiftClientRegisterUnitDetailObserverV1(
+    sdgo::friend_unit_gift::ClientUnitDetailObserverFn callback,
+    void* user) {
+    if (!callback) return 0;
+    for (std::size_t i = 0; i < g_unit_detail_observer_count; ++i) {
+        if (g_unit_detail_observers[i].callback == callback &&
+            g_unit_detail_observers[i].user == user) {
+            return 1;
+        }
+    }
+    if (g_unit_detail_observer_count >= g_unit_detail_observers.size()) return 0;
+    g_unit_detail_observers[g_unit_detail_observer_count++] = {callback, user};
     return 1;
 }
 

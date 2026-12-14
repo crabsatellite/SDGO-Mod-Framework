@@ -10,7 +10,7 @@
 |---|---|
 | Who configures it | **Owners** install the server channel once; **players** enable the client Mod and set preferences |
 | Where | Client (`hangar_manager`) + Server channel (**`机库整理与批量回收服务端`**) |
-| Effect | Sorts all units on the server and batch-exchanges duplicate units for GB or EXP capsules |
+| Effect | Sorts all units on the server, batch-exchanges duplicate units for GB or EXP capsules, and batch-cleans duplicate/owned-unit blueprints for GB |
 
 ## Owner setup: install the server channel
 
@@ -54,6 +54,14 @@ Players receive the Mod with the server owner's client package or update, or by 
    - **GB batch exchange** runs in one transaction. After confirmation you see the number exchanged and the refresh progress. If the exchange succeeded but the refresh failed, sign in again to check the hangar and balance. Do not submit the exchange again.
    - **EXP capsule exchange** uses the native per-unit dismantle flow and also refreshes in place without requiring re-login. Click **`停止后续请求`** (Stop remaining requests) at any time to halt subsequent requests (already confirmed steps remain final).
    - Click **`返回机库`** (Return to hangar) or leave the page at any time before the second confirmation to cancel the preview and restore the native buttons.
+
+## Duplicate blueprint cleanup (owner maintenance)
+
+Inspired by [孤独的厨二](https://space.bilibili.com/17327084), the **`机库整理与批量回收服务端`** panel also includes **「重复设计图一键清理」** once the server channel is installed:
+
+1. Select the target account/pilot and choose a cleanup filter (`仅清理重复设计图（保留 N 张）`, `仅清理已拥有永久目标机体的设计图`, or `两者合并`).
+2. Click **`预览清理清单`** to inspect each blueprint, whether the account already owns a permanent copy of `OutUnitID`, the exact card counts, and `RepayPoint` GB refund.
+3. Click **`确认清理`** and confirm the dialog. The SQL stored procedure `dbo.sdgo_mod_CleanupBlueprints` locks the account, re-verifies the exact candidate count and GB refund, deletes through native `dbo.sp_DeleteUserMixTreeItem`, logs every row to `sdgo_mod_HangarBlueprintDeleteAudit`, and credits `tbls_AccountPocket.f_GP` atomically.
 
 ## Reward preview rules (`units.tsv`)
 

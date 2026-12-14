@@ -1,16 +1,16 @@
-"""Generic SDGM v1 binary encoder/decoder matching include/sdgo/unit_combat_mechanics.h."""
+"""Generic SDGM v2 binary encoder/decoder matching include/sdgo/unit_combat_mechanics.h."""
 from __future__ import annotations
 
 import math
 import struct
 
 FORMAT_MAGIC = 0x4D474453  # "SDGM" little-endian
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 MAX_RULES_PER_TABLE = 512
 MAX_BUNDLE_BYTES = 512 * 1024
 
 HEADER_STRUCT = struct.Struct("<9I")
-HOLD_CHARGE_STRUCT = struct.Struct("<5IB3s")
+HOLD_CHARGE_STRUCT = struct.Struct("<5I4Bf32s48s48s48s48s")
 FANG_VOLLEY_STRUCT = struct.Struct("<3IBBH")
 ABC_MANTLE_STRUCT = struct.Struct("<2If32s")
 HP_FORM_LOCK_STRUCT = struct.Struct("<4IB3s")
@@ -24,6 +24,23 @@ def hash_bytes(data: bytes) -> int:
     return value
 
 
+def _encode_ascii_field(value: object, size: int, field: str, *, is_path: bool) -> bytes:
+    raw = str(value or "").encode("ascii")
+    if len(raw) >= size:
+        raise ValueError(f"hold_charge {field} exceeds {size - 1} ASCII bytes")
+    if any(b < 0x20 or b > 0x7E for b in raw):
+        raise ValueError(f"hold_charge {field} contains unsupported characters")
+    if is_path and raw:
+        text = raw.decode("ascii")
+        if text.startswith(("/", "\\")) or ":" in text or ".." in text:
+            raise ValueError(f"hold_charge {field} must be a safe relative path")
+    return raw + b"\x00" * (size - len(raw))
+
+
+def _decode_ascii_field(raw: bytes) -> str:
+    return raw.split(b"\x00", 1)[0].decode("ascii")
+
+
 def encode(
     catalog_hash: int = 0,
     *,
@@ -33,7 +50,7 @@ def encode(
     hp_form_lock_rules: list[dict] | tuple[dict, ...] = (),
     skill_weapon_scale_rules: list[dict] | tuple[dict, ...] = (),
 ) -> bytes:
-    """Encode generic combat mechanic rules into a payloadHash-verified SDGM v1 bundle."""
+    """Encode generic combat mechanic rules into a payloadHash-verified SDGM v2 bundle."""
     tables = (
         hold_charge_rules,
         fang_volley_rules,
@@ -54,14 +71,27 @@ def encode(
         charged_weapon_id = int(rule["charged_weapon_id"])
         required_hold_updates = int(rule.get("required_hold_updates", 0))
         single_cartridge_burst = int(bool(rule.get("single_cartridge_burst", False)))
+        pierce_percent = int(rule.get("charged_beam_pierce_percent", 0))
+        pierce_shield = int(bool(rule.get("charged_pierce_shield", False)))
+        effect_scale = float(rule.get("charge_effect_scale", 1.0))
+        mount_node_raw = _encode_ascii_field(rule.get("mount_node_name", ""), 32, "mount_node_name", is_path=False)
+        charging_fx_raw = _encode_ascii_field(rule.get("charging_effect_path", ""), 48, "charging_effect_path", is_path=True)
+        ready_fx_raw = _encode_ascii_field(rule.get("ready_effect_path", ""), 48, "ready_effect_path", is_path=True)
+        charge_sfx_raw = _encode_ascii_field(rule.get("charge_sound_path", ""), 48, "charge_sound_path", is_path=True)
+        ready_sfx_raw = _encode_ascii_field(rule.get("ready_sound_path", ""), 48, "ready_sound_path", is_path=True)
+        has_pierce = pierce_percent > 0 or pierce_shield != 0
         if unit_id <= 0 or not 0 <= slot_index <= 4 or base_weapon_id <= 0 or charged_weapon_id <= 0:
             raise ValueError("invalid hold_charge rule identifier or slot")
+        if not 0 <= pierce_percent <= 100 or not math.isfinite(effect_scale) or not 0.0 < effect_scale <= 20.0:
+            raise ValueError("invalid hold_charge pierce or effect scale")
+        if (not charging_fx_raw.startswith(b"\x00") or not ready_fx_raw.startswith(b"\x00")) and mount_node_raw.startswith(b"\x00"):
+            raise ValueError("hold_charge effect path requires mount_node_name")
         if required_hold_updates < 0 or required_hold_updates > 3600:
             raise ValueError("invalid hold_charge hold update bound")
         if required_hold_updates > 0 and base_weapon_id == charged_weapon_id:
             raise ValueError("hold_charge with hold updates requires distinct base/charged weapons")
-        if required_hold_updates == 0 and single_cartridge_burst == 0:
-            raise ValueError("hold_charge rule without hold updates requires single_cartridge_burst")
+        if required_hold_updates == 0 and single_cartridge_burst == 0 and not has_pierce:
+            raise ValueError("hold_charge rule without hold updates requires single_cartridge_burst or pierce")
         key = (unit_id, slot_index)
         if key in seen_hold:
             raise ValueError("duplicate hold_charge rule")
@@ -74,7 +104,15 @@ def encode(
                 charged_weapon_id,
                 required_hold_updates,
                 single_cartridge_burst,
-                b"\x00\x00\x00",
+                pierce_percent,
+                pierce_shield,
+                0,
+                effect_scale,
+                mount_node_raw,
+                charging_fx_raw,
+                ready_fx_raw,
+                charge_sfx_raw,
+                ready_sfx_raw,
             )
         )
 
@@ -181,7 +219,7 @@ def encode(
 
 
 def decode(raw: bytes, expected_catalog_hash: int = 0) -> dict:
-    """Decode and validate an SDGM v1 binary bundle."""
+    """Decode and validate an SDGM v2 binary bundle."""
     if len(raw) < HEADER_STRUCT.size or len(raw) > MAX_BUNDLE_BYTES:
         raise ValueError("combat mechanics bundle size is outside bounds")
     (
@@ -234,8 +272,17 @@ def decode(raw: bytes, expected_catalog_hash: int = 0) -> dict:
             "charged_weapon_id": cw,
             "required_hold_updates": h,
             "single_cartridge_burst": bool(b),
+            "charged_beam_pierce_percent": pp,
+            "charged_pierce_shield": bool(ps),
+            "charge_effect_scale": scale,
+            "mount_node_name": _decode_ascii_field(mnode),
+            "charging_effect_path": _decode_ascii_field(cfx),
+            "ready_effect_path": _decode_ascii_field(rfx),
+            "charge_sound_path": _decode_ascii_field(csfx),
+            "ready_sound_path": _decode_ascii_field(rsfx),
         }
-        for (u, s, bw, cw, h, b, _) in take(HOLD_CHARGE_STRUCT, hold_count)
+        for (u, s, bw, cw, h, b, pp, ps, _res, scale, mnode, cfx, rfx, csfx, rsfx)
+        in take(HOLD_CHARGE_STRUCT, hold_count)
     ]
     fang_rows = [
         {

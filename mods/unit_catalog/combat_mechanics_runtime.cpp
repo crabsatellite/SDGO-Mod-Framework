@@ -33,6 +33,22 @@ using PilotIdLookupFn = std::uint32_t(__thiscall*)(void* playerManager, std::uin
 using NtfStealFunnelFn = std::uint32_t(__cdecl*)(void* packet);
 using UnitOnHitFn = int(__thiscall*)(void* unit, void* hitMsg);
 using FormSendFn = void(__thiscall*)(void* move, void* action);
+using AppFn = void*(__cdecl*)();
+using AllocFn = void*(__cdecl*)(std::size_t bytes);
+using EffectCtorFn = void*(__thiscall*)(void* effect);
+using EffectLoadFn = std::uint8_t(__thiscall*)(void* effect, const void* wstringPath);
+using EffectFlagFn = void(__thiscall*)(void* effect, std::uint8_t flag);
+using ModelAttachToBoneFn = std::uint8_t(__thiscall*)(void* model, void* child, const void* wstringBone);
+using SceneDetachParentFn = void(__thiscall*)(void* child);
+using EffectScalarDtorFn = void(__thiscall*)(void* effect, std::uint8_t flags);
+using SoundPlayDigitalFn = std::uint32_t(__thiscall*)(
+    void* soundSys, const void* wstringPath, std::uint32_t handle, float vol, float pan, std::uint8_t isVoice);
+using SoundStopDigitalFn = int(__thiscall*)(void* soundSys, std::uint32_t resId, std::uint32_t playId);
+using QueryHitDamageFn = int(__thiscall*)(
+    void* fsm, const void* weaponDef, void* targetUnit, char a3, std::uint32_t a4, std::uint32_t a5, float a6);
+using IsShieldHitFn = std::uint8_t(__thiscall*)(void* fsmOrCaller, void* targetUnit, std::uint8_t hitType);
+using ApplyBeamTargetHitFn = void(__thiscall*)(
+    void* fsm, void* targetUnit, void* a2, std::uint32_t a3, std::uint32_t a4, std::uint32_t a5, std::uint32_t a6);
 
 struct Msvc9Wstring {
     union {
@@ -94,6 +110,18 @@ constexpr std::uintptr_t kWeaponBulletRemainOffset = 0x7C;
 
 constexpr std::uintptr_t kHitMsgRangeTypeOffset = 0x19;
 constexpr std::uintptr_t kHitMsgHitTypeOffset = 0x1A;
+constexpr std::uintptr_t kHitMsgBeamPierceOffset = 0x20;
+
+constexpr std::uintptr_t kEffectPosOffset = 0x88;
+constexpr std::uintptr_t kEffectScaleOffset = 0x94;
+constexpr std::uintptr_t kEffectDirtyByteOffset = 0xA0;
+constexpr std::size_t kEffectObjectBytes = 0xB54;
+
+constexpr std::uintptr_t kAppSoundSystemOffset = 0x78;
+constexpr std::uintptr_t kSoundChannelBaseOffset = 0x28;
+constexpr std::uintptr_t kSoundChannelStride = 0x28;
+constexpr std::uintptr_t kSoundChannelResIdOffset = 0x08;
+constexpr std::size_t kSoundChannelCount = 4;
 
 constexpr std::uintptr_t kModelNodeHiddenByteOffset = 0x108;
 constexpr ULONGLONG kAutoReturnCooldownMs = 350;
@@ -137,6 +165,20 @@ UnitOnHitFn g_unitOnHitOrig = nullptr;
 ModelFindNodeFn g_modelFindNode = nullptr;
 FormSendFn g_formSendOrig = nullptr;
 FormSendFn g_formSendSymbol = nullptr;
+AppFn g_getApp = nullptr;
+AllocFn g_opNew = nullptr;
+EffectCtorFn g_effectCtor = nullptr;
+EffectLoadFn g_effectLoad = nullptr;
+EffectFlagFn g_effectSetLoop = nullptr;
+EffectFlagFn g_effectSetPlay = nullptr;
+ModelAttachToBoneFn g_modelAttachToBone = nullptr;
+SceneDetachParentFn g_sceneDetachParent = nullptr;
+const void* g_effectVtable = nullptr;
+SoundPlayDigitalFn g_soundPlayDigital = nullptr;
+SoundStopDigitalFn g_soundStopDigital = nullptr;
+QueryHitDamageFn g_queryHitDamageOrig = nullptr;
+IsShieldHitFn g_isShieldHitOrig = nullptr;
+ApplyBeamTargetHitFn g_applyBeamHitOrig = nullptr;
 
 void* g_ammoDecOrig[3]{};
 void* g_ammoDecCont[3]{};
@@ -153,7 +195,24 @@ std::unordered_map<const void*, HpFormLockState> g_hpLockStates;
 std::unordered_map<const void*, ULONGLONG> g_lastAutoReturnMs;
 std::unordered_map<const void*, MantleClientState> g_mantleStates;
 std::unordered_map<const SkillWeaponScaleRule*, std::unique_ptr<std::uint8_t[]>> g_scaledWeapons;
+struct ChargeVisualRuntime {
+    std::uint32_t slotIndex = 0;
+    void* modelPtr = nullptr;
+    void* effectObj = nullptr;
+    std::uint32_t chargePlayId = 0;
+    std::uint32_t readyPlayId = 0;
+};
+
+struct ActiveHitPierceContext {
+    bool active = false;
+    std::uint8_t beamPiercePercent = 0;
+    bool pierceShield = false;
+};
+
+thread_local ActiveHitPierceContext tl_hitPierce{};
+
 std::unordered_map<const SkillWeaponScaleRule*, const void*> g_scaleBaseWeapons;
+std::unordered_map<const void*, ChargeVisualRuntime> g_chargeVisuals;
 
 template <typename T>
 T ReadAt(const void* base, std::uintptr_t offset) {
@@ -165,6 +224,254 @@ T ReadAt(const void* base, std::uintptr_t offset) {
 template <typename T>
 void WriteAt(void* base, std::uintptr_t offset, T val) {
     std::memcpy(static_cast<std::uint8_t*>(base) + offset, &val, sizeof(T));
+}
+
+bool TryReadActiveAttackSlot(const void* unit, std::uint32_t& outSlot) {
+    outSlot = 0;
+    if (!unit) return false;
+    __try {
+        const auto* attack = ReadAt<const void*>(unit, kUnitAttackOffset);
+        if (!attack) return false;
+        outSlot = ReadAt<std::uint32_t>(attack, kFsmSlotIndexOffset);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void TryMergeHitMsgBeamPierce(void* hitMsg, std::uint8_t activeBeamPierce) {
+    if (!hitMsg || activeBeamPierce == 0) return;
+    __try {
+        const std::uint8_t existing = ReadAt<std::uint8_t>(hitMsg, kHitMsgBeamPierceOffset);
+        const std::uint8_t merged = ComputeEffectiveBeamPierce(existing, activeBeamPierce);
+        if (merged != existing) {
+            WriteAt<std::uint8_t>(hitMsg, kHitMsgBeamPierceOffset, merged);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+void InitMsvc9Wstring(const char* ascii, wchar_t (&buf)[64], Msvc9Wstring& out) {
+    out = {};
+    if (!ascii || ascii[0] == '\0') return;
+    const int converted = MultiByteToWideChar(CP_ACP, 0, ascii, -1, buf, 64);
+    if (converted <= 1) return;
+    const std::uint32_t len = static_cast<std::uint32_t>(converted - 1);
+    if (len < 8) {
+        std::memcpy(out.bx.buf, buf, (len + 1) * sizeof(wchar_t));
+        out.res = 7;
+    } else {
+        out.bx.ptr = buf;
+        out.res = len;
+    }
+    out.size = len;
+}
+
+void* CurrentSoundSystem() {
+    if (!g_getApp) return nullptr;
+    __try {
+        auto* app = static_cast<const std::uint8_t*>(g_getApp());
+        return app ? ReadAt<void*>(app, kAppSoundSystemOffset) : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+void StopSoundPlayId(std::uint32_t& playId) {
+    if (playId == 0 || !g_soundStopDigital) {
+        playId = 0;
+        return;
+    }
+    void* soundSys = CurrentSoundSystem();
+    if (soundSys) {
+        __try {
+            const auto* base = static_cast<const std::uint8_t*>(soundSys);
+            for (std::size_t i = 0; i < kSoundChannelCount; ++i) {
+                const auto* slot = base + kSoundChannelBaseOffset + i * kSoundChannelStride;
+                if (ReadAt<std::uint32_t>(slot, 0) == playId) {
+                    const std::uint32_t resId = ReadAt<std::uint32_t>(slot, kSoundChannelResIdOffset);
+                    if (resId != 0) {
+                        g_soundStopDigital(soundSys, resId, playId);
+                    }
+                    break;
+                }
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+    }
+    playId = 0;
+}
+
+std::uint32_t PlaySoundPath(const char* path) {
+    if (!path || path[0] == '\0' || !g_soundPlayDigital) return 0;
+    void* soundSys = CurrentSoundSystem();
+    if (!soundSys) return 0;
+    wchar_t wbuf[64]{};
+    Msvc9Wstring wstr{};
+    InitMsvc9Wstring(path, wbuf, wstr);
+    if (wstr.size == 0) return 0;
+    __try {
+        return g_soundPlayDigital(soundSys, &wstr, 0, 1.0f, 0.5f, 0);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+void DestroyMountedEffect(void*& effectObj) {
+    if (!effectObj) return;
+    void* fx = effectObj;
+    effectObj = nullptr;
+    __try {
+        if (g_sceneDetachParent) {
+            g_sceneDetachParent(fx);
+        }
+        const void* vtbl = ReadAt<const void*>(fx, 0);
+        if (vtbl == g_effectVtable) {
+            const auto* slots = static_cast<const void* const*>(vtbl);
+            auto dtor = reinterpret_cast<EffectScalarDtorFn>(slots[0]);
+            if (dtor) dtor(fx, 1);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+void* SpawnMountedEffect(void* modelPtr, const char* effectPath, const char* mountNode, float scale) {
+    if (!modelPtr || !effectPath || effectPath[0] == '\0' || !mountNode || mountNode[0] == '\0') {
+        return nullptr;
+    }
+    if (!g_opNew || !g_effectCtor || !g_effectLoad || !g_effectSetLoop ||
+        !g_effectSetPlay || !g_modelAttachToBone || !g_effectVtable) {
+        return nullptr;
+    }
+    wchar_t wfxBuf[64]{};
+    wchar_t wnodeBuf[64]{};
+    Msvc9Wstring wfx{};
+    Msvc9Wstring wnode{};
+    InitMsvc9Wstring(effectPath, wfxBuf, wfx);
+    InitMsvc9Wstring(mountNode, wnodeBuf, wnode);
+    if (wfx.size == 0 || wnode.size == 0) return nullptr;
+
+    void* fx = nullptr;
+    __try {
+        void* raw = g_opNew(kEffectObjectBytes);
+        if (!raw) return nullptr;
+        fx = g_effectCtor(raw);
+        if (!fx) return nullptr;
+        if (g_effectLoad(fx, &wfx) == 0) {
+            DestroyMountedEffect(fx);
+            return nullptr;
+        }
+        WriteAt<float>(fx, kEffectPosOffset, 0.0f);
+        WriteAt<float>(fx, kEffectPosOffset + 4, 0.0f);
+        WriteAt<float>(fx, kEffectPosOffset + 8, 0.0f);
+        WriteAt<float>(fx, kEffectScaleOffset, scale);
+        WriteAt<float>(fx, kEffectScaleOffset + 4, scale);
+        WriteAt<float>(fx, kEffectScaleOffset + 8, scale);
+        WriteAt<std::uint8_t>(fx, kEffectDirtyByteOffset, 1);
+        g_effectSetLoop(fx, 1);
+        g_effectSetPlay(fx, 1);
+        if (g_modelAttachToBone(modelPtr, fx, &wnode) == 0) {
+            DestroyMountedEffect(fx);
+            return nullptr;
+        }
+        return fx;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        DestroyMountedEffect(fx);
+        return nullptr;
+    }
+}
+
+void CleanupChargeVisualState(ChargeVisualRuntime& vis) {
+    DestroyMountedEffect(vis.effectObj);
+    StopSoundPlayId(vis.chargePlayId);
+    StopSoundPlayId(vis.readyPlayId);
+    vis.modelPtr = nullptr;
+}
+
+void CleanupUnitChargeVisuals(const void* unit) {
+    if (!unit) return;
+    ChargeVisualRuntime detached{};
+    bool had = false;
+    AcquireSRWLockExclusive(&g_stateLock);
+    auto it = g_chargeVisuals.find(unit);
+    if (it != g_chargeVisuals.end()) {
+        detached = it->second;
+        g_chargeVisuals.erase(it);
+        had = true;
+    }
+    ReleaseSRWLockExclusive(&g_stateLock);
+    if (had) {
+        CleanupChargeVisualState(detached);
+    }
+}
+
+void ApplyChargeVisualDecision(const void* unit, std::uint32_t slotIndex,
+                               const combat_mechanics::HoldChargeRule* rule,
+                               const HoldTickDecision& decision) {
+    if (!unit || !rule) return;
+    if (!decision.visualStageChanged && !decision.playChargeSound &&
+        !decision.playReadySound && !decision.stopChargeSounds) {
+        return;
+    }
+
+    ChargeVisualRuntime prev{};
+    bool hadPrev = false;
+    AcquireSRWLockExclusive(&g_stateLock);
+    auto it = g_chargeVisuals.find(unit);
+    if (it != g_chargeVisuals.end()) {
+        prev = it->second;
+        if (decision.visualStage == ChargeVisualStage::None) {
+            g_chargeVisuals.erase(it);
+        }
+        hadPrev = true;
+    }
+    ReleaseSRWLockExclusive(&g_stateLock);
+
+    if (decision.stopChargeSounds && hadPrev) {
+        StopSoundPlayId(prev.chargePlayId);
+        StopSoundPlayId(prev.readyPlayId);
+    }
+    if (decision.visualStage == ChargeVisualStage::None) {
+        if (hadPrev) DestroyMountedEffect(prev.effectObj);
+        return;
+    }
+
+    if (decision.visualStageChanged) {
+        if (hadPrev) DestroyMountedEffect(prev.effectObj);
+        if (decision.visualStage == ChargeVisualStage::Ready) {
+            StopSoundPlayId(prev.chargePlayId);
+        }
+    }
+
+    if (decision.playChargeSound && rule->chargeSoundPath[0] != '\0') {
+        StopSoundPlayId(prev.chargePlayId);
+        prev.chargePlayId = PlaySoundPath(rule->chargeSoundPath);
+    }
+    if (decision.playReadySound && rule->readySoundPath[0] != '\0') {
+        StopSoundPlayId(prev.readyPlayId);
+        prev.readyPlayId = PlaySoundPath(rule->readySoundPath);
+    }
+
+    if (decision.visualStageChanged) {
+        void* modelPtr = nullptr;
+        __try {
+            modelPtr = ReadAt<void*>(unit, kUnitModelOffset);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            modelPtr = nullptr;
+        }
+        const char* fxPath = (decision.visualStage == ChargeVisualStage::Ready)
+            ? rule->readyEffectPath
+            : rule->chargingEffectPath;
+        if (modelPtr && fxPath && fxPath[0] != '\0' && rule->mountNodeName[0] != '\0') {
+            prev.effectObj = SpawnMountedEffect(modelPtr, fxPath, rule->mountNodeName, rule->chargeEffectScale);
+            prev.modelPtr = modelPtr;
+            prev.slotIndex = slotIndex;
+        }
+    }
+
+    AcquireSRWLockExclusive(&g_stateLock);
+    g_chargeVisuals[unit] = prev;
+    ReleaseSRWLockExclusive(&g_stateLock);
 }
 
 bool TryReadPosition(const void* actor, float outPos[3]) {
@@ -399,6 +706,25 @@ void SyncObservedUnitMechanics(std::uint8_t* unit) {
         return;
     }
 
+    if (local && (!alive || !modelPtr)) {
+        CleanupUnitChargeVisuals(unit);
+    } else if (local && alive) {
+        std::uint32_t activeSlot = 0;
+        bool slotChanged = !TryReadActiveAttackSlot(unit, activeSlot);
+        if (!slotChanged) {
+            AcquireSRWLockShared(&g_stateLock);
+            const auto vit = g_chargeVisuals.find(unit);
+            if (vit != g_chargeVisuals.end() &&
+                (vit->second.modelPtr != modelPtr || vit->second.slotIndex != activeSlot)) {
+                slotChanged = true;
+            }
+            ReleaseSRWLockShared(&g_stateLock);
+        }
+        if (slotChanged) {
+            CleanupUnitChargeVisuals(unit);
+        }
+    }
+
     if (const auto* lockRule = g_bundle.FindHpFormLock(unitId)) {
         AcquireSRWLockExclusive(&g_stateLock);
         HpFormLockState& lockState = g_hpLockStates[unit];
@@ -442,6 +768,9 @@ int __fastcall UnitOnHitDetour(void* unit, void* /*edx*/, void* hitMsg) {
     std::uint8_t rangeType = 0;
     std::uint8_t hitType = 0;
     const bool hasMsg = TryReadHitTypes(hitMsg, rangeType, hitType);
+    const std::uint8_t activeBeamPierce =
+        (tl_hitPierce.active && hasMsg && hitType == 3) ? tl_hitPierce.beamPiercePercent : 0u;
+    TryMergeHitMsgBeamPierce(hitMsg, activeBeamPierce);
     const int dmg = g_unitOnHitOrig(unit, hitMsg);
 
     std::uint32_t unitId = 0;
@@ -465,7 +794,7 @@ int __fastcall UnitOnHitDetour(void* unit, void* /*edx*/, void* hitMsg) {
         AcquireSRWLockExclusive(&g_stateLock);
         MantleClientState& state = g_mantleStates[unit];
         const bool wasHidden = state.nodesHidden;
-        ApplyMantleHitClient(state, mantleRules[0], hp, maxHp, alive, isBeam, rawDmg);
+        ApplyMantleHitClient(state, mantleRules[0], hp, maxHp, alive, isBeam, rawDmg, activeBeamPierce);
         if (modelPtr && (state.nodesHidden != wasHidden || state.lastModelPtr != modelPtr)) {
             state.lastModelPtr = modelPtr;
             shouldSyncNodes = true;
@@ -477,6 +806,66 @@ int __fastcall UnitOnHitDetour(void* unit, void* /*edx*/, void* hitMsg) {
         }
     }
     return dmg;
+}
+
+ActiveHitPierceContext ResolveHitPierceContext(std::uint32_t attackerUnitId, std::uint32_t weaponId) {
+    ActiveHitPierceContext ctx{};
+    if (weaponId == 0) return ctx;
+    const auto* rule = g_bundle.FindChargedPierce(attackerUnitId, weaponId);
+    if (!rule) return ctx;
+    ctx.active = true;
+    ctx.beamPiercePercent = rule->chargedBeamPiercePercent;
+    ctx.pierceShield = rule->chargedPierceShield != 0;
+    return ctx;
+}
+
+std::uint32_t GetUnitId(const void* unit);
+
+int __fastcall QueryHitDamageDetour(void* fsm, void* /*edx*/, const void* weaponDef, void* targetUnit,
+                                    char a3, std::uint32_t a4, std::uint32_t a5, float a6) {
+    ActiveHitPierceContext ctx{};
+    if (fsm && weaponDef) {
+        __try {
+            const auto* attackerUnit = ReadAt<const void*>(fsm, kFsmUnitOffset);
+            const std::uint32_t unitId = GetUnitId(attackerUnit);
+            const std::uint32_t weaponId = ReadAt<std::uint32_t>(weaponDef, 0);
+            ctx = ResolveHitPierceContext(unitId, weaponId);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            ctx = {};
+        }
+    }
+    const ActiveHitPierceContext prev = tl_hitPierce;
+    if (ctx.active) tl_hitPierce = ctx;
+    const int dmg = g_queryHitDamageOrig(fsm, weaponDef, targetUnit, a3, a4, a5, a6);
+    tl_hitPierce = prev;
+    return dmg;
+}
+
+std::uint8_t __fastcall IsShieldHitDetour(void* fsmOrCaller, void* /*edx*/, void* targetUnit, std::uint8_t hitType) {
+    if (tl_hitPierce.active && tl_hitPierce.pierceShield) {
+        return 0;
+    }
+    return g_isShieldHitOrig(fsmOrCaller, targetUnit, hitType);
+}
+
+void __fastcall ApplyBeamTargetHitDetour(void* fsm, void* /*edx*/, void* targetUnit, void* a2,
+                                         std::uint32_t a3, std::uint32_t a4, std::uint32_t a5, std::uint32_t a6) {
+    ActiveHitPierceContext ctx{};
+    if (fsm) {
+        __try {
+            const auto* attackerUnit = ReadAt<const void*>(fsm, kFsmUnitOffset);
+            const auto* weaponDef = ReadAt<const void*>(fsm, kFsmWeaponPtrOffset);
+            const std::uint32_t unitId = GetUnitId(attackerUnit);
+            const std::uint32_t weaponId = weaponDef ? ReadAt<std::uint32_t>(weaponDef, 0) : 0;
+            ctx = ResolveHitPierceContext(unitId, weaponId);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            ctx = {};
+        }
+    }
+    const ActiveHitPierceContext prev = tl_hitPierce;
+    if (ctx.active) tl_hitPierce = ctx;
+    g_applyBeamHitOrig(fsm, targetUnit, a2, a3, a4, a5, a6);
+    tl_hitPierce = prev;
 }
 
 void __fastcall FormSendDetour(void* move, void* /*edx*/, void* action) {
@@ -609,6 +998,7 @@ void __fastcall IdleUpdateDetour(void* fsm, void* /*edx*/, std::uint8_t* input) 
         AcquireSRWLockExclusive(&g_stateLock);
         g_fsmStates.erase(fsm);
         ReleaseSRWLockExclusive(&g_stateLock);
+        if (unit) CleanupUnitChargeVisuals(unit);
         g_idleUpdateOrig(fsm, input);
         return;
     }
@@ -621,6 +1011,7 @@ void __fastcall IdleUpdateDetour(void* fsm, void* /*edx*/, std::uint8_t* input) 
         AcquireSRWLockExclusive(&g_stateLock);
         g_fsmStates.erase(fsm);
         ReleaseSRWLockExclusive(&g_stateLock);
+        CleanupUnitChargeVisuals(unit);
         g_idleUpdateOrig(fsm, input);
         return;
     }
@@ -642,6 +1033,8 @@ void __fastcall IdleUpdateDetour(void* fsm, void* /*edx*/, std::uint8_t* input) 
         state, rule, unit, unitId, slotIndex, liveSlot,
         slotWeaponPtr, resolvedCharged, fsmIdle, ammo, pressEdge, held);
     ReleaseSRWLockExclusive(&g_stateLock);
+
+    ApplyChargeVisualDecision(unit, slotIndex, rule, decision);
 
     if (decision.swapWeapon && decision.swapTargetPtr) {
         WriteAt<const void*>(fsm, kFsmWeaponPtrOffset, decision.swapTargetPtr);
@@ -987,10 +1380,19 @@ HoldTickDecision StepHoldCharge(
     bool held) {
 
     HoldTickDecision decision{};
+    const auto clearVisualIfActive = [&]() {
+        if (state.visualStage != ChargeVisualStage::None) {
+            state.visualStage = ChargeVisualStage::None;
+            decision.visualStageChanged = true;
+            decision.visualStage = ChargeVisualStage::None;
+            decision.stopChargeSounds = true;
+        }
+    };
 
     if (!rule || !unit || !liveSlotPtr ||
         state.unit != unit || state.unitId != unitId ||
         state.slotIndex != slotIndex || state.liveSlotPtr != liveSlotPtr) {
+        clearVisualIfActive();
         state = {};
         if (!rule || !unit || !liveSlotPtr) return decision;
         state.unit = unit;
@@ -1012,6 +1414,7 @@ HoldTickDecision StepHoldCharge(
     }
 
     if (state.phase >= 2) {
+        clearVisualIfActive();
         if (!fsmIdle) {
             state.phase = 3;
             decision.maskInput = true;
@@ -1033,6 +1436,7 @@ HoldTickDecision StepHoldCharge(
     }
 
     if (!fsmIdle || ammo <= 0) {
+        clearVisualIfActive();
         if (state.phase == 1 && state.baseWeaponPtr && currentSlotWeaponPtr != state.baseWeaponPtr) {
             decision.swapWeapon = true;
             decision.swapTargetPtr = state.baseWeaponPtr;
@@ -1052,15 +1456,27 @@ HoldTickDecision StepHoldCharge(
         if (state.phase == 0) {
             state.phase = 1;
             state.holdUpdates = 0;
+            state.visualStage = ChargeVisualStage::Charging;
+            decision.visualStageChanged = true;
+            decision.visualStage = ChargeVisualStage::Charging;
+            decision.playChargeSound = true;
         }
         if (state.holdUpdates < rule->requiredHoldUpdates) {
             ++state.holdUpdates;
+        }
+        if (state.holdUpdates >= rule->requiredHoldUpdates &&
+            state.visualStage != ChargeVisualStage::Ready) {
+            state.visualStage = ChargeVisualStage::Ready;
+            decision.visualStageChanged = true;
+            decision.visualStage = ChargeVisualStage::Ready;
+            decision.playReadySound = true;
         }
         decision.maskInput = true;
         return decision;
     }
 
     if (state.phase == 1) {
+        clearVisualIfActive();
         const bool chargeComplete =
             state.holdUpdates >= rule->requiredHoldUpdates && state.chargedWeaponPtr != nullptr;
         const void* target = chargeComplete ? state.chargedWeaponPtr : state.baseWeaponPtr;
@@ -1134,6 +1550,17 @@ bool Attach(const SdgoApi* api, SdgoMod* mod,
     g_pilotIdLookup = reinterpret_cast<PilotIdLookupFn>(api->Symbol(mod, "unit_catalog.pilot_id_lookup"));
     g_modelFindNode = reinterpret_cast<ModelFindNodeFn>(api->Symbol(mod, "unit_catalog.model_find_node"));
     g_formSendSymbol = reinterpret_cast<FormSendFn>(api->Symbol(mod, "unit_catalog.form_send"));
+    g_getApp = reinterpret_cast<AppFn>(api->Symbol(mod, "game.app"));
+    g_opNew = reinterpret_cast<AllocFn>(api->Symbol(mod, "crt.operator_new"));
+    g_effectCtor = reinterpret_cast<EffectCtorFn>(api->Symbol(mod, "unit_catalog.effect_ctor"));
+    g_effectLoad = reinterpret_cast<EffectLoadFn>(api->Symbol(mod, "unit_catalog.effect_load"));
+    g_effectSetLoop = reinterpret_cast<EffectFlagFn>(api->Symbol(mod, "unit_catalog.effect_set_loop"));
+    g_effectSetPlay = reinterpret_cast<EffectFlagFn>(api->Symbol(mod, "unit_catalog.effect_set_play"));
+    g_modelAttachToBone = reinterpret_cast<ModelAttachToBoneFn>(api->Symbol(mod, "unit_catalog.model_attach_to_bone"));
+    g_sceneDetachParent = reinterpret_cast<SceneDetachParentFn>(api->Symbol(mod, "unit_catalog.scene_object_detach_parent"));
+    g_effectVtable = api->Symbol(mod, "unit_catalog.effect_vtable");
+    g_soundPlayDigital = reinterpret_cast<SoundPlayDigitalFn>(api->Symbol(mod, "unit_catalog.sound_play_digital"));
+    g_soundStopDigital = reinterpret_cast<SoundStopDigitalFn>(api->Symbol(mod, "unit_catalog.sound_stop_digital"));
 
     g_ammoDecCont[0] = api->Symbol(mod, "unit_catalog.ammo_dec_1_continue");
     g_ammoDecCont[1] = api->Symbol(mod, "unit_catalog.ammo_dec_2_continue");
@@ -1143,6 +1570,10 @@ bool Attach(const SdgoApi* api, SdgoMod* mod,
     if (!g_hasSkillFeature || !g_netSessionGet || !g_netSendPacket ||
         !g_unitListEnsure || !g_unitByPilotId || !g_pilotIdLookup ||
         !g_modelFindNode || !g_formSendSymbol ||
+        !g_getApp || !g_opNew || !g_effectCtor || !g_effectLoad ||
+        !g_effectSetLoop || !g_effectSetPlay || !g_modelAttachToBone ||
+        !g_sceneDetachParent || !g_effectVtable ||
+        !g_soundPlayDigital || !g_soundStopDigital ||
         !g_ammoDecCont[0] || !g_ammoDecCont[1] || !g_ammoDecCont[2] ||
         !g_createFangIndexCont) {
         api->Log(mod, SDGO_LOG_ERROR, "combat mechanics required client symbols missing");
@@ -1177,7 +1608,16 @@ bool Attach(const SdgoApi* api, SdgoMod* mod,
                       reinterpret_cast<void**>(&g_ntfStealFunnelOrig)) &&
         api->HookCode(mod, "unit_catalog.unit_on_hit",
                       reinterpret_cast<void*>(&UnitOnHitDetour),
-                      reinterpret_cast<void**>(&g_unitOnHitOrig));
+                      reinterpret_cast<void**>(&g_unitOnHitOrig)) &&
+        api->HookCode(mod, "unit_catalog.query_hit_damage",
+                      reinterpret_cast<void*>(&QueryHitDamageDetour),
+                      reinterpret_cast<void**>(&g_queryHitDamageOrig)) &&
+        api->HookCode(mod, "unit_catalog.is_shield_hit",
+                      reinterpret_cast<void*>(&IsShieldHitDetour),
+                      reinterpret_cast<void**>(&g_isShieldHitOrig)) &&
+        api->HookCode(mod, "unit_catalog.apply_beam_target_hit",
+                      reinterpret_cast<void*>(&ApplyBeamTargetHitDetour),
+                      reinterpret_cast<void**>(&g_applyBeamHitOrig));
     if (ok && hookFormSend && (!g_bundle.hpFormLockRules.empty() || scriptsNeedHooks)) {
         ok = api->HookCode(mod, "unit_catalog.form_send",
                            reinterpret_cast<void*>(&FormSendDetour),
@@ -1291,6 +1731,13 @@ std::uint32_t DesiredHpFormReturnTarget(
     return 0;
 }
 
+std::uint8_t ComputeEffectiveBeamPierce(std::uint8_t existingPiercePercent,
+                                       std::uint8_t rulePiercePercent) noexcept {
+    const std::uint8_t cappedExisting = (std::min)(static_cast<std::uint8_t>(100u), existingPiercePercent);
+    const std::uint8_t cappedRule = (std::min)(static_cast<std::uint8_t>(100u), rulePiercePercent);
+    return (std::max)(cappedExisting, cappedRule);
+}
+
 std::uint32_t ApplyMantleHitClient(
     MantleClientState& state,
     const combat_mechanics::AbcMantleRule* rule,
@@ -1298,7 +1745,8 @@ std::uint32_t ApplyMantleHitClient(
     std::int32_t maxHp,
     bool alive,
     bool isBeamWeapon,
-    std::uint32_t damage) {
+    std::uint32_t damage,
+    std::uint8_t beamPiercePercent) {
 
     if (!rule) return damage;
     const bool respawned =
@@ -1315,7 +1763,16 @@ std::uint32_t ApplyMantleHitClient(
     if (!alive || !isBeamWeapon || damage == 0 || state.remainingCapacity == 0) {
         return damage;
     }
-    const std::uint32_t absorbed = (std::min)(state.remainingCapacity, damage);
+    const std::uint8_t pierce = (std::min)(static_cast<std::uint8_t>(100u), beamPiercePercent);
+    if (pierce == 100u) {
+        return damage;
+    }
+    const std::uint32_t effectivePoolInput =
+        (pierce == 0u)
+            ? damage
+            : static_cast<std::uint32_t>(
+                  (static_cast<std::uint64_t>(damage) * static_cast<std::uint64_t>(100u - pierce) + 50ull) / 100ull);
+    const std::uint32_t absorbed = (std::min)(state.remainingCapacity, effectivePoolInput);
     state.remainingCapacity -= absorbed;
     if (state.remainingCapacity == 0) {
         state.nodesHidden = true;
@@ -1459,6 +1916,7 @@ void Tick() {
 
 void Forget(const void* unit) {
     if (!unit) return;
+    CleanupUnitChargeVisuals(unit);
     AcquireSRWLockExclusive(&g_stateLock);
     g_observedUnits.erase(static_cast<std::uint8_t*>(const_cast<void*>(unit)));
     g_hpLockStates.erase(unit);

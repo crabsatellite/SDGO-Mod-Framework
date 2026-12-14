@@ -36,6 +36,8 @@ const ICONS = {
   play: 'M7 4l13 8-13 8z',
   refresh: 'M20 11a8 8 0 1 0-2.3 5.7 M20 4v7h-7',
   search: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z M15.5 15.5L21 21',
+  encyclopedia: 'M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z M4 19.5V5.5 M9 8h7 M9 12h7',
+  pilots: 'M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4z M4 21v-2a6 6 0 0 1 12 0v2 M17 8l2 2 3-3',
 };
 
 export function icon(name, cls = 'ui-icon') {
