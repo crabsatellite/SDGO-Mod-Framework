@@ -1,0 +1,204 @@
+#include <array>
+#include <cassert>
+#include <cstdint>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "sdgo/capsule_multipull_protocol.h"
+
+namespace {
+
+using namespace sdgo::capsule_multipull;
+
+std::array<std::uint8_t, 16> SampleReqId(std::uint8_t seed) {
+    std::array<std::uint8_t, 16> id{};
+    for (std::size_t i = 0; i < id.size(); ++i) {
+        id[i] = static_cast<std::uint8_t>(seed + i + 1);
+    }
+    return id;
+}
+
+void TestCapabilityRoundtrip() {
+    CapabilityReply in{};
+    in.enabled = 1;
+    in.max_pull_count = 10;
+    in.allowed_mask = kCapabilityActivity | kCapabilityOrdinary | kCapabilityCoin | kCapabilityCollection;
+    in.max_dropbox_pending = 5000;
+
+    std::uint8_t buf[32]{};
+    std::uint32_t written = 0;
+    assert(wire::EncodeCapabilityReply(in, buf, sizeof(buf), &written));
+    assert(written == kCapabilityReplyBytes);
+
+    CapabilityReply out{};
+    assert(wire::DecodeCapabilityReply(buf, written, &out));
+    assert(out.enabled == 1);
+    assert(out.max_pull_count == 10);
+    assert(out.allowed_mask == in.allowed_mask);
+    assert(out.max_dropbox_pending == 5000);
+
+    // Reject truncated or corrupt versions.
+    assert(!wire::DecodeCapabilityReply(buf, written - 1, &out));
+    buf[0] = 99;
+    assert(!wire::DecodeCapabilityReply(buf, written, &out));
+}
+
+void TestDrawRequestRoundtripAndValidation() {
+    DrawRequest req{};
+    req.machine_kind = MachineKind::activity;
+    req.count = 10;
+    req.expected_currency = CurrencyType::coin;
+    req.machine_id = 9301;
+    req.expected_unit_price = 99;
+    req.request_id = SampleReqId(0x20);
+
+    std::uint8_t buf[64]{};
+    std::uint32_t written = 0;
+    assert(wire::EncodeDrawRequest(req, buf, sizeof(buf), &written));
+    assert(written == kDrawRequestBytes);
+
+    DrawRequest decoded{};
+    assert(wire::DecodeDrawRequest(buf, written, &decoded));
+    assert(decoded.machine_kind == MachineKind::activity);
+    assert(decoded.count == 10);
+    assert(decoded.expected_currency == CurrencyType::coin);
+    assert(decoded.machine_id == 9301);
+    assert(decoded.expected_unit_price == 99);
+    assert(decoded.request_id == req.request_id);
+
+    // Reject count == 0, count > 10, empty request_id, unknown machine kind.
+    DrawRequest bad = req;
+    bad.count = 0;
+    assert(!wire::EncodeDrawRequest(bad, buf, sizeof(buf), &written));
+    bad.count = 11;
+    assert(!wire::EncodeDrawRequest(bad, buf, sizeof(buf), &written));
+    bad = req;
+    bad.request_id.fill(0);
+    assert(!wire::EncodeDrawRequest(bad, buf, sizeof(buf), &written));
+
+    buf[2] = 11;
+    assert(!wire::DecodeDrawRequest(buf, kDrawRequestBytes, &decoded));
+    buf[2] = 10;
+    buf[1] = 99;
+    assert(!wire::DecodeDrawRequest(buf, kDrawRequestBytes, &decoded));
+}
+
+void TestTenItemDrawReplyAndVoucher() {
+    DrawReply reply{};
+    reply.flags = kFlagCollection;
+    reply.result_code = MultipullResult::ok;
+    reply.machine_kind = MachineKind::activity;
+    reply.currency_type = CurrencyType::gp;
+    reply.count = 10;
+    reply.machine_id = 990001;
+    reply.total_cost = 1000000;
+    reply.remaining_gp = 2500000;
+    reply.remaining_coin = 42;
+    reply.bonus_gp_granted = 30000;
+    reply.request_id = SampleReqId(0x55);
+
+    const char16_t* names[2] = {u"自由高达", u"G币礼券"};
+    for (std::size_t i = 0; i < 10; ++i) {
+        auto& item = reply.items[i];
+        item.serial = 2147483648ULL + i;
+        if (i == 9) {
+            item.item_category = kVoucherItemCategory;
+            item.unit_number = 0;
+            item.amount = 30000;
+            item.rank = 0;
+            item.delivery_kind = DeliveryKind::direct_gp;
+            item.serial = 0;
+            const char16_t* n = names[1];
+            item.name_code_units = static_cast<std::uint8_t>(std::char_traits<char16_t>::length(n));
+            std::memcpy(item.name.data(), n, item.name_code_units * sizeof(char16_t));
+        } else {
+            item.item_category = 1100000u + static_cast<std::uint32_t>(i);
+            item.unit_number = 24000u + static_cast<std::uint32_t>(i);
+            item.amount = 1;
+            item.rank = (i == 0) ? 4 : 3;
+            item.delivery_kind = DeliveryKind::dropbox;
+            item.item_flags = kItemFlagHighRank;
+            const char16_t* n = names[0];
+            item.name_code_units = static_cast<std::uint8_t>(std::char_traits<char16_t>::length(n));
+            std::memcpy(item.name.data(), n, item.name_code_units * sizeof(char16_t));
+        }
+    }
+
+    std::vector<std::uint8_t> buf(kMaxDrawReplyBytes);
+    std::uint32_t written = 0;
+    assert(wire::EncodeDrawReply(reply, buf.data(), buf.size(), &written));
+    assert(written == kMaxDrawReplyBytes);
+    assert(written <= sdgo::friend_unit_gift::kMaximumExtensionPayloadBytes);
+
+    DrawReply decoded{};
+    assert(wire::DecodeDrawReply(buf.data(), written, &decoded));
+    assert(decoded.count == 10);
+    assert(decoded.flags == kFlagCollection);
+    assert(decoded.total_cost == 1000000);
+    assert(decoded.remaining_gp == 2500000);
+    assert(decoded.remaining_coin == 42);
+    assert(decoded.bonus_gp_granted == 30000);
+    assert(decoded.items[0].serial == 2147483648ULL);
+    assert(decoded.items[0].rank == 4);
+    assert(decoded.items[9].delivery_kind == DeliveryKind::direct_gp);
+    assert(decoded.items[9].item_category == kVoucherItemCategory);
+    assert(decoded.items[9].amount == 30000);
+
+    // Truncated buffer rejected.
+    assert(!wire::DecodeDrawReply(buf.data(), written - 2, &decoded));
+
+    // Error reply has count == 0.
+    DrawReply err{};
+    err.result_code = MultipullResult::insufficient_gp;
+    err.machine_kind = MachineKind::ordinary;
+    err.currency_type = CurrencyType::gp;
+    err.count = 0;
+    err.machine_id = 101;
+    err.request_id = SampleReqId(0x99);
+    assert(wire::EncodeDrawReply(err, buf.data(), buf.size(), &written));
+    assert(written == kDrawReplyHeaderBytes);
+    assert(wire::DecodeDrawReply(buf.data(), written, &decoded));
+    assert(decoded.result_code == MultipullResult::insufficient_gp);
+    assert(decoded.count == 0);
+}
+
+void TestUiLayoutAndPriceMath() {
+    ThreeButtonRow row{};
+    assert(ComputeThreeButtonPlacement(260, 20, 180, 90, 26, 150, 90, &row));
+    assert(row.buy_w >= 40 && row.ten_w >= 40 && row.cancel_w >= 40);
+    assert(row.ten_x >= row.buy_x + row.buy_w);
+    assert(row.cancel_x >= row.ten_x + row.ten_w);
+    assert(row.cancel_x + row.cancel_w <= 260);
+
+    // Tight dialog fallback still keeps non-overlapping buttons >= 40px.
+    assert(ComputeThreeButtonPlacement(220, 10, 170, 80, 24, 130, 80, &row));
+    assert(row.ten_x >= row.buy_x + row.buy_w);
+    assert(row.cancel_x >= row.ten_x + row.ten_w);
+    assert(row.cancel_x + row.cancel_w <= 220);
+
+    // Reject impossibly narrow dialog.
+    assert(!ComputeThreeButtonPlacement(140, 10, 170, 50, 24, 80, 50, &row));
+
+    std::uint32_t total = 0;
+    std::uint32_t rem = 0;
+    bool sufficient = false;
+    assert(ComputeMultipullTotals(100000, 10, 1500000, &total, &sufficient, &rem));
+    assert(total == 1000000 && sufficient && rem == 500000);
+
+    assert(ComputeMultipullTotals(1200, 10, 11999, &total, &sufficient, &rem));
+    assert(total == 12000 && !sufficient && rem == 0);
+
+    // Overflow guard.
+    assert(!ComputeMultipullTotals(300000000u, 10, 0x7FFFFFFFu, &total, &sufficient, &rem));
+}
+
+} // namespace
+
+int main() {
+    TestCapabilityRoundtrip();
+    TestDrawRequestRoundtripAndValidation();
+    TestTenItemDrawReplyAndVoucher();
+    TestUiLayoutAndPriceMath();
+    return 0;
+}

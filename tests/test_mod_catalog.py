@@ -165,6 +165,24 @@ class CatalogTests(unittest.TestCase):
             "surface_decal_client", "surface_decal_server",
         }))
 
+    def test_capsule_multipull_closes_required_carrier_dependencies(self):
+        source = catalog.read_catalog(self.root)
+        selected = catalog.select_catalog(source, features=["capsule-multipull"])
+        non_fixes = {mod["id"] for mod in selected["mods"] if mod["category"] != "fixes"}
+        self.assertEqual(
+            non_fixes,
+            {
+                "capsule_multipull_client",
+                "capsule_multipull_server",
+                "friend_unit_gift_client",
+                "friend_unit_gift_server",
+            },
+        )
+        self.assertEqual(
+            {"capsule-multipull", "friend-unit-gift"},
+            {mod["feature"] for mod in selected["mods"] if mod["category"] != "fixes"},
+        )
+
     def test_required_dependency_closure_is_transitive_and_host_scoped(self):
         def mod(identity, feature, *, target="client", hosts=None, required=None):
             return {

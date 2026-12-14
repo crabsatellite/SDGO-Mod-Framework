@@ -170,9 +170,9 @@ jobs:
       - name: Native client data guards
         shell: pwsh
         run: |
-          cmake --build build --config Release --target native_data_guard_runtime_test native_material_guard_dll_test game_test_quiet_wait_room_test lobby_music_fix_dll_test hangar_preview_guard_dll_test special_target_guard_dll_test mission_script_timer_test waitroom_random_map_test mission_cutscene_fix_dll_test skill_lifecycle_fix_dll_test
+          cmake --build build --config Release --target native_data_guard_runtime_test native_material_guard_dll_test game_test_quiet_wait_room_test lobby_music_fix_dll_test hangar_preview_guard_dll_test special_target_guard_dll_test mission_script_timer_test waitroom_random_map_test mission_cutscene_fix_dll_test skill_lifecycle_fix_dll_test capsule_multipull_protocol_test
           if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
-          ctest --test-dir build -C Release -R '^(native_data_guard_actual_dll|native_material_guard_actual_dll|game_test_quiet_wait_room_offline|lobby_music_fix_actual_dll|lobby_music_fix_missing_file|hangar_preview_guard_actual_dll|special_target_guard_actual_dll|mission_script_timer|waitroom_random_map_policy|mission_cutscene_fix_actual_dll|skill_lifecycle_fix_actual_dll)$' --output-on-failure
+          ctest --test-dir build -C Release -R '^(native_data_guard_actual_dll|native_material_guard_actual_dll|game_test_quiet_wait_room_offline|lobby_music_fix_actual_dll|lobby_music_fix_missing_file|hangar_preview_guard_actual_dll|special_target_guard_actual_dll|mission_script_timer|waitroom_random_map_policy|mission_cutscene_fix_actual_dll|skill_lifecycle_fix_actual_dll|capsule_multipull_protocol_offline)$' --output-on-failure
           if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
       - name: Shop native owner calling convention
         shell: pwsh

@@ -822,6 +822,12 @@ sdgo_add_mod(server_net_safety SERVER DESCRIPTION "server network buffer pool an
 
 sdgo_add_mod(collection_capsule SERVER DESCRIPTION "never-acquired base-form capsule machine"
              SOURCES mods/collection_capsule/collection_capsule.cpp LIBS ole32 oleaut32 uuid FILES config.example.ini)
+sdgo_add_mod(capsule_multipull_server SERVER DESCRIPTION "atomic server multi-pull (10-pull) capsule extension"
+             SOURCES mods/capsule_multipull_server/capsule_multipull_server.cpp LIBS ole32 oleaut32 uuid)
+sdgo_add_mod(capsule_multipull_client DESCRIPTION "client 10-pull capsule button and results list"
+             SOURCES mods/capsule_multipull_client/capsule_multipull_client.cpp
+                     mods/capsule_multipull_client/multipull_ui.cpp
+             LIBS user32 bcrypt FILES symbols.fragment.ini)
 
 # Shared capsule resource provider, distributed inside the owner toolkit. The
 # generated player bundle uses one capsule_catalog instance for all machines.
@@ -1805,7 +1811,7 @@ if(BUILD_TESTING)
     set_tests_properties(friend_unit_gift_policy_offline PROPERTIES TIMEOUT 30)
     add_executable(friend_unit_gift_sql_emit tests/friend_unit_gift_sql_emit.cpp)
     sdgo_strict(friend_unit_gift_sql_emit)
-    foreach(gift_test IN ITEMS friend_unit_gift_protocol friend_unit_gift_client_model storage_extension_registry)
+    foreach(gift_test IN ITEMS friend_unit_gift_protocol friend_unit_gift_client_model storage_extension_registry capsule_multipull_protocol)
         add_executable(${gift_test}_test tests/${gift_test}_test.cpp)
         target_link_libraries(${gift_test}_test PRIVATE sdgo_api)
         sdgo_strict(${gift_test}_test)

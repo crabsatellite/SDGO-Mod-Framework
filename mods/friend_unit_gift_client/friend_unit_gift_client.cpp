@@ -105,6 +105,12 @@ void* g_extension_user = nullptr;
 Command g_extension_command = Command::hello;
 RequestId g_extension_request_id{};
 bool g_extension_pending = false;
+struct ExtensionTickListener {
+    sdgo::friend_unit_gift::ClientExtensionTickFn callback = nullptr;
+    void* user = nullptr;
+};
+std::array<ExtensionTickListener, 8> g_extension_ticks{};
+std::size_t g_extension_tick_count = 0;
 NativeInventorySync g_inventory_sync;
 NativeReplyQueue g_native_replies;
 NativeUnitDetailQueue g_native_details;
@@ -2642,6 +2648,11 @@ void CALLBACK Tick(HWND, UINT, UINT_PTR, DWORD) {
             }
         }
         RefreshAvailability();
+        for (std::size_t i = 0; i < g_extension_tick_count; ++i) {
+            if (g_extension_ticks[i].callback) {
+                g_extension_ticks[i].callback(g_extension_ticks[i].user);
+            }
+        }
         if (g_home_context_target && OpenHomeFriendContext(g_home_context_target))
             g_home_context_target=0;
     } __finally {
@@ -3238,6 +3249,33 @@ int __cdecl SdgoFriendUnitGiftClientExtensionSendV1(
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
+}
+
+extern "C" __declspec(dllexport)
+int __cdecl SdgoFriendUnitGiftClientQueueUnitSyncV1(std::uint64_t unit_uid) {
+    __try {
+        if (!unit_uid || !g_native_ready) return 0;
+        g_inventory_sync.SetSession(CurrentSessionKey());
+        return g_inventory_sync.QueueDetail(unit_uid) ? 1 : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+extern "C" __declspec(dllexport)
+int __cdecl SdgoFriendUnitGiftClientRegisterExtensionTickV1(
+    sdgo::friend_unit_gift::ClientExtensionTickFn callback,
+    void* user) {
+    if (!callback) return 0;
+    for (std::size_t i = 0; i < g_extension_tick_count; ++i) {
+        if (g_extension_ticks[i].callback == callback &&
+            g_extension_ticks[i].user == user) {
+            return 1;
+        }
+    }
+    if (g_extension_tick_count >= g_extension_ticks.size()) return 0;
+    g_extension_ticks[g_extension_tick_count++] = {callback, user};
+    return 1;
 }
 
 extern "C" __declspec(dllexport)

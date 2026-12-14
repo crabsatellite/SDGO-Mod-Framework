@@ -948,9 +948,20 @@ using ClientExtensionSendFn = int(__cdecl*)(
     void* user);
 // 0 transport not ready, 1 ready and idle, 2 ready with a request outstanding.
 using ClientExtensionStateFn = int(__cdecl*)();
+// Queue a native read-only owned-unit detail sync into the client hangar cache.
+using ClientQueueUnitSyncFn = int(__cdecl*)(std::uint64_t unit_uid);
+// Register a lightweight game-thread tick callback driven by the carrier's timer.
+using ClientExtensionTickFn = void(__cdecl*)(void* user);
+using ClientRegisterExtensionTickFn = int(__cdecl*)(
+    ClientExtensionTickFn callback,
+    void* user);
 #define SDGO_FRIEND_UNIT_GIFT_CLIENT_EXTENSION_SEND_EXPORT \
     "SdgoFriendUnitGiftClientExtensionSendV1"
 #define SDGO_FRIEND_UNIT_GIFT_CLIENT_EXTENSION_STATE_EXPORT \
     "SdgoFriendUnitGiftClientExtensionStateV1"
+#define SDGO_FRIEND_UNIT_GIFT_CLIENT_QUEUE_UNIT_SYNC_EXPORT \
+    "SdgoFriendUnitGiftClientQueueUnitSyncV1"
+#define SDGO_FRIEND_UNIT_GIFT_CLIENT_REGISTER_EXTENSION_TICK_EXPORT \
+    "SdgoFriendUnitGiftClientRegisterExtensionTickV1"
 
 } // namespace sdgo::friend_unit_gift
