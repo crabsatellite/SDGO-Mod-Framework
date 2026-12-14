@@ -4,6 +4,7 @@
 #include <unordered_map>
 #include "conditional_form_runtime.h"
 #include "combat_mechanics_runtime.h"
+#include "unit_scripts_runtime.h"
 
 namespace sdgo::conditional_forms {
 namespace {
@@ -298,7 +299,8 @@ void __fastcall Send(void* move, void*, void* action) {
     const std::uint32_t desiredReturn =
         knownActor ? sdgo::combat_mechanics_client::DesiredReturnForm(actor.unit, actor.current) : 0;
     const bool lockBlocked = knownActor && nativeTarget && desiredReturn != nativeTarget &&
-        sdgo::combat_mechanics_client::IsFormTransitionBlocked(actor.unit, actor.current, nativeTarget);
+        (sdgo::combat_mechanics_client::IsFormTransitionBlocked(actor.unit, actor.current, nativeTarget) ||
+         (!pending.target && !sdgo::unit_scripts_client::CanTransform(actor.unit, actor.current, nativeTarget, true)));
     _fxrstor(fp);
     SetLastError(error);
     if (lockBlocked) return;
@@ -339,7 +341,8 @@ int __cdecl RouteSite(Registers* registers, unsigned site) {
                 Read<std::uint32_t>(packet, 6) == actor.pilot && Read<std::uint32_t>(packet, 0xa) == target &&
                 ADeclaredEdge(actor, target)) {
                 const auto pending = Lookup(actor);
-                if (!actor.local || (pending.sent && pending.target == target)) {
+                if (!actor.local || (pending.sent && pending.target == target) ||
+                    sdgo::unit_scripts_client::HasUnitScript(actor.root, actor.current)) {
                     accepted = Save({actor, target, GetTickCount64(), actor.local, true}) ? 1 : 0;
                     if (accepted) api->Log(mod, SDGO_LOG_INFO, "unit form confirmed: root=%u current=%u target=%u object=%u",
                              actor.root, actor.current, target, actor.object);
@@ -406,6 +409,15 @@ Admission Queue(void* controller, bool automatic) {
     const auto target = Selected(actor, observation, now, *routes, automatic);
     if (!target || !Record(target, 2)) return Admission::refused;
     return Save({actor, target, now}) ? Admission::queued : Admission::refused;
+}
+
+bool QueueScriptedTarget(void* controller, std::uint32_t targetUnitId) {
+    if (!enabled || !controller || !targetUnitId) return false;
+    Actor actor;
+    if (!ReadActor(Owner(controller), actor) || !actor.local) return false;
+    if (!Current(actor) || Lookup(actor).target) return false;
+    if (!ADeclaredEdge(actor, targetUnitId) || !Record(targetUnitId, 2)) return false;
+    return Save({actor, targetUnitId, GetTickCount64()});
 }
 
 void Cancel(void* controller) {

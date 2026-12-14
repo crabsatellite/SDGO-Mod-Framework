@@ -43,6 +43,8 @@
     "presets/stage-rules.bin",
     "combat-mechanics.bin",
     "presets/combat-mechanics.bin",
+    "unit-scripts.bin",
+    "presets/unit-scripts.bin",
     "presets/resource-overlay.ini"
   ],
   "retirement": {

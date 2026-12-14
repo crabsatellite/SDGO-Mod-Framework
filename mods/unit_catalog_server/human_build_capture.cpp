@@ -1,5 +1,6 @@
 #include <windows.h>
 #include "human_build_capture.h"
+#include "unit_scripts_host.h"
 #include "sdgo/battle_human_unit_observer_provider.h"
 #include <algorithm>
 #include <vector>
@@ -37,7 +38,11 @@ struct HumanBuildCapture::Impl {
         if(stop){CloseHandle(stop);stop=nullptr;}
     }
     static void __cdecl Observe(const SdgoBattleHumanUnitEventV1* event,void* user) {
-        if(event)static_cast<Impl*>(user)->capture->observe(*event);
+        if(!event)return;
+        static_cast<Impl*>(user)->capture->observe(*event);
+        if(event->type==SDGO_BATTLE_HUMAN_UNIT_ROOM_RELEASED ||
+           event->type==SDGO_BATTLE_HUMAN_UNIT_ROOM_INVALIDATED)
+            NotifyServerScriptRoomReleased(event->room);
     }
     void Publish(std::uint32_t type,std::uint64_t sequence,const void* room,const void* source=nullptr,
                  const void* player=nullptr,std::uint8_t rule=0,std::uint8_t mode=0,int result=0) {

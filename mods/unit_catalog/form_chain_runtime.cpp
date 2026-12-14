@@ -31,6 +31,8 @@ constexpr std::uint32_t kUnitKind=2,kWeaponKind=10;
 
 using Swap=void(__fastcall*)(std::uint8_t*,void*);
 using Destroy=void(__fastcall*)(std::uint8_t*,void*);
+using AttachmentUpdate=std::uint8_t(__fastcall*)(std::uint8_t*,void*);
+using AttachmentRender=void(__fastcall*)(std::uint8_t*,void*,void*);
 using DeleteListNode=void(__cdecl*)(void*);
 using WeaponTables=void(__thiscall*)(void*);
 // CUnit::CreateModel(this, record, &model): thiscall on the battle unit (it reads this+0xD4).
@@ -43,6 +45,8 @@ const SdgoApi* g_api=nullptr;SdgoMod* g_mod=nullptr;
 const unit_catalog::Catalog* g_catalog=nullptr;
 GridData g_data=nullptr;GridFind g_find=nullptr;
 Swap g_swap=nullptr;Destroy g_destroy=nullptr;
+AttachmentUpdate g_attachmentUpdateOrig=nullptr;
+AttachmentRender g_attachmentRenderOrig=nullptr;
 WeaponTables g_weaponTables=nullptr;ModelCreate g_modelCreate=nullptr;
 const void* g_respawnSwapContinuation=nullptr;
 const void* g_attachmentUpdate=nullptr;
@@ -310,6 +314,32 @@ void ReconcileDormantModelEffects(std::uint8_t* model) {
     if (removed) g_api->Log(g_mod,SDGO_LOG_INFO,"unit form respawn unlinked %u destroyed effect references",removed);
 }
 
+std::uint8_t __fastcall OnAttachmentUpdate(std::uint8_t* owner, void* edx) {
+    static volatile LONG s_unlinkedLogged = 0;
+    if (owner && g_basePropVtable && g_deleteListNode) {
+        const unsigned removed = UnlinkDestroyedBoneEffects(owner, 4);
+        if (removed && InterlockedIncrement(&s_unlinkedLogged) <= 16 && g_api && g_mod) {
+            g_api->Log(g_mod, SDGO_LOG_INFO,
+                       "unit form chain: unlinked %u orphaned attachment effect(s) during live model update",
+                       removed);
+        }
+    }
+    return g_attachmentUpdateOrig(owner, edx);
+}
+
+void __fastcall OnAttachmentRender(std::uint8_t* owner, void* edx, void* arg) {
+    static volatile LONG s_renderUnlinked = 0;
+    if (owner && g_basePropVtable && g_deleteListNode) {
+        const unsigned removed = UnlinkDestroyedBoneEffects(owner, 4);
+        if (removed && InterlockedIncrement(&s_renderUnlinked) <= 16 && g_api && g_mod) {
+            g_api->Log(g_mod, SDGO_LOG_INFO,
+                       "unit form chain: unlinked %u orphaned attachment effect(s) during live model render",
+                       removed);
+        }
+    }
+    g_attachmentRenderOrig(owner, edx, arg);
+}
+
 bool RestoreRespawnPair(std::uint8_t* unit, void* edx) {
     RespawnPair pair;
     if (!ReadRespawnPair(unit,pair)) return false;
@@ -381,12 +411,16 @@ void __fastcall OnSwap(std::uint8_t* unit,void* edx){
         g_api->Log(g_mod, SDGO_LOG_ERROR, "unit form confirmed target %u could not be bound to the native pair", confirmed);
         return;
     }
+    ReconcileDormantModelEffects(Read<std::uint8_t*>(unit, kCurrentModel));
     ReconcileDormantModelEffects(Read<std::uint8_t*>(unit, kAlternateModel));
     g_swap(unit,edx);
     conditional_forms::Commit(unit, confirmed);
     g_api->Log(g_mod,SDGO_LOG_INFO,"unit form chain: swap returned unit=%p current=%p alternate=%p trans=%u",unit,
                Read<void*>(unit,kCurrentRecord),Read<void*>(unit,kAlternateRecord),static_cast<unsigned>(Read<std::uint8_t>(unit,kTransform)));
     if(NormalizeAfterEntryHop(unit)){
+        EnterCriticalSection(&g_lock);
+        (*g_chains)[unit];
+        LeaveCriticalSection(&g_lock);
         InterlockedIncrement64(&g_normalized);
         g_api->Log(g_mod,SDGO_LOG_INFO,"unit form chain: entry hop landed on a pair form; the pair form is now the base form");
     }
@@ -464,6 +498,41 @@ void __fastcall OnDestroy(std::uint8_t* unit,void* edx){
 
 bool Enabled() { return g_installed; }
 
+void OnActorUpdate(std::uint8_t* unit) {
+    if (!g_installed || !unit || !g_chains) return;
+    bool tracked = false;
+    EnterCriticalSection(&g_lock);
+    tracked = (g_chains->find(unit) != g_chains->end());
+    LeaveCriticalSection(&g_lock);
+    if (!tracked) return;
+    __try {
+        const bool dead = Read<std::uint8_t>(unit, 0x1C) != 0 || Read<std::int32_t>(unit, 0x38) <= 0;
+        if (!dead || Read<std::uint8_t>(unit, kTransform) != 0) return;
+        DeckSnapshot deck;
+        if (!ReadDeck(unit, &deck)) return;
+        const auto* current = Read<const std::uint8_t*>(unit, kCurrentRecord);
+        const auto* root = Read<const std::uint8_t*>(deck.entry, 0);
+        if (current && root && current != root) {
+            Write<std::uint8_t>(unit, kTransform, 1);
+            if (g_api && g_mod) {
+                g_api->Log(g_mod, SDGO_LOG_INFO,
+                           "unit form chain: re-armed respawn restore on death for entry-hop actor (current=%u root=%u)",
+                           Read<std::uint32_t>(current, 0), Read<std::uint32_t>(root, 0));
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+void TickTrackedActors() {
+    if (!g_installed || !g_chains) return;
+    std::vector<std::uint8_t*> units;
+    EnterCriticalSection(&g_lock);
+    for (const auto& kv : *g_chains) units.push_back(kv.first);
+    LeaveCriticalSection(&g_lock);
+    for (auto* unit : units) OnActorUpdate(unit);
+}
+
 bool Attach(const SdgoApi* api,SdgoMod* mod,const unit_catalog::Catalog& catalog,GridData data,GridFind find){
     if(!api->SettingInt(mod,"FormChains",1))return true;
     g_api=api;g_mod=mod;g_catalog=&catalog;g_data=data;g_find=find;
@@ -482,6 +551,18 @@ bool Attach(const SdgoApi* api,SdgoMod* mod,const unit_catalog::Catalog& catalog
     if(!api->HookCode(mod,"unit_catalog.unit_transform_swap",reinterpret_cast<void*>(&OnSwap),reinterpret_cast<void**>(&g_swap))||
        !api->HookCode(mod,"unit_catalog.unit_destroy",reinterpret_cast<void*>(&OnDestroy),reinterpret_cast<void**>(&g_destroy))){
         api->Log(mod,SDGO_LOG_ERROR,"unit form chain hooks were refused");return false;
+    }
+    if(g_attachmentUpdate && g_basePropVtable && g_deleteListNode) {
+        if(!api->HookCode(mod,"unit_catalog.model_attachment_update",
+                          reinterpret_cast<void*>(&OnAttachmentUpdate),
+                          reinterpret_cast<void**>(&g_attachmentUpdateOrig))) {
+            api->Log(mod,SDGO_LOG_WARN,"unit form chain live attachment guard could not be installed");
+        }
+        if(!api->HookCode(mod,"unit_catalog.model_attachment_render",
+                          reinterpret_cast<void*>(&OnAttachmentRender),
+                          reinterpret_cast<void**>(&g_attachmentRenderOrig))) {
+            api->Log(mod,SDGO_LOG_WARN,"unit form chain live attachment render guard could not be installed");
+        }
     }
     g_installed=true;
     api->Log(mod,SDGO_LOG_INFO,"unit form chains: directed model cache and lifecycle rebase installed");

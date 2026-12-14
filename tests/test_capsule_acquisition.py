@@ -139,6 +139,20 @@ class CapsuleAcquisitionTests(unittest.TestCase):
             path.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
             with self.assertRaisesRegex(ValueError, 'checksum'):
                 hints.imported_item_rows(root)
+            path.write_bytes(raw)
+            preset_path = root / 'sdgo/mods/unit_catalog/presets/catalog.bin'
+            preset_path.parent.mkdir(parents=True)
+            preset_raw = native_catalog([(34, 1119002, item(1119002, 30002))])
+            preset_path.write_bytes(preset_raw)
+            both_rows, both_sha = hints.imported_item_rows(root)
+            self.assertEqual(len(both_rows), 2)
+            self.assertEqual(both_sha, hints.imported_catalog_digest(root))
+            self.assertNotEqual(both_sha, sha)
+            encoded_meta = hints.encode(
+                {'activity_machines': [activity(9401, 1119001), activity(9501, 1119002)]},
+                both_rows,
+            )[1]
+            self.assertEqual([e['unit_id'] for e in encoded_meta['entries']], [30001, 30002])
 
     def test_real_runtime_decoder_applies_hints_and_rejects_modified_bytes(self):
         with tempfile.TemporaryDirectory() as folder:

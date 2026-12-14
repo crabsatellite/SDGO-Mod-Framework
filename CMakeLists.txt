@@ -37,6 +37,40 @@ add_library(minhook STATIC
 )
 target_include_directories(minhook PUBLIC third_party/minhook/include)
 
+add_library(sdgo_lua STATIC
+    third_party/lua/src/lapi.c
+    third_party/lua/src/lauxlib.c
+    third_party/lua/src/lbaselib.c
+    third_party/lua/src/lcode.c
+    third_party/lua/src/lctype.c
+    third_party/lua/src/ldebug.c
+    third_party/lua/src/ldo.c
+    third_party/lua/src/ldump.c
+    third_party/lua/src/lfunc.c
+    third_party/lua/src/lgc.c
+    third_party/lua/src/llex.c
+    third_party/lua/src/lmathlib.c
+    third_party/lua/src/lmem.c
+    third_party/lua/src/lobject.c
+    third_party/lua/src/lopcodes.c
+    third_party/lua/src/lparser.c
+    third_party/lua/src/lstate.c
+    third_party/lua/src/lstring.c
+    third_party/lua/src/lstrlib.c
+    third_party/lua/src/ltable.c
+    third_party/lua/src/ltablib.c
+    third_party/lua/src/ltm.c
+    third_party/lua/src/lundump.c
+    third_party/lua/src/lutf8lib.c
+    third_party/lua/src/lvm.c
+    third_party/lua/src/lzio.c
+)
+target_include_directories(sdgo_lua PUBLIC third_party/lua/src)
+if(MSVC)
+    target_compile_options(sdgo_lua PRIVATE /W3 /wd4244 /wd4324 /wd4334)
+    target_compile_definitions(sdgo_lua PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+
 add_library(sdgo_api INTERFACE)
 target_include_directories(sdgo_api INTERFACE include)
 
@@ -194,6 +228,9 @@ sdgo_stage(sdgo_core "server/sdgo")
 add_library(sdgo_script_registration STATIC core/script_registration.cpp core/native_script_registration.cpp)
 target_link_libraries(sdgo_script_registration PUBLIC sdgo_api bcrypt)
 sdgo_strict(sdgo_script_registration)
+add_library(sdgo_unit_scripts STATIC core/unit_script_vm.cpp)
+target_link_libraries(sdgo_unit_scripts PUBLIC sdgo_api PRIVATE sdgo_lua)
+sdgo_strict(sdgo_unit_scripts)
 add_library(sdgo_resource_bindings STATIC core/resource_bindings.cpp core/native_resource_bindings.cpp)
 target_link_libraries(sdgo_resource_bindings PUBLIC sdgo_api sdgo_script_registration)
 sdgo_strict(sdgo_resource_bindings)
@@ -463,10 +500,11 @@ sdgo_add_mod(unit_catalog DESCRIPTION "confirmed unit family content"
                      mods/unit_catalog/form_chain_runtime.cpp
                      mods/unit_catalog/conditional_form_runtime.cpp
                      mods/unit_catalog/combat_mechanics_runtime.cpp
+                     mods/unit_catalog/unit_scripts_runtime.cpp
                      mods/unit_catalog/stage_runtime.cpp
                      support/native_resource_overlay/native_resource_overlay.cpp
                      support/native_resource_overlay/native_resource_overlay.def
-             FILES symbols.fragment.ini default-presets.json LIBS sdgo_script_registration sdgo_unit_form_graph)
+             FILES symbols.fragment.ini default-presets.json LIBS sdgo_script_registration sdgo_unit_form_graph sdgo_unit_scripts)
 sdgo_add_mod(resource_worker DESCRIPTION "64-bit live resource worker bridge"
              SOURCES mods/resource_worker/resource_worker.cpp mods/resource_worker/resource_worker.def)
 target_link_libraries(resource_worker PRIVATE ole32)
@@ -579,9 +617,9 @@ if(BUILD_TESTING)
              COMMAND map_boundary_server_dll_test $<TARGET_FILE:map_catalog_server>)
 endif()
 sdgo_add_mod(unit_catalog_server SERVER DESCRIPTION "owned imported-unit runtime bindings"
-             SOURCES mods/unit_catalog_server/server.cpp mods/unit_catalog_server/human_build_capture.cpp mods/unit_catalog_server/native_form_gate.cpp mods/unit_catalog_server/combat_mechanics_gate.cpp
+             SOURCES mods/unit_catalog_server/server.cpp mods/unit_catalog_server/human_build_capture.cpp mods/unit_catalog_server/native_form_gate.cpp mods/unit_catalog_server/combat_mechanics_gate.cpp mods/unit_catalog_server/unit_scripts_host.cpp
              FILES symbols.fragment.ini LIBS sdgo_skill_identity sdgo_human_unit_capture sdgo_unit_form_preflight
-                                             sdgo_unit_form_composition sdgo_native_unit_form_commit)
+                                             sdgo_unit_form_composition sdgo_native_unit_form_commit sdgo_unit_scripts)
 
 sdgo_add_mod(shop_labels DESCRIPTION "shop rental and Unicode labels" SOURCES mods/shop_labels/shop_labels.cpp FILES display.example.ini)
 sdgo_add_mod(shop_localization DESCRIPTION "Chinese shop localization" SOURCES mods/shop_localization/shop_localization.cpp mods/shop_localization/shop_search.cpp mods/shop_localization/unit_name_display.cpp FILES zh-CN.ini symbols.fragment.ini LIBS user32)
@@ -2391,10 +2429,10 @@ if(BUILD_TESTING)
     # Test build of the server Mod with the same protocol-defined form composition as the shipped one.
     add_library(unit_catalog_server_form_test SHARED EXCLUDE_FROM_ALL mods/unit_catalog_server/server.cpp
         mods/unit_catalog_server/human_build_capture.cpp mods/unit_catalog_server/native_form_gate.cpp
-        mods/unit_catalog_server/combat_mechanics_gate.cpp)
+        mods/unit_catalog_server/combat_mechanics_gate.cpp mods/unit_catalog_server/unit_scripts_host.cpp)
     target_compile_definitions(unit_catalog_server_form_test PRIVATE SDGO_TEST_NATIVE_FORM_REBIND=1)
     target_link_libraries(unit_catalog_server_form_test PRIVATE sdgo_skill_identity sdgo_human_unit_capture
-        sdgo_unit_form_preflight sdgo_unit_form_composition sdgo_native_unit_form_commit)
+        sdgo_unit_form_preflight sdgo_unit_form_composition sdgo_native_unit_form_commit sdgo_unit_scripts)
     sdgo_strict(unit_catalog_server_form_test)
     add_library(native_unit_transform_context_probe SHARED tests/native_unit_transform_context_probe.cpp)
     target_link_libraries(native_unit_transform_context_probe PRIVATE sdgo_native_unit_transform_context)
@@ -2444,6 +2482,13 @@ if(BUILD_TESTING)
     target_link_libraries(unit_combat_mechanics_test PRIVATE sdgo_api)
     sdgo_strict(unit_combat_mechanics_test)
     add_test(NAME unit_combat_mechanics_test COMMAND unit_combat_mechanics_test)
+    add_executable(unit_scripts_test tests/unit_scripts_test.cpp)
+    target_link_libraries(unit_scripts_test PRIVATE sdgo_unit_scripts)
+    sdgo_strict(unit_scripts_test)
+    add_test(NAME unit_scripts_test COMMAND unit_scripts_test)
+    add_test(NAME unit_scripts_offline COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover
+        -s "${CMAKE_CURRENT_SOURCE_DIR}/tests" -p "test_unit_scripts.py" -v)
+    set_tests_properties(unit_scripts_offline PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" TIMEOUT 60)
     add_executable(native_unit_form_commit_test tests/native_unit_form_commit_test.cpp)
     target_link_libraries(native_unit_form_commit_test PRIVATE sdgo_native_unit_form_commit)
     sdgo_strict(native_unit_form_commit_test)

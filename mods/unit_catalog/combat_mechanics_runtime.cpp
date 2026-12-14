@@ -26,7 +26,7 @@ using FangInitFn = int(__thiscall*)(void* fang, void* initData);
 using FangDestroyFn = void*(__thiscall*)(void* fang);
 using HasSkillFeatureFn = std::uint8_t(__thiscall*)(void* unit, std::uint8_t feature);
 using NetSessionGetFn = void*(__cdecl*)();
-using NetSendPacketFn = int(__thiscall*)(void* socketObj, const void* data, int size, int flags);
+using NetSendPacketFn = int(__thiscall*)(void* session, void* socketObj, const void* data, int size, int flags);
 using UnitListEnsureFn = void*(__cdecl*)();
 using UnitByPilotIdFn = void*(__cdecl*)(std::uint32_t pilotId);
 using PilotIdLookupFn = std::uint32_t(__thiscall*)(void* playerManager, std::uint32_t slotOrId);
@@ -119,6 +119,7 @@ GridFind g_gridFind = nullptr;
 CombatMechanicsBundle g_bundle;
 bool g_enabled = false;
 bool g_hooksInstalled = false;
+ClientScriptHooks g_scriptHooks{};
 
 IdleUpdateFn g_idleUpdateOrig = nullptr;
 void* g_attackStartOrig = nullptr;
@@ -486,7 +487,8 @@ void __fastcall FormSendDetour(void* move, void* /*edx*/, void* action) {
     if (TryReadFormSendOwner(move, unit, currentId, nativeTarget, local) &&
         local && nativeTarget != 0 &&
         DesiredReturnForm(unit, currentId) != nativeTarget &&
-        IsFormTransitionBlocked(unit, currentId, nativeTarget)) {
+        (IsFormTransitionBlocked(unit, currentId, nativeTarget) ||
+         (g_scriptHooks.canTransform && !g_scriptHooks.canTransform(unit, currentId, nativeTarget, true)))) {
         return;
     }
     g_formSendOrig(move, action);
@@ -582,7 +584,7 @@ void TrySendFangStealPacket(std::uint8_t* fang, std::uint8_t* stealerUnit, std::
     const std::int32_t bytes = ReadAt<std::int32_t>(session, 0x5C);
     WriteAt<std::int32_t>(session, 0x58, count + 1);
     WriteAt<std::int32_t>(session, 0x5C, bytes + static_cast<std::int32_t>(sizeof(pkt)));
-    g_netSendPacket(socketObj, &pkt, static_cast<int>(sizeof(pkt)), 0);
+    g_netSendPacket(session, socketObj, &pkt, static_cast<int>(sizeof(pkt)), 0);
 }
 
 void __fastcall IdleUpdateDetour(void* fsm, void* /*edx*/, std::uint8_t* input) {
@@ -596,6 +598,7 @@ void __fastcall IdleUpdateDetour(void* fsm, void* /*edx*/, std::uint8_t* input) 
         AcquireSRWLockExclusive(&g_stateLock);
         g_observedUnits.insert(unit);
         ReleaseSRWLockExclusive(&g_stateLock);
+        if (g_scriptHooks.observeUnit) g_scriptHooks.observeUnit(unit);
         SyncObservedUnitMechanics(unit);
     }
 
@@ -678,6 +681,9 @@ bool __cdecl ShouldAllowAttackStart(void* fsm) {
         const void* fsmWeapon = ReadAt<const void*>(fsm, kFsmWeaponPtrOffset);
         const std::uint32_t weaponId = fsmWeapon ? ReadAt<std::uint32_t>(fsmWeapon, 0) : 0;
 
+        if (g_scriptHooks.isSlotBlocked && g_scriptHooks.isSlotBlocked(unit, slotIndex)) {
+            return false;
+        }
         if (const auto* fangRule = g_bundle.FindFangVolley(unitId, weaponId)) {
             if (fangRule->blockRelaunchWhileActive != 0 && HasActiveFangInSlot(unit, slotIndex)) {
                 return false;
@@ -1080,6 +1086,10 @@ std::uint32_t NextFangVolleyIndex(HoldChargeState& state, std::uint32_t volleyCo
     return idx;
 }
 
+void SetClientScriptHooks(const ClientScriptHooks& hooks) noexcept {
+    g_scriptHooks = hooks;
+}
+
 bool Attach(const SdgoApi* api, SdgoMod* mod,
             const std::wstring& primaryDir, std::uint32_t primaryCatalogHash,
             const std::wstring& presetDir, std::uint32_t presetCatalogHash,
@@ -1103,7 +1113,11 @@ bool Attach(const SdgoApi* api, SdgoMod* mod,
     if (hasPrimary) AppendBundleRules(primaryBundle, g_bundle);
     if (hasPreset) AppendBundleRules(presetBundle, g_bundle);
 
-    if (g_bundle.Empty()) return true;
+    const bool scriptsNeedHooks =
+        g_scriptHooks.observeUnit != nullptr ||
+        g_scriptHooks.isSlotBlocked != nullptr ||
+        g_scriptHooks.canTransform != nullptr;
+    if (g_bundle.Empty() && !scriptsNeedHooks) return true;
     g_enabled = true;
 
     if (!api || !api->host_base) return true;
@@ -1164,7 +1178,7 @@ bool Attach(const SdgoApi* api, SdgoMod* mod,
         api->HookCode(mod, "unit_catalog.unit_on_hit",
                       reinterpret_cast<void*>(&UnitOnHitDetour),
                       reinterpret_cast<void**>(&g_unitOnHitOrig));
-    if (ok && hookFormSend && !g_bundle.hpFormLockRules.empty()) {
+    if (ok && hookFormSend && (!g_bundle.hpFormLockRules.empty() || scriptsNeedHooks)) {
         ok = api->HookCode(mod, "unit_catalog.form_send",
                            reinterpret_cast<void*>(&FormSendDetour),
                            reinterpret_cast<void**>(&g_formSendOrig));

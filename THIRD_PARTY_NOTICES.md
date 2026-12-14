@@ -35,3 +35,13 @@ vendored unmodified in `third_party/minhook`.
 
 The full license text is `third_party/minhook/LICENSE.txt` (in the release package:
 `licenses/MinHook-LICENSE.txt`).
+
+## Lua 5.4.7
+
+Sandboxed custom unit scripts in `unit_catalog.dll` and `unit_catalog_server.dll`
+embed the pure core subset of Lua 5.4.7 (https://www.lua.org/), vendored in
+`third_party/lua` without `io`, `os`, `package`, `debug`, or `coroutine` standard libraries.
+
+* Lua 5.4.7: Copyright (C) 1994-2024 Lua.org, PUC-Rio. MIT License.
+
+The full license text is `third_party/lua/LICENSE.txt`.

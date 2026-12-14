@@ -111,6 +111,15 @@ std::uint32_t ApplyMantleHitClient(
     bool isBeamWeapon,
     std::uint32_t damage);
 
+struct ClientScriptHooks {
+    void (*observeUnit)(std::uint8_t* unit) = nullptr;
+    bool (*isSlotBlocked)(std::uint8_t* unit, std::uint32_t slotIndexZeroBased) = nullptr;
+    bool (*canTransform)(std::uint8_t* unit, std::uint32_t fromUnitId,
+                         std::uint32_t toUnitId, bool isManual) = nullptr;
+};
+
+void SetClientScriptHooks(const ClientScriptHooks& hooks) noexcept;
+
 bool Attach(const SdgoApi* api, SdgoMod* mod,
             const std::wstring& primaryDir, std::uint32_t primaryCatalogHash,
             const std::wstring& presetDir, std::uint32_t presetCatalogHash,

@@ -51,6 +51,32 @@
 #include "sdgo/mission_ai_lifecycle.h"
 
 static SdgoMissionServerLifecycleV1* g_missionLifecycle = nullptr;
+static SdgoBattleServerObserverV1* g_battleObserver = nullptr;
+
+static bool BattleServerObserverSupported(const SdgoBattleServerObserverV1* observer)
+{
+    return observer && observer->version == 1 && observer->size >= sizeof(*observer) &&
+           observer->tick != nullptr && observer->end != nullptr &&
+           observer->accepted_damage_after != nullptr;
+}
+
+static const SdgoBattleServerObserverV1* ActiveBattleServerObserver()
+{
+    return reinterpret_cast<const SdgoBattleServerObserverV1*>(
+        InterlockedCompareExchangePointer(
+            reinterpret_cast<void* volatile*>(&g_battleObserver),
+            nullptr, nullptr));
+}
+
+extern "C" __declspec(dllexport) int __cdecl SdgoPvpAiRegisterBattleObserverV1(
+    const SdgoBattleServerObserverV1* observer)
+{
+    if (!BattleServerObserverSupported(observer)) return 0;
+    auto previous = InterlockedCompareExchangePointer(
+        reinterpret_cast<void* volatile*>(&g_battleObserver),
+        const_cast<SdgoBattleServerObserverV1*>(observer), nullptr);
+    return previous == nullptr || previous == observer;
+}
 
 static bool MissionServerLifecycleSupported(
     const SdgoMissionServerLifecycleV1* hooks)
@@ -2337,6 +2363,10 @@ namespace
         int result = g_roomTick(room, now);
         if (room && g_missionLifecycle)
             g_missionLifecycle->tick(room, now);
+        if (room) {
+            if (const auto* observer = ActiveBattleServerObserver())
+                observer->tick(room, now);
+        }
         if (room && !GuardedRespawn(room, now))
             g_api->Log(g_mod, SDGO_LOG_ERROR, "exception while respawning AI pilots");
         if (room)
@@ -2397,11 +2427,19 @@ namespace
         int targetSlot = -1;
         uint32_t hpBefore = 0;
         uint8_t* targetUnit = nullptr;
-        if (room && (targetPilotId & kAiPilotBit)) {
-            targetSlot = FindPilotSlot(room, targetPilotId);
-            if (targetSlot >= 0) {
-                targetUnit = SlotUnit(room, targetSlot);
-                hpBefore = *reinterpret_cast<uint32_t*>(targetUnit + kUnitHp);
+        int anyTargetSlot = -1;
+        uint32_t anyHpBefore = 0;
+        uint8_t* anyTargetUnit = nullptr;
+        if (room && targetPilotId != 0) {
+            anyTargetSlot = FindPilotSlot(room, targetPilotId);
+            if (anyTargetSlot >= 0) {
+                anyTargetUnit = SlotUnit(room, anyTargetSlot);
+                anyHpBefore = *reinterpret_cast<uint32_t*>(anyTargetUnit + kUnitHp);
+                if (targetPilotId & kAiPilotBit) {
+                    targetSlot = anyTargetSlot;
+                    targetUnit = anyTargetUnit;
+                    hpBefore = anyHpBefore;
+                }
             }
         }
         if (room && (room[kRoomMode] == 5 || room[kRoomMode] == 8 ||
@@ -2449,6 +2487,15 @@ namespace
                 *reinterpret_cast<uint32_t*>(targetUnit + kUnitHp);
             RecordAcceptedDamage(room, targetSlot, now, attackerPilot, weapon,
                                  hpBefore, hpAfter);
+        }
+        if (room && anyTargetUnit) {
+            if (const auto* observer = ActiveBattleServerObserver()) {
+                const uint32_t anyHpAfter =
+                    *reinterpret_cast<uint32_t*>(anyTargetUnit + kUnitHp);
+                observer->accepted_damage_after(
+                    room, now, attackerSlot, attackerPilot, weapon,
+                    targetPilotId, anyHpBefore, anyHpAfter);
+            }
         }
         return result;
     }
@@ -2650,6 +2697,10 @@ namespace
             g_api->Log(g_mod, SDGO_LOG_ERROR, "exception while removing the AI pilots at battle end");
         if (room && g_missionLifecycle)
             g_missionLifecycle->end(room);
+        if (room) {
+            if (const auto* observer = ActiveBattleServerObserver())
+                observer->end(room);
+        }
         if (copied) {
             __try {
                 g_api->Log(g_mod,SDGO_LOG_INFO,

@@ -11,6 +11,7 @@ bool Attach(const SdgoApi*, SdgoMod*, const unit_forms::GraphBindings&,
             unit_form_chain::GridData, unit_form_chain::GridFind);
 bool Enabled();
 Admission Queue(void* controller, bool automatic);
+bool QueueScriptedTarget(void* controller, std::uint32_t targetUnitId);
 void Cancel(void* controller);
 std::uint32_t AcknowledgedTarget(std::uint8_t* unit);
 bool HasDeclaredRoute(const std::uint8_t* unit, std::uint32_t from, std::uint32_t to);

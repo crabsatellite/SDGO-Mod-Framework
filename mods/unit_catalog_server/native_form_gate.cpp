@@ -5,6 +5,7 @@
 #include <tuple>
 #include "native_form_gate.h"
 #include "combat_mechanics_gate.h"
+#include "unit_scripts_host.h"
 #include "sdgo/native_unit_form_composition.h"
 #include "sdgo/native_unit_form_commit.h"
 
@@ -261,6 +262,22 @@ int __cdecl Evaluate(const Registers* registers) {
                 "blocked native form transform root=%lu target=%lu due to HP form lock",
                 static_cast<unsigned long>(frame.root),static_cast<unsigned long>(frame.target));
         }
+        else if([&](){
+            std::uint32_t activeIdx = 0, curUnit = 0;
+            __try {
+                const auto* s = static_cast<const std::uint8_t*>(frame.slot);
+                activeIdx = Read32(s + 0x60);
+                if (activeIdx <= 1) curUnit = Read32(s + 0x64u + activeIdx * 0x2F0u);
+            } __except (EXCEPTION_EXECUTE_HANDLER) { curUnit = 0; }
+            return curUnit != 0 && unit_catalog_server::IsServerScriptTransformBlocked(
+                frame.room, frame.index, frame.slot, frame.owner, curUnit, frame.target, true);
+        }()){
+            result=1;
+            const auto count=InterlockedIncrement64(&denied);
+            if(count<=64&&runtimeApi)runtimeApi->Log(runtimeMod,SDGO_LOG_WARN,
+                "blocked native form transform root=%lu target=%lu by unit script",
+                static_cast<unsigned long>(frame.root),static_cast<unsigned long>(frame.target));
+        }
         else if(!graphs->hasEntry(frame.root))InterlockedIncrement64(&unmanaged);
         else {
             const char* reason="native transform context differs";
@@ -288,7 +305,11 @@ int __cdecl Evaluate(const Registers* registers) {
                             bool committed = policy.decision == PreflightDecision::native_cached;
                             if(policy.decision==PreflightDecision::native_uncached&&composerReady)
                                 committed = ComposeInactive(context,snapshot,*observed,timing,now);
-                            if (committed) RecordCommittedTiming(timingKey, context.target, *observed, now);
+                            if (committed) {
+                                RecordCommittedTiming(timingKey, context.target, *observed, now);
+                                unit_catalog_server::NotifyServerScriptFormCommitted(
+                                    const_cast<void*>(frame.room), frame.index, context.root, context.current, context.target);
+                            }
                             result=0;
                         }else {reason="captured unit lifecycle snapshot expired";InterlockedIncrement64(&stale);}
                     }
@@ -367,6 +388,106 @@ bool InstallFormGate(const SdgoApi* api,SdgoMod* mod,std::shared_ptr<const Graph
         error="native form gate installation was refused";return false;}
     installed=true;return true;
 }
+bool ReadSwapSlotState(const void* pilot, const void* unitSlot,
+                       std::uint32_t& pilotId, std::uint32_t& activeBank,
+                       std::uint32_t& bank0Id, std::uint32_t& bank1Id) noexcept {
+    __try {
+        const auto* pilotBytes = static_cast<const std::uint8_t*>(pilot);
+        const auto* slotBytes = static_cast<const std::uint8_t*>(unitSlot);
+        pilotId = Read32(pilotBytes);
+        activeBank = Read32(slotBytes + 0x60);
+        if (activeBank > 1) return false;
+        bank0Id = Read32(slotBytes + kBankOffset);
+        bank1Id = Read32(slotBytes + kBankOffset + kBankBytes);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool CommitSwapBankState(void* pilot, void* unitSlot, std::uint32_t targetBank,
+                         std::uint32_t targetUnitId, std::uint32_t& outBankStat) noexcept {
+    __try {
+        auto* pilotBytes = static_cast<std::uint8_t*>(pilot);
+        auto* slotBytes = static_cast<std::uint8_t*>(unitSlot);
+        auto* dstBank = slotBytes + kBankOffset + static_cast<std::size_t>(targetBank) * kBankBytes;
+        const std::uint32_t dstUnitId = Read32(dstBank);
+        if (dstUnitId != targetUnitId) return false;
+        std::memcpy(slotBytes + 0x60, &targetBank, sizeof(targetBank));
+        const std::uint32_t zeroStun = 0;
+        std::memcpy(pilotBytes + 0x16, &zeroStun, sizeof(zeroStun));
+        const std::uint32_t selSlot = Read32(slotBytes + 0x3C);
+        if (selSlot < 4) {
+            const auto* wepDef = reinterpret_cast<const std::uint8_t*>(Read32(dstBank + 0x0C + selSlot * 0x94));
+            if (wepDef) {
+                const std::uint32_t wepId = Read32(wepDef);
+                std::memcpy(slotBytes + 0x40, &wepId, sizeof(wepId));
+            }
+        }
+        outBankStat = Read32(dstBank + 4);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool ForceServerFormSwap(void* room, std::uint32_t humanIndex, void* pilot, void* unitSlot,
+                         std::uint32_t targetUnitId,
+                         int(__thiscall* broadcast)(std::uint8_t*, std::uint8_t*, std::uint32_t, std::uint32_t*)) {
+    if (!room || !pilot || !unitSlot || !targetUnitId || !broadcast || humanIndex >= 12) return false;
+    std::uint32_t activeBank = 0, bank0Id = 0, bank1Id = 0, pilotId = 0;
+    if (!ReadSwapSlotState(pilot, unitSlot, pilotId, activeBank, bank0Id, bank1Id)) return false;
+
+    std::uint32_t targetBank = 2;
+    if (bank0Id == targetUnitId) targetBank = 0;
+    else if (bank1Id == targetUnitId) targetBank = 1;
+    else if (installed && composerReady && graphs && expected && capture) {
+        NativeTransformContext ctx{};
+        HumanUnitCaptureSnapshot snap{};
+        if (ReadNativeTransformContext(room, humanIndex, unitSlot, targetUnitId, ctx) &&
+            capture->Snapshot(ctx.room, ctx.player, ctx.deck, ctx.root, ctx.serial, snap) &&
+            expected->count(targetUnitId)) {
+            CompositionLease lease;
+            if (lease.held) {
+                Slot before{}, staged{};
+                Bank composedBank{};
+                std::uint32_t fault = 0;
+                if (CopySlot(unitSlot, &before) &&
+                    ComposeNativeBank(composer, snap.unit.composition, targetUnitId, composedBank, fault) == CompositionResult::composed &&
+                    StageInactive(before, ctx.root, ctx.current, composedBank, staged) == StageResult::prepared &&
+                    lookup.find(targetUnitId) == reinterpret_cast<const void*>(Read32(composedBank.bytes.data() + 8)) &&
+                    CommitInactiveBank(unitSlot, before, staged) == IdentityCommit::committed) {
+                    targetBank = 1u - activeBank;
+                }
+            }
+        }
+    }
+    if (targetBank > 1) return false;
+
+    std::uint32_t bankStat = 0;
+    if (!CommitSwapBankState(pilot, unitSlot, targetBank, targetUnitId, bankStat)) return false;
+
+#pragma pack(push, 1)
+    struct ForcedTransformPacket {
+        std::uint16_t opcode = 0x0A44;
+        std::uint32_t recipient = 0;
+        std::uint32_t pilot = 0;
+        std::uint32_t target = 0;
+        std::uint8_t replay = 1;
+        std::uint32_t stat = 0;
+    };
+#pragma pack(pop)
+    static_assert(sizeof(ForcedTransformPacket) == 0x13, "0x0A44 packet must be 19 bytes");
+
+    ForcedTransformPacket pkt{};
+    pkt.pilot = pilotId;
+    pkt.target = targetUnitId;
+    pkt.replay = 1;
+    pkt.stat = bankStat;
+    std::uint32_t sent = 0;
+    return broadcast(static_cast<std::uint8_t*>(room), reinterpret_cast<std::uint8_t*>(&pkt), sizeof(pkt), &sent) != 0;
+}
+
 SdgoUnitFormGateStateV1 ReadFormGateState(){
     SdgoUnitFormGateStateV1 state{};state.size=sizeof(state);state.version=1;state.installed=installed?1u:0u;
     state.expected_definitions=expected?static_cast<std::uint32_t>(expected->size()):0;

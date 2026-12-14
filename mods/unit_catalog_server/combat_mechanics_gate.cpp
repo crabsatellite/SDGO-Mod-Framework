@@ -35,6 +35,7 @@ void* g_fangHitCont = nullptr;
 void* g_fangUpdateOrig = nullptr;
 void* g_fangUpdateCont = nullptr;
 void* g_hullDamageOrig = nullptr;
+ServerScriptIncomingDamageFn g_scriptDamageHook = nullptr;
 
 struct ServerUnitKey {
     const void* room = nullptr;
@@ -284,9 +285,13 @@ __declspec(naked) void FangUpdateAmmoCheckSite() {
 }
 
 struct HullSiteFrame {
-    const void* room = nullptr;
-    const void* slot = nullptr;
+    void* room = nullptr;
+    void* pilot = nullptr;
+    void* slot = nullptr;
+    void* formBank = nullptr;
     std::uint32_t pilotId = 0;
+    std::uint32_t attackerPilotId = 0;
+    std::uint32_t weaponId = 0;
     std::uint32_t rootUnitId = 0;
     std::uint32_t activeUnitId = 0;
     std::uint32_t hp = 0;
@@ -301,21 +306,28 @@ bool TryReadHullSite(std::uintptr_t ebpVal, HullSiteFrame& out) {
     out = {};
     if (!ebpVal) return false;
     __try {
-        out.room = ReadPtrAt<const void*>(ebpVal - 0x480);
-        const auto* pilot = ReadPtrAt<const std::uint8_t*>(ebpVal - 0x240);
-        const auto* targetUnit = ReadPtrAt<const std::uint8_t*>(ebpVal - 0x21C);
-        const auto* formBank = ReadPtrAt<const std::uint8_t*>(ebpVal - 0x224);
+        out.room = ReadPtrAt<void*>(ebpVal - 0x480);
+        auto* pilot = ReadPtrAt<std::uint8_t*>(ebpVal - 0x240);
+        auto* targetUnit = ReadPtrAt<std::uint8_t*>(ebpVal - 0x21C);
+        auto* formBank = ReadPtrAt<std::uint8_t*>(ebpVal - 0x224);
+        const auto* attackerPilot = ReadPtrAt<const std::uint8_t*>(ebpVal + 0x10);
         const auto* weaponDef = ReadPtrAt<const std::uint8_t*>(ebpVal + 0x14);
         if (!out.room || !pilot || !targetUnit || !formBank) return false;
+        out.pilot = pilot;
+        out.formBank = formBank;
         out.pilotId = sdgo::unit_forms::Read32(pilot);
+        out.attackerPilotId = attackerPilot ? sdgo::unit_forms::Read32(attackerPilot) : 0;
         out.rootUnitId = sdgo::unit_forms::Read32(targetUnit);
         out.hp = sdgo::unit_forms::Read32(targetUnit + 0x34);
-        out.maxHp = sdgo::unit_forms::Read32(targetUnit + 0x38);
+        const std::uint32_t maxHp04 = sdgo::unit_forms::Read32(targetUnit + 0x04);
+        const std::uint32_t maxHp38 = sdgo::unit_forms::Read32(targetUnit + 0x38);
+        out.maxHp = maxHp04 ? maxHp04 : maxHp38;
         out.activeUnitId = sdgo::unit_forms::Read32(formBank);
         out.postShieldDamage = ReadPtrAt<std::uint32_t>(ebpVal + 0x20);
         out.instantKill = ReadPtrAt<std::uint32_t>(ebpVal + 0x2C);
         out.slot = targetUnit;
         if (weaponDef) {
+            out.weaponId = sdgo::unit_forms::Read32(weaponDef);
             out.rangeType = weaponDef[0x38];
             out.hitType = weaponDef[0x39];
         }
@@ -328,6 +340,15 @@ bool TryReadHullSite(std::uintptr_t ebpVal, HullSiteFrame& out) {
 bool TryWriteHullDamage(std::uintptr_t ebpVal, std::uint32_t value) {
     __try {
         WritePtrAt<std::uint32_t>(ebpVal + 0x20, value);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool TryWriteInstantKill(std::uintptr_t ebpVal, std::uint32_t value) {
+    __try {
+        WritePtrAt<std::uint32_t>(ebpVal + 0x2C, value);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -361,62 +382,77 @@ bool IsBeamWeaponServer(std::uint8_t rangeType, std::uint8_t hitType) {
 }
 
 void __cdecl ProcessHullDamageSite(std::uintptr_t ebpVal) {
-    if (g_bundle.abcMantleRules.empty() && g_bundle.hpFormLockRules.empty()) return;
+    const bool hasScriptHook = g_scriptDamageHook != nullptr;
+    if (g_bundle.abcMantleRules.empty() && g_bundle.hpFormLockRules.empty() && !hasScriptHook) return;
     HullSiteFrame f{};
     if (!TryReadHullSite(ebpVal, f)) return;
 
     const ServerUnitKey key{f.room, f.slot, f.rootUnitId};
     std::uint32_t finalDamage = f.postShieldDamage;
+    bool clearInstantKill = false;
 
     const auto* mantleRule = g_bundle.FindAbcMantle(f.activeUnitId);
     const auto* lockRule = g_bundle.FindHpFormLock(f.rootUnitId);
-    if (!mantleRule && !lockRule) return;
 
     const bool npcSuicide = f.instantKill != 0 && (f.pilotId & 0x80000000u) != 0;
     const bool isBeam = IsBeamWeaponServer(f.rangeType, f.hitType);
 
-    AcquireSRWLockExclusive(&g_gateLock);
-    if (mantleRule) {
-        ServerMantleState& mState = g_serverMantles[key];
-        const bool respawned =
-            !mState.initialized ||
-            (mState.lastPostHitHp == 0 && f.hp > 0) ||
-            (f.maxHp > 0 && f.hp == f.maxHp && mState.lastPostHitHp < f.maxHp);
-        if (respawned) {
-            mState.remainingCapacity = mantleRule->maxCapacity;
-            mState.initialized = true;
+    if (mantleRule || lockRule) {
+        AcquireSRWLockExclusive(&g_gateLock);
+        if (mantleRule) {
+            ServerMantleState& mState = g_serverMantles[key];
+            const bool respawned =
+                !mState.initialized ||
+                (mState.lastPostHitHp == 0 && f.hp > 0) ||
+                (f.maxHp > 0 && f.hp == f.maxHp && mState.lastPostHitHp < f.maxHp);
+            if (respawned) {
+                mState.remainingCapacity = mantleRule->maxCapacity;
+                mState.initialized = true;
+            }
+            if (f.instantKill == 0 && f.postShieldDamage > 0) {
+                const AbcMantleDamageDecision d = ComputeServerAbcMantleHullDamage(
+                    mantleRule, mState.remainingCapacity, isBeam, f.postShieldDamage);
+                mState.remainingCapacity = d.newRemainingCapacity;
+                finalDamage = d.finalHullDamage;
+            }
+            mState.lastPostHitHp = npcSuicide ? 0 : (f.hp > finalDamage ? f.hp - finalDamage : 0);
         }
-        if (f.instantKill == 0 && f.postShieldDamage > 0) {
-            const AbcMantleDamageDecision d = ComputeServerAbcMantleHullDamage(
-                mantleRule, mState.remainingCapacity, isBeam, f.postShieldDamage);
-            mState.remainingCapacity = d.newRemainingCapacity;
-            finalDamage = d.finalHullDamage;
+        if (lockRule) {
+            ServerHpLockState& lState = g_serverHpLocks[key];
+            const std::uint32_t postHp = npcSuicide ? 0 : (f.hp > finalDamage ? f.hp - finalDamage : 0);
+            const bool respawned =
+                !lState.initialized ||
+                (lState.lastObservedHp == 0 && f.hp > 0) ||
+                (f.maxHp > 0 && f.hp == f.maxHp && lState.lastObservedHp < f.maxHp);
+            if (respawned) {
+                lState.lockedThisLife = false;
+                lState.initialized = true;
+            }
+            if (postHp == 0) {
+                lState.lockedThisLife = false;
+            } else if (f.maxHp > 0 &&
+                       static_cast<std::uint64_t>(postHp) * 100ull <=
+                           static_cast<std::uint64_t>(f.maxHp) * static_cast<std::uint64_t>(lockRule->thresholdPercent)) {
+                lState.lockedThisLife = true;
+            }
+            lState.lastObservedHp = postHp;
         }
-        mState.lastPostHitHp = npcSuicide ? 0 : (f.hp > finalDamage ? f.hp - finalDamage : 0);
+        ReleaseSRWLockExclusive(&g_gateLock);
     }
-    if (lockRule) {
-        ServerHpLockState& lState = g_serverHpLocks[key];
-        const std::uint32_t postHp = npcSuicide ? 0 : (f.hp > finalDamage ? f.hp - finalDamage : 0);
-        const bool respawned =
-            !lState.initialized ||
-            (lState.lastObservedHp == 0 && f.hp > 0) ||
-            (f.maxHp > 0 && f.hp == f.maxHp && lState.lastObservedHp < f.maxHp);
-        if (respawned) {
-            lState.lockedThisLife = false;
-            lState.initialized = true;
-        }
-        if (postHp == 0) {
-            lState.lockedThisLife = false;
-        } else if (f.maxHp > 0 &&
-                   static_cast<std::uint64_t>(postHp) * 100ull <=
-                       static_cast<std::uint64_t>(f.maxHp) * static_cast<std::uint64_t>(lockRule->thresholdPercent)) {
-            lState.lockedThisLife = true;
-        }
-        lState.lastObservedHp = postHp;
-    }
-    ReleaseSRWLockExclusive(&g_gateLock);
 
-    if (finalDamage != f.postShieldDamage && f.instantKill == 0) {
+    if (hasScriptHook && !npcSuicide) {
+        bool scriptClearIk = false;
+        if (g_scriptDamageHook(f.room, f.pilot, f.slot, f.formBank, f.attackerPilotId, f.weaponId,
+                               f.rangeType, f.hitType, f.hp, f.maxHp, f.instantKill != 0,
+                               finalDamage, scriptClearIk)) {
+            if (scriptClearIk) clearInstantKill = true;
+        }
+    }
+
+    if (clearInstantKill && f.instantKill != 0) {
+        TryWriteInstantKill(ebpVal, 0);
+    }
+    if (finalDamage != f.postShieldDamage && (f.instantKill == 0 || clearInstantKill)) {
         TryWriteHullDamage(ebpVal, finalDamage);
     }
 }
@@ -568,22 +604,34 @@ bool IsServerHpFormTransitionBlocked(
     return blocked;
 }
 
+void SetServerScriptIncomingDamageHook(ServerScriptIncomingDamageFn fn) noexcept {
+    g_scriptDamageHook = fn;
+}
+
 bool InstallCombatMechanicsGate(const SdgoApi* api, SdgoMod* mod,
                                 const std::wstring& authorityPath,
                                 std::string& error) {
     g_bundle.Clear();
     const DWORD attrs = GetFileAttributesW(authorityPath.c_str());
-    if (attrs == INVALID_FILE_ATTRIBUTES) {
-        return true;
-    }
-    if (!g_bundle.Load(authorityPath, error, 0)) {
+    const bool hasFile = (attrs != INVALID_FILE_ATTRIBUTES);
+    if (hasFile && !g_bundle.Load(authorityPath, error, 0)) {
         return false;
     }
-    if (g_bundle.Empty()) return true;
+    const bool hasScripts = g_scriptDamageHook != nullptr;
+    if (g_bundle.Empty() && !hasScripts) return true;
     if (!api || !api->host_base) return true;
     if (!api->HookSite || api->size < offsetof(SdgoApi, HookSite) + sizeof(api->HookSite)) {
         error = "unit-combat-mechanics authority requires SdgoApi::HookSite";
         return false;
+    }
+
+    if (g_bundle.Empty()) {
+        if (!api->HookSite(mod, "unit_catalog_server.hull_damage_site",
+                           reinterpret_cast<void*>(&HullDamageSite), &g_hullDamageOrig)) {
+            error = "failed to install BattleServer hull damage site hook for unit scripts";
+            return false;
+        }
+        return true;
     }
 
     g_weaponRegistry = api->Symbol(mod, "unit_form.weapon_registry");

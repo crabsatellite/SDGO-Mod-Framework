@@ -42,8 +42,19 @@ struct SdgoMissionClientLifecycleV2 {
     void (__cdecl* respawn_complete)(void* um, uint32_t object);
     int (__cdecl* ready)(uint8_t* mode);
 };
+struct SdgoBattleServerObserverV1 {
+    uint32_t size;
+    uint32_t version;
+    void (__cdecl* tick)(uint8_t* room, uint32_t now);
+    void (__cdecl* end)(uint8_t* room);
+    void (__cdecl* accepted_damage_after)(
+        uint8_t* room, uint32_t now, uint32_t attacker_slot,
+        uint8_t* attacker_pilot, uint8_t* weapon, uint32_t target_pilot_id,
+        uint32_t hp_before, uint32_t hp_after);
+};
 using SdgoRegisterMissionServerV1 = int (__cdecl*)(const SdgoMissionServerLifecycleV1*);
 using SdgoRegisterMissionClientV1 = int (__cdecl*)(const SdgoMissionClientLifecycleV1*);
+using SdgoRegisterBattleServerObserverV1 = int (__cdecl*)(const SdgoBattleServerObserverV1*);
 
 #define SDGO_MATCH_AI_MISSION_TICK_EXPORT "SdgoMatchAiMissionTickV1"
 using SdgoMatchAiMissionTickV1Fn = int (__cdecl*)(uint8_t* mode);

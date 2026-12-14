@@ -8,6 +8,7 @@
 #include "human_build_capture.h"
 #include "native_form_gate.h"
 #include "combat_mechanics_gate.h"
+#include "unit_scripts_host.h"
 
 namespace {
 using namespace sdgo::skill_identity;
@@ -84,8 +85,9 @@ SDGO_MOD_ENTRY {
     const auto exists=[](const std::filesystem::path& path){return GetFileAttributesW(path.c_str())!=INVALID_FILE_ATTRIBUTES;};
     const auto skillPath=root/L"skill-identities.bin",skillAuthority=sdgo/L"install-state"/L"unit-skill-authority.bin";
     const auto graphPath=root/L"form-graphs.bin",graphReceipt=sdgo/L"install-state"/L"unit-form-authority.bin";
-    const bool skills=exists(skillPath)||exists(skillAuthority),graphs=exists(graphPath)||exists(graphReceipt);
-    if(!skills&&!graphs){api->Log(mod,SDGO_LOG_ERROR,"unit server runtime needs paired content and independent installation authority");return 0;}
+    const auto scriptAuthority=sdgo/L"install-state"/L"unit-scripts-authority.bin";
+    const bool skills=exists(skillPath)||exists(skillAuthority),graphs=exists(graphPath)||exists(graphReceipt),scripts=exists(scriptAuthority);
+    if(!skills&&!graphs&&!scripts){api->Log(mod,SDGO_LOG_ERROR,"unit server runtime needs paired content and independent installation authority");return 0;}
     g_lookup.registry=api->Symbol(mod,"loadout.skill_registry");
     g_lookup.query=reinterpret_cast<NativeLookup::Find>(api->Symbol(mod,"loadout.find_skill"));
     if(!g_lookup.registry||!g_lookup.query)return 0;
@@ -112,6 +114,9 @@ SDGO_MOD_ENTRY {
     if(graphs&&!g_graphs.nativeDefinitions.empty()&&!unit_catalog_server::InstallFormGate(
             api,mod,g_graphs.bindings,&g_graphs.nativeDefinitions,g_capture.get(),g_lookup,error)){
         api->Log(mod,SDGO_LOG_ERROR,"unit form native preflight rejected: %s",error.c_str());return 0;}
+    if(!unit_catalog_server::InstallUnitScriptsHost(
+            api,mod,scriptAuthority.wstring(),&g_lookup,error)){
+        api->Log(mod,SDGO_LOG_ERROR,"unit scripts host rejected: %s",error.c_str());return 0;}
     if(!unit_catalog_server::InstallCombatMechanicsGate(
             api,mod,(sdgo/L"install-state"/L"unit-combat-mechanics-authority.bin").wstring(),error)){
         api->Log(mod,SDGO_LOG_ERROR,"unit combat mechanics gate rejected: %s",error.c_str());return 0;}

@@ -15,11 +15,7 @@ LABELS = {'activity': '活动扭蛋机', 'fixed': '普通扭蛋机',
           'coin': '代币扭蛋机', 'custom': '自定义扭蛋机'}
 
 
-def imported_item_rows(client):
-    """Read the existing protocol catalog; imported rewards need not be in GDT 0031."""
-    path = Path(client) / 'sdgo/mods/unit_catalog/catalog.bin'
-    if not path.is_file():
-        return [], None
+def _read_catalog_items(path):
     if path.stat().st_size > 65 * 1024 * 1024:
         raise ValueError('Imported unit catalog exceeds the protocol limit')
     raw = path.read_bytes()
@@ -46,6 +42,34 @@ def imported_item_rows(client):
     if cursor != len(raw) or native_catalog(records) != raw:
         raise ValueError('Imported unit catalog checksum or layout is invalid')
     return items, hashlib.sha256(raw).hexdigest()
+
+
+def imported_catalog_digest(client):
+    """Digest over installed primary and preset unit catalogs."""
+    root = Path(client) / 'sdgo/mods/unit_catalog'
+    parts = [p for p in (root / 'catalog.bin', root / 'presets/catalog.bin') if p.is_file()]
+    if not parts:
+        return None
+    digests = [hashlib.sha256(p.read_bytes()).hexdigest() for p in parts]
+    if len(digests) == 1:
+        return digests[0]
+    return hashlib.sha256(':'.join(digests).encode('ascii')).hexdigest()
+
+
+def imported_item_rows(client):
+    """Read the existing protocol catalogs; imported rewards need not be in GDT 0031."""
+    root = Path(client) / 'sdgo/mods/unit_catalog'
+    items, digests = [], []
+    for path in (root / 'catalog.bin', root / 'presets/catalog.bin'):
+        if not path.is_file():
+            continue
+        part_items, part_sha = _read_catalog_items(path)
+        items.extend(part_items)
+        digests.append(part_sha)
+    if not digests:
+        return [], None
+    combined = digests[0] if len(digests) == 1 else hashlib.sha256(':'.join(digests).encode('ascii')).hexdigest()
+    return items, combined
 
 
 def display_number(machine_id, kind):

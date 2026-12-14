@@ -55,6 +55,7 @@ $AllowedModuleFiles = $RequiredModuleFiles + @(
     'sdgo\mods\unit_catalog\skill-atlases.bin'
     'sdgo\mods\unit_catalog\stage-rules.bin'
     'sdgo\mods\unit_catalog\combat-mechanics.bin'
+    'sdgo\mods\unit_catalog\unit-scripts.bin'
     'sdgo\mods\unit_catalog\form-graphs.bin'
 ) + @(1..31 | ForEach-Object { "sdgo\mods\unit_catalog\resources.$_.zpk" })  # split archive parts
 $AllowedResourceRoots = @("anrs", "fxrs", "mdrs", "scp", "sdrs", "sol", "sprs", "trns", "txrs", "uirs")

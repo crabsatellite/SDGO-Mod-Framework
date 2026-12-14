@@ -61,6 +61,23 @@ bool IsServerHpFormTransitionBlocked(
     std::uint32_t ownerId,
     std::uint32_t targetUnitId);
 
+using ServerScriptIncomingDamageFn = bool(*)(
+    void* room,
+    void* targetPilot,
+    void* targetUnit,
+    void* formBank,
+    std::uint32_t attackerPilotId,
+    std::uint32_t weaponId,
+    std::uint8_t rangeType,
+    std::uint8_t hitType,
+    std::uint32_t hp,
+    std::uint32_t maxHp,
+    bool instantKill,
+    std::uint32_t& inOutDamage,
+    bool& outClearInstantKill);
+
+void SetServerScriptIncomingDamageHook(ServerScriptIncomingDamageFn fn) noexcept;
+
 bool InstallCombatMechanicsGate(const SdgoApi* api, SdgoMod* mod,
                                 const std::wstring& authorityPath,
                                 std::string& error);

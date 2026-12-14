@@ -3,6 +3,8 @@
 #include "stage_runtime.h"
 #include "conditional_form_runtime.h"
 #include "combat_mechanics_runtime.h"
+#include "form_chain_runtime.h"
+#include "unit_scripts_runtime.h"
 #include "sdgo/unit_stage_rules.h"
 
 namespace sdgo::unit_stages {
@@ -59,6 +61,14 @@ unsigned char __fastcall Gate(void* move,void*){
         Snapshot state;ReadActor(unit,0,state);
         denied=policy.managed.count(state.id)&&!Eligible(unit,state);
     }
+    if (!denied && unit && unit == Local()) {
+        Snapshot state;
+        if (ReadActor(unit, 0, state) &&
+            !unit_scripts_client::CanTransform(static_cast<std::uint8_t*>(unit), state.id, state.target, true)) {
+            denied = true;
+            if (route == Admission::queued) conditional_forms::Cancel(move);
+        }
+    }
     _fxrstor(fp);SetLastError(error);
     if(denied)return 0;
     const auto result = originalRequest(move);
@@ -67,7 +77,8 @@ unsigned char __fastcall Gate(void* move,void*){
 }
 void Advance(void* unit){
     if(unit!=Local())return;
-    Snapshot state;if(!ReadActor(unit,0,state)){if(actor==unit)Forget(unit);conditional_forms::Forget(static_cast<std::uint8_t*>(unit));combat_mechanics_client::Forget(unit);return;}
+    Snapshot state;if(!ReadActor(unit,0,state)){if(actor==unit)Forget(unit);conditional_forms::Forget(static_cast<std::uint8_t*>(unit));combat_mechanics_client::Forget(unit);unit_scripts_client::Forget(static_cast<std::uint8_t*>(unit));return;}
+    unit_scripts_client::Tick(static_cast<std::uint8_t*>(unit));
     using conditional_forms::Admission;
     const auto route = conditional_forms::Queue(state.move, true);
     if (route == Admission::queued && !originalRequest(state.move)) conditional_forms::Cancel(state.move);
@@ -105,11 +116,13 @@ void Advance(void* unit){
 void __fastcall Tick(void* skill,void*,void* unit,std::uint32_t a,std::uint32_t b,std::uint32_t c){
     originalUpdate(skill,unit,a,b,c);
     const DWORD error=GetLastError();alignas(16) unsigned char fp[512];_fxsave(fp);
+    unit_form_chain::TickTrackedActors();
     Advance(unit);combat_mechanics_client::Tick();_fxrstor(fp);SetLastError(error);
 }
 void __fastcall InputTick(void* unit,void*,void* input){
     originalPlayerInput(unit,input);
     const DWORD error=GetLastError();alignas(16) unsigned char fp[512];_fxsave(fp);
+    unit_form_chain::OnActorUpdate(static_cast<std::uint8_t*>(unit));
     Advance(unit);_fxrstor(fp);SetLastError(error);
 }
 std::string CatalogHash(const unit_catalog::Catalog& catalog){
@@ -122,6 +135,10 @@ std::string CatalogHash(const unit_catalog::Catalog& catalog){
 }
 }
 void Forget(void* unit){if(actor==unit){actor=nullptr;pendingSource=pendingTarget=observedStage=0;observedActive=2;}}
+bool RequestNativeTransform(void* controller){
+    if (!installed || !originalRequest || !controller) return false;
+    return originalRequest(controller) != 0;
+}
 bool Attach(const SdgoApi* input,SdgoMod* module,const unit_catalog::Catalog& catalog,const wchar_t* directory){
     api=input;mod=module;const std::wstring path=std::wstring(directory?directory:api->ModDirectory(mod))+L"\\stage-rules.bin";
     const auto attributes=GetFileAttributesW(path.c_str());
@@ -139,7 +156,8 @@ bool Attach(const SdgoApi* input,SdgoMod* module,const unit_catalog::Catalog& ca
     policy.rules.insert(part.rules.begin(),part.rules.end());policy.managed.insert(part.managed.begin(),part.managed.end());
     }
     if ((policy.rules.empty() && !conditional_forms::Enabled() &&
-         (!combat_mechanics_client::Enabled() || !api->host_base)) || installed) return true;
+         (!combat_mechanics_client::Enabled() || !api->host_base) &&
+         (!unit_scripts_client::Enabled() || !api->host_base)) || installed) return true;
     manager=reinterpret_cast<void**>(api->Symbol(mod,"game.unit_manager"));find=reinterpret_cast<Find>(api->Symbol(mod,"um.find_object"));
     if(!manager||!find)return false;
     installed=api->HookCode(mod,"unit_catalog.stage_skill_update",reinterpret_cast<void*>(&Tick),reinterpret_cast<void**>(&originalUpdate))&&

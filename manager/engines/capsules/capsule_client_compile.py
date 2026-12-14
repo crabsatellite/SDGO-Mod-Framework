@@ -158,9 +158,9 @@ def _extension_digest(resources, tables, metadata, reader, unit_catalog_sha=...)
     owned=resident_activity_ownership(root) if root is not None else []
     if owned:hashes['activity_ownership']=hashlib.sha256(json.dumps(owned,sort_keys=True).encode()).hexdigest()
     if root is not None:
-        imported = Path(root)/'sdgo/mods/unit_catalog/catalog.bin'
         if unit_catalog_sha is ...:
-            unit_catalog_sha=hashlib.sha256(imported.read_bytes()).hexdigest() if imported.is_file() else None
+            from . import capsule_acquisition
+            unit_catalog_sha = capsule_acquisition.imported_catalog_digest(root)
         if unit_catalog_sha is not None:hashes['unit_catalog']=unit_catalog_sha
     return hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest()
 
@@ -487,8 +487,7 @@ def compile_catalog(catalog, client, lookup, output):
     hint_raw, capsule_hints = capsule_acquisition.encode(
         catalog, item_rows + imported_items, activity_rows=activity_rows)
     capsule_hints['unit_catalog_sha256'] = imported_sha
-    imported_path=Path(client)/'sdgo/mods/unit_catalog/catalog.bin'
-    current_imported_sha=hashlib.sha256(imported_path.read_bytes()).hexdigest() if imported_path.is_file() else None
+    current_imported_sha = capsule_acquisition.imported_catalog_digest(client)
     if current_imported_sha != imported_sha:raise ValueError('Imported unit catalog changed while compiling capsule sources')
     (out/capsule_acquisition.FILE).write_bytes(hint_raw)
     files[capsule_acquisition.FILE] = hashlib.sha256(hint_raw).hexdigest()

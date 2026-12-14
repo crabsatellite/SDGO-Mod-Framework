@@ -16,6 +16,8 @@ using GridData=void*(__cdecl*)();
 using GridFind=bool(__thiscall*)(void*,const std::uint8_t**,std::uint32_t,int,char);
 bool Enabled();
 bool Attach(const SdgoApi* api,SdgoMod* mod,const sdgo::unit_catalog::Catalog& catalog,GridData data,GridFind find);
+void OnActorUpdate(std::uint8_t* unit);
+void TickTrackedActors();
 }
 
 #pragma pack(push,4)

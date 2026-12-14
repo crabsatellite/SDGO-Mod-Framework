@@ -13,8 +13,10 @@ from .preset_publication import json_bytes
 from manager import storage
 
 RECEIPT='preset-install.json'
-ALLOWED={'catalog.bin','definitions.json','resources.zdx','resources.zpk','resource-overlay.ini',
-         'skill-atlases.bin','stage-rules.bin','combat-mechanics.bin','blueprint-availability.json','blueprint-availability.bin'}
+REQUIRED={'catalog.bin','definitions.json','resources.zdx','resources.zpk','resource-overlay.ini',
+          'skill-atlases.bin','stage-rules.bin','blueprint-availability.json','blueprint-availability.bin'}
+OPTIONAL={'combat-mechanics.bin','unit-scripts.bin',*(f'resources.{part}.zpk' for part in range(1,32))}
+ALLOWED=REQUIRED|OPTIONAL
 
 def sha(raw):return hashlib.sha256(raw).hexdigest()
 
@@ -63,7 +65,7 @@ def install(client,publication,fingerprint,*,dry_run=False):
     if sha((module/'unit_catalog.dll').read_bytes())!=sha((source/'unit_catalog.dll').read_bytes()):
         raise ValueError('客户端机体程序与默认预设的配套版本不同，请先正常更新框架')
     data={path.name:path.read_bytes() for path in source.iterdir() if path.is_file() and path.name in ALLOWED}
-    if not ALLOWED<=set(data):raise ValueError('默认预设的配套数据不完整')
+    if not REQUIRED<=set(data):raise ValueError('默认预设的配套数据不完整')
     incoming=catalog_records(data['catalog.bin'])
     primary=module/'catalog.bin'
     if primary.is_file():
