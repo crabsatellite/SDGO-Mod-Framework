@@ -30,6 +30,15 @@ struct Weapon {
     std::uint8_t attackStyle;
     std::uint8_t rangeType;
     bool ordinary;
+    // Semantic combat attributes decoded from active 0238.gdt weapon records.
+    std::uint16_t downValue = 0;
+    std::uint16_t finalDownValue = 0;
+    std::uint16_t reloadTime = 0;
+    std::uint8_t comboMax = 0;
+    bool isFunnel = false;
+    bool isHoming = false;
+    bool isSniper = false;
+    bool isKnockdown = false;
 };
 
 struct Capabilities {
@@ -40,6 +49,12 @@ struct Capabilities {
     bool meleeBusy;
     bool specialBusy;
     Weapon weapons[4];
+    // Unit class and mobility stats decoded from active 0237.gdt definition.
+    // unitAttribute: 0=Rock, 1=Scissors, 2=Paper (255 when unknown/synthetic).
+    std::uint8_t unitAttribute = 255;
+    std::uint8_t moveLevel = 12;
+    std::uint8_t dashLevel = 60;
+    std::uint8_t agilityLevel = 45;
 };
 
 namespace detail {
@@ -64,6 +79,11 @@ constexpr std::size_t kSlotCooldown = 0x08;
 constexpr std::size_t kSlotWeapon = 0x0C;
 
 constexpr std::size_t kUnitId = 0x000;
+constexpr std::size_t kUnitMasteredWeaponType = 0x136;
+constexpr std::size_t kUnitMoveLevel = 0x21C;
+constexpr std::size_t kUnitDashLevel = 0x21E;
+constexpr std::size_t kUnitQuickStepLevel = 0x21F;
+constexpr std::size_t kUnitMotivePower = 0x221;
 constexpr std::size_t kOrdinaryWeaponCount = 0x247;
 constexpr std::size_t kWeaponIds = 0x249;
 constexpr std::size_t kUnitScale = 0x25B;
@@ -79,13 +99,19 @@ constexpr std::size_t kSpeedRate = 0x70;
 constexpr std::size_t kRangeSize = 0x72;
 constexpr std::size_t kNoTracking = 0x7A;
 constexpr std::size_t kMaxAmmo = 0x7C;
+constexpr std::size_t kReloadTime = 0x7E;
 constexpr std::size_t kConfiguredCooldown = 0x82;
+constexpr std::size_t kSpecialFeature = 0x84;
+constexpr std::size_t kStunBase = 0x89;
+constexpr std::size_t kStunFinal = 0x8B;
 constexpr std::size_t kMovingShot = 0x8F;
 constexpr std::size_t kHitboxForward = 0x94;
 constexpr std::size_t kHitboxUp = 0x98;
 constexpr std::size_t kHitboxRadius = 0x9C;
+constexpr std::size_t kMaxCombo = 0x264;
 constexpr std::size_t kBoneHitboxName = 0x459;
 constexpr std::size_t kWhipNodeName = 0x495;
+constexpr std::size_t kFunnelId = 0x61D;
 // 0238.gdt is the active weapon table in this client.  It has the four-byte
 // layout insertion already consumed by the native record binding, so these are
 // the runtime offsets (the normalized 0012.gdt offsets are four bytes lower).
@@ -343,6 +369,27 @@ inline bool ReadOnce(std::uint8_t* unit, Capabilities& out, bool otherForm=false
     if (!Read(definition, kUnitId, value.unitId) ||
         value.unitId == 0 || value.unitId > 9'999'999)
         return false;
+    {
+        std::uint8_t rawAttr = 255;
+        std::uint8_t rawMove = 0, rawDash = 0, rawQuickStep = 0, rawMotive = 0;
+        if (Read(definition, kUnitMoveLevel, rawMove) &&
+            Read(definition, kUnitDashLevel, rawDash) &&
+            Read(definition, kUnitQuickStepLevel, rawQuickStep) &&
+            Read(definition, kUnitMotivePower, rawMotive)) {
+            if (rawMove > 0) value.moveLevel = rawMove;
+            if (rawDash > 0) value.dashLevel = rawDash;
+            if (rawQuickStep > 0 || rawMotive > 0) {
+                value.agilityLevel = static_cast<std::uint8_t>(
+                    (static_cast<unsigned>(rawQuickStep) + static_cast<unsigned>(rawMotive)) / 2u);
+            }
+            // Only trust MasteredWeaponType when real mobility bytes are populated
+            // (zero-initialized synthetic unit fixtures leave 0x136..0x221 zero).
+            if ((rawMove > 0 || rawDash > 0) &&
+                Read(definition, kUnitMasteredWeaponType, rawAttr) && rawAttr <= 2) {
+                value.unitAttribute = rawAttr;
+            }
+        }
+    }
 
     std::uint8_t alternate = 0;
     std::uint8_t ordinaryCount = 0;
@@ -462,6 +509,26 @@ inline bool ReadOnce(std::uint8_t* unit, Capabilities& out, bool otherForm=false
             continue;
         weapon.damage = static_cast<float>(damage);
         weapon.range = static_cast<float>(range);
+        {
+            std::uint16_t stunBase = 0, stunFinal = 0, reload = 0;
+            std::uint8_t maxCombo = 0;
+            std::uint32_t funnelId = 0;
+            if (Read(record, kStunBase, stunBase)) weapon.downValue = stunBase;
+            if (Read(record, kStunFinal, stunFinal)) weapon.finalDownValue = stunFinal;
+            if (Read(record, kReloadTime, reload)) weapon.reloadTime = reload;
+            if (Read(record, kMaxCombo, maxCombo) && maxCombo <= 32) weapon.comboMax = maxCombo;
+            if (Read(record, kFunnelId, funnelId)) {
+                weapon.isFunnel = funnelId != 0 || rangeType == 4 || rangeType == 6 || rangeType == 7;
+            } else {
+                weapon.isFunnel = rangeType == 4 || rangeType == 6 || rangeType == 7;
+            }
+            weapon.isKnockdown = weapon.downValue >= 1000;
+            weapon.isSniper = ordinary && rangeType == 3 && !weapon.movingShot &&
+                speedRate == 0 && weapon.downValue >= 1000 && weapon.range >= 4600.0f;
+            weapon.isHoming = weapon.isFunnel || weapon.kind == WeaponKind::Missile ||
+                (ordinary && rangeType == 2 && hasProjectileInitializer &&
+                 speedRate > 0 && speedRate <= 45);
+        }
         if (weapon.kind == WeaponKind::Melee) {
             std::uint8_t noTracking = 0;
             float hx = 0.0f, hy = 0.0f, hr = 0.0f;

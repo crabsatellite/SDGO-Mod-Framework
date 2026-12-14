@@ -109,6 +109,26 @@ struct Callbacks {
     }
     __declspec(noinline) int SetMoveType(int value) {++moveTypeCalls;lastMoveType=value;Put(reinterpret_cast<uint8_t*>(this),0xDC0,static_cast<uint8_t>(value));return 1;}
     __declspec(noinline) void SetJumpEnabled(int value) {Put(reinterpret_cast<uint8_t*>(this),0x3291,static_cast<uint8_t>(value!=0));}
+    __declspec(noinline) int SetAttackTarget(uint32_t targetId) {
+        auto unit=reinterpret_cast<uint8_t*>(this);
+        auto fsm=*reinterpret_cast<uint8_t**>(unit+0x9CC);
+        if(fsm) Put(fsm,0x200,targetId);
+        return 1;
+    }
+    __declspec(noinline) int SetJumpTime(float seconds) {
+        ++jumps;lastJumpSeconds=seconds;
+        if(seconds>0.0f) ++positiveJumps;
+        return 1;
+    }
+    __declspec(noinline) int SetMoveDir(int dir,float distance,int faceDir) {
+        auto unit=reinterpret_cast<uint8_t*>(this);
+        ++moves;unit[0x30DC]=1;
+        auto node=*reinterpret_cast<uint8_t**>(unit+8);
+        Vec3 pos=node?*reinterpret_cast<Vec3*>(node+0x88):Vec3{};
+        Vec3 goal={pos.x+(dir==3?distance:dir==4?-distance:0.0f),pos.y,pos.z+(dir==1?distance:dir==2?-distance:0.0f)};
+        Put(unit,0x3078,goal);Put(unit,0x3084,pos);Put(unit,0xDC4,static_cast<uint32_t>(faceDir?faceDir:1));
+        return 1;
+    }
     __declspec(noinline) bool UnitIsA(int kind) {
         auto unit=reinterpret_cast<uint8_t*>(this);
         for(size_t i=0;i<configuredUnits.size();++i)
@@ -581,6 +601,9 @@ inline void Symbols(FILE* f,void(*symbol)(FILE*,const char*,void*,bool)) {
     symbol(f,"npc.set_move_goal",Address(&Callbacks::Goal),false);
     symbol(f,"npc.set_move_type",Address(&Callbacks::SetMoveType),false);
     symbol(f,"npc.set_jump_enabled",Address(&Callbacks::SetJumpEnabled),false);
+    symbol(f,"npc.set_attack_target",Address(&Callbacks::SetAttackTarget),false);
+    symbol(f,"npc.set_jump_time",Address(&Callbacks::SetJumpTime),false);
+    symbol(f,"npc.set_move_dir",Address(&Callbacks::SetMoveDir),false);
     symbol(f,"npc.set_attack_intent",Address(&Callbacks::AttackIntent),false);
     symbol(f,"npc.move_stop",Address(&Callbacks::StopMotor),false);
     symbol(f,"navigation.route",Address(&Callbacks::Path),false);

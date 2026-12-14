@@ -180,7 +180,11 @@ void Symbols(bool bad) {
 void Config(const char* value) {
     FILE* f=nullptr;
     _wfopen_s(&f,(g_root+L"\\sdgo\\mods\\battle_ai\\config.ini").c_str(),L"wb");
-    if(f) { fputs(value,f); fclose(f); }
+    if(f) {
+        fputs(value,f);
+        if(!strstr(value,"CppEngine=")) fputs("\nCppEngine=0\n",f);
+        fclose(f);
+    }
 }
 bool FileContains(const std::wstring& path,const char* needle) {
     HANDLE file=CreateFileW(
@@ -213,6 +217,7 @@ int wmain(int argc,wchar_t** argv) {
     bool configIndependence=argc>1 && !wcscmp(argv[1],L"config-independence");
     bool projectileLead=argc>1 && !wcscmp(argv[1],L"projectile-lead");
     bool forms=argc>1 && !wcscmp(argv[1],L"forms");
+    bool cppEngine=argc>1 && !wcscmp(argv[1],L"cpp-engine");
     bool medium=argc>1 && (!wcscmp(argv[1],L"medium")||!wcscmp(argv[1],L"enabled"));
     wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr,exe,MAX_PATH); *wcsrchr(exe,L'\\')=0; g_root=exe;
     Symbols(bad);
@@ -239,7 +244,7 @@ int wmain(int argc,wchar_t** argv) {
     SdgoBoot boot={sizeof(boot),"battle_ai_native_test",GetModuleHandleW(nullptr)};
     Check(init(&boot)!=0,"real core initialization");
     Unit unit; unit.bytes[0x326C]=1; *reinterpret_cast<uint32_t*>(unit.bytes+0x3238)=3604001;
-    if(generic||easy||medium||missing||configIndependence||projectileLead||forms) {
+    if(generic||easy||medium||missing||configIndependence||projectileLead||forms||cppEngine) {
         native_world::Initialize(unit.bytes,g_L);
         native_world::Put(native_world::fsms[0].data(),0x200,uint32_t(2));
         native_world::enemy2[0xDCD]=0;
@@ -1578,6 +1583,20 @@ int wmain(int argc,wchar_t** argv) {
               "the rejected hot reload remains visible in the native Mod log");
     } else if(disabled||bad) {
         Check(Eval("assert(SDGO_BattleAI==nil and calls==1)"),"disabled or rejected mod leaves native AI intact");
+    } else if(cppEngine) {
+        native_world::Initialize(unit.bytes,g_L);
+        native_world::Put(native_world::fsms[0].data(),0x200,uint32_t(0));
+        unit.bytes[0x312A]=0;
+        native_world::SetRoomTitle(L"!ai hard");
+        unit.Init(reinterpret_cast<void*>(2));
+        unit.Think();
+        const uint32_t targetId=*reinterpret_cast<uint32_t*>(native_world::fsms[0].data()+0x200);
+        Check(targetId==2,"C++ PolicyEngine selects observed lower-HP enemy directly without Lua");
+        Check(unit.bytes[0x312A]==1,"C++ PolicyEngine emits native attack intent on ready in-range weapon");
+        Check(Eval("assert(SDGO_BattleAI_Universal==nil or SDGO_BattleAI_Universal.states[20]==nil)"),
+              "C++ PolicyEngine executes natively without touching legacy Lua state table");
+        Check(FileContains(g_root+L"\\sdgo\\logs\\sdgo.log","C++ PolicyEngine AI-1/AI-2 active"),
+              "C++ PolicyEngine startup is recorded in native Mod log");
     } else {
         Check(Eval("assert(SDGO_BattleAI and SDGO_BattleAI.states[20] and SDGO_BattleAI.faults==0); firstGeneration=SDGO_BattleAI.states[20].generation"),"DLL injects policy on first native Think");
         unit.Init(reinterpret_cast<void*>(2)); unit.Think();

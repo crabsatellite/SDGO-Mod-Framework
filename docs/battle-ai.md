@@ -83,6 +83,7 @@ User-facing defaults live in `config.example.ini` under `[settings]`. All keys b
 |---|---|---|
 | `Enabled` | `1` | Enable enhanced Battle AI (`0` returns control to stock AI; `hot_reload` within ~2 seconds) |
 | `AutoTransform` | `1` | Medium/Hard automatic form selection (`hot_reload`) |
+| `CppEngine` | `1` | Developer: run the native C++ tactical policy engine (`1` default; `0` falls back to legacy Lua `universal_ai.lua`) |
 | `Difficulty` | `Medium` | Default difficulty (`Easy`, `Medium`, `Hard`) when room title omits it (`hot_reload` within ~2 seconds) |
 | `MediumAttackIntervalMs` | `600` | Medium minimum ms between fresh ordinary attack starts (`0`–`2000`, `hot_reload`; ignored by Hard) |
 | `DecisionMs` / `ReactionMs` / `AttackIntervalMs` | `0` | Enforced `0` on Medium/Hard (removes artificial think delays) |
@@ -110,6 +111,7 @@ User-facing defaults live in `config.example.ini` under `[settings]`. All keys b
 - **Form selection & native FSM ownership:** `AutoTransform` submits native transform requests at most every 500 ms and holds committed forms for at least 1 second, preserving native animation ownership and reading the committed form's 0-based weapon bank afterward. Medium's `MediumAttackIntervalMs` paces only fresh ordinary attack intents in neutral state without disturbing charges, beams, combos, or specials. Acknowledged zero-damage melee specials complete via the native finalizer across SP-only updates.
 - **Easy-mode target search fix:** On Easy or when enhanced control is disabled, `match_ai` fixes the stock `CAINormalGameMode::LockTarget` `1..playerCount` vs `1001+` object-ID and team-1 NPC-branch bug; see [target selection notes (Chinese)](battle-ai-target-selection.zh-CN.md).
 - **Scope & safety:** Only locally simulated bots in the reserved AI NPC range are controlled (remote copies, humans, mission enemies, and bosses keep stock control). Object lookups resolve live by ID each observation; memory-readability caches never span across decisions.
+- **Native C++ tactical policy engine (`0.5.0+`):** Medium and Hard bots run in pure C++ (`policy_engine.h`, `unit_tactics.h`, `boost_policy.h`, `pilot_reads.h`, `melee_tactics.h`, `form_tactics.h`) directly against live native `CUnit` observations and `0237.gdt`/`0238.gdt` unit/weapon attributes, eliminating Lua 5.0's 32-upvalue ceiling. Includes 3-archetype spacing (`Marksman`/`Skirmisher`/`Brawler`), dynamic reload-range contraction, semantic weapon utility (anti-rush knockdown priority, allied-combo knockdown hold, sniper discipline, homing/funnel anti-air bonuses), hysteretic fuel management backed by real boost fractions, turn-reset velocity & periodic strafe-reversal lead prediction, landing-stagger punish windows, fighting-game melee neutral (`Bait`/`WhiffPunish`/`Probe`/`Feint`/`Guard`/`HeightChase`, passing-target swing hold, third-party rescue-abort), and cooldown-aware form suitability with MA/MS travel hysteresis. Tactical architecture inspired by Bilibili creator [孤独的厨二](https://space.bilibili.com/17327084) and rewritten cleanly for native multiplayer execution.
 
 ### Manual install & developer test commands
 

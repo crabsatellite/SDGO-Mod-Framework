@@ -83,6 +83,7 @@
 |---|---|---|
 | `Enabled` | `1` | 是否启用增强战斗 AI（`0` 交还原版控制，支持热加载，保存后约 2 秒内自动生效） |
 | `AutoTransform` | `1` | Medium / Hard 自动选择战斗形态（支持热加载） |
+| `CppEngine` | `1` | 开发选项：启用纯 C++ 战术决策引擎（默认 `1`；设为 `0` 可回退至旧版 Lua `universal_ai.lua`） |
 | `Difficulty` | `Medium` | 房名未指定时的默认难度（`Easy` / `Medium` / `Hard`，支持热加载，保存后约 2 秒内自动生效） |
 | `MediumAttackIntervalMs` | `600` | 仅 Medium：新普通攻击起手最短间隔毫秒数（`0`–`2000`，支持热加载；Hard 忽略） |
 | `DecisionMs` / `ReactionMs` / `AttackIntervalMs` | `0` | Medium / Hard 强制为 `0`（取消人为思考与间隔延迟） |
@@ -110,6 +111,7 @@
 - **换形态与原生动作所有权：** `AutoTransform` 最多每 500 毫秒重试一次变形请求，换形态后至少保持 1 秒，并等待原生动画与回复完成后再读取新形态 0-based 武器槽。Medium 的 `MediumAttackIntervalMs` 仅在原生中立状态调节新起手请求，不影响蓄力、光束、连段与必杀。服务器确认的零伤害近战必杀即使动画先结束也可在 SP 更新后由原生收尾器正常结束。
 - **Easy 目标搜索兼容修复：** Easy 或未启用增强控制器时，原生 `CAINormalGameMode::LockTarget` 存在 `1..playerCount` 与 `1001+` 对象编号及 team 1 仅搜 NPC 分支缺陷，由 `match_ai` 修复；详情见[对战 AI 目标兼容修复记录](battle-ai-target-selection.zh-CN.md)。
 - **控制边界与安全：** 仅接管本机负责模拟且处于保留 NPC 编号范围内的战斗机器人（远端副本、真人、任务敌人与 Boss 均保持原生控制）。每次观察按对象 ID 实时解析当前对象，内存可读性缓存不跨决策保留。
+- **纯 C++ 战术决策引擎（`0.5.0+`）：** Medium 与 Hard 难度机器人默认运行在纯 C++ 策略核心（`policy_engine.h`、`unit_tactics.h`、`boost_policy.h`、`pilot_reads.h`、`melee_tactics.h`、`form_tactics.h`）上，直接读取实时原生 `CUnit` 状态与 `0237.gdt`/`0238.gdt` 机体/武器属性，彻底突破 Lua 5.0 的 32 upvalue 上限。新增三职业定位与动态射程（`Marksman`/`Skirmisher`/`Brawler`，主炮装填时自动缩进副武装有效射程）、语义化选武（防突脸倒地炮优先、**队友连段防倒地过滤**、狙击落地/低速/远程纪律、浮游/追踪武器防空防高速加权）、基于真实气槽读数的滞回气槽与意图脉冲管理、转向重置速度追踪与周期左右横移反折预判、落地硬直反打窗口、格斗游戏级近战立回状态机（诱刀 `Bait` / 挥空确反 `WhiffPunish` / 试探 `Probe` / 假动作 `Feint` / 残血防守 `Guard` / 高度差切换 `HeightChase`、防空挥错身停刀、第三方威胁中断连段）以及带冷却与 MA/MS 距离迟滞的形态适配评估。相关战术思路参考 B 站作者 [孤独的厨二](https://space.bilibili.com/17327084) 的设计，并按联机原生状态机约束独立重写。
 
 ### 手动安装与开发测试命令
 

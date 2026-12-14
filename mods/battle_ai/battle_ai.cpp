@@ -34,6 +34,7 @@
 #include "native_defence.h"
 #include "native_protection.h"
 #include "native_loadout.h"
+#include "policy_engine.h"
 #include "sdgo/room_titles_current.h"
 #include "sdgo/ai_catalog_provider.h"
 #include "sdgo/battle_ai_observer.h"
@@ -160,6 +161,15 @@ using MoveTypeFn=int(__thiscall*)(uint8_t*,int);
 MoveTypeFn g_setMoveType=nullptr;
 using JumpEnabledFn=void(__thiscall*)(uint8_t*,int);
 JumpEnabledFn g_setJumpEnabled=nullptr;
+using SetAttackTargetFn=int(__thiscall*)(uint8_t*,uint32_t);
+using SetJumpTimeFn=int(__thiscall*)(uint8_t*,float);
+using SetMoveDirFn=int(__thiscall*)(uint8_t*,int,float,int);
+SetAttackTargetFn g_setAttackTarget=nullptr;
+SetJumpTimeFn g_setJumpTime=nullptr;
+SetMoveDirFn g_setMoveDir=nullptr;
+bool g_cppActionsReady=false;
+battle_ai::policy::PolicyEngine g_policyEngine;
+battle_ai::policy::PolicyConfig g_policyConfig;
 RouteFn g_route=nullptr;
 DeleteFn g_delete=nullptr;
 using QueueStateFn=bool(__thiscall*)(uint8_t*,uint8_t*);
@@ -186,7 +196,7 @@ battle_ai::native::TerrainSupportSampler g_terrainSupport;
 battle_ai::native::MapSphereObbOverlapFn g_mapSphereObb=nullptr;
 battle_ai::native::MapSphereObbContactFn g_mapSphereObbContact=nullptr;
 struct RuntimeSettings {
-    bool generic=true,enabled=true,aim=true,lead=true,logDecisions=false,autoTransform=true;
+    bool generic=true,enabled=true,aim=true,lead=true,logDecisions=false,autoTransform=true,cppEngine=true;
     bool terrainRayAudit=false;
     bool geometryBoundsAudit=false;
     int maxLeadMs=3000,difficulty=1,quickSwing=80,mediumAttackIntervalMs=600;
@@ -1998,6 +2008,13 @@ struct TargetObservation {
     uint8_t* object=nullptr;
     uint8_t hitType=0;bool hitKnown=false;
     bool meleeApproaching=false;
+    bool grounded=true;
+    float verticalVelocity=0.0f;
+    bool landingStagger=false;
+    bool knockedDown=false;
+    bool alliedComboActive=false;
+    uint32_t attackState=0;
+    float meleeRange=300.0f;
     Vec3 point,ground,velocity,forward;
 };
 struct AllyObservation {uint32_t id=0,target=0;Vec3 pos,viewOrigin;uint8_t* object=nullptr;bool meleeTracking=false,meleeSwinging=false;RangedActivity ranged;Contact contact;};
@@ -2006,9 +2023,11 @@ struct Observation {
     battle_ai::native::Capabilities caps={};
     uint32_t id=0;
     uint64_t generation=0;
-    int hp=0;
+    int hp=0,maxHp=0;
     Vec3 pos,goal;
     bool moving=false,goalKnown=false,hurt=false,hurtRecently=false,rangedBusy=false,meleeTracking=false,meleeSwinging=false,comboKnown=false,chainWindow=false,meleePressure=false,forcedMoving=false;
+    bool grounded=true,landingStagger=false;
+    float verticalVelocity=0.0f;
     int comboIndex=0,comboMax=0;
     AllyObservation allies[64];size_t allyCount=0;
     TargetObservation targets[128];
@@ -2224,7 +2243,18 @@ bool CaptureUnsafe(Observation& o) {
         RefreshTransportRequest(unit,actor);
     ULONGLONG now=GetTickCount64();
     o.id=*reinterpret_cast<uint32_t*>(unit+4);o.generation=actor.generation;
-    o.hp=*reinterpret_cast<int*>(unit+0x38);o.pos=Position(unit);
+    o.hp=*reinterpret_cast<int*>(unit+0x38);o.maxHp=*reinterpret_cast<int*>(unit+0x3C);o.pos=Position(unit);
+    {
+        uint8_t groundedByte=1;
+        if(battle_ai::native::detail::Read(unit,0xD8C,groundedByte)) o.grounded=groundedByte!=0;
+        uint8_t* selfJump=nullptr;float selfVy=0.0f;
+        if(battle_ai::native::detail::ReadPointer(unit,0x9D0,selfJump)&&
+           battle_ai::native::detail::Read(selfJump,0xAC,selfVy)&&std::isfinite(selfVy))
+            o.verticalVelocity=selfVy;
+        uint8_t* selfMove=nullptr;
+        if(battle_ai::native::detail::ReadPointer(unit,0x9C8,selfMove))
+            o.landingStagger=battle_ai::native::detail::InState(selfMove,0x138);
+    }
     Velocity(unit,o.id,o.pos,now,o.generation);
     o.goal=*reinterpret_cast<Vec3*>(unit+0x3078);
     o.moving=unit[0x30DC]!=0;
@@ -2346,8 +2376,35 @@ bool CaptureUnsafe(Observation& o) {
                     for(const auto& w:attacking.weapons) if(w.valid&&w.slot==attacking.selectedSlot&&w.kind==battle_ai::native::WeaponKind::Melee&&meleeDistance<=w.range+150) o.meleePressure=true;
             }
             t.velocity=Velocity(candidate,id,point,now);
-            if(attackRecord&&(attackRecord[0x6A]==1||attackRecord[0x6A]==8))
+            if(ObjectIsA(candidate,8)||ObjectIsA(candidate,10)) {
+                uint8_t gByte=1;
+                if(battle_ai::native::detail::Read(candidate,0xD8C,gByte)) t.grounded=gByte!=0;
+                uint8_t* candJump=nullptr;float candVy=0.0f;
+                if(battle_ai::native::detail::ReadPointer(candidate,0x9D0,candJump)&&
+                   battle_ai::native::detail::Read(candJump,0xAC,candVy)&&std::isfinite(candVy))
+                    t.verticalVelocity=candVy;
+                uint8_t* candMove=nullptr;
+                if(battle_ai::native::detail::ReadPointer(candidate,0x9C8,candMove)) {
+                    t.landingStagger=battle_ai::native::detail::InState(candMove,0x138);
+                    t.knockedDown=battle_ai::native::detail::InState(candMove,0xE8)||
+                                  battle_ai::native::detail::InState(candMove,0xFC)||
+                                  battle_ai::native::detail::InState(candMove,0x110);
+                }
+                if(candidateFsm) {
+                    uint32_t curState=0;
+                    const uintptr_t fsmBase=reinterpret_cast<uintptr_t>(candidateFsm);
+                    if(battle_ai::native::detail::Read(candidateFsm,4,curState)&&
+                       curState>=fsmBase&&curState<fsmBase+0x210)
+                        t.attackState=curState-static_cast<uint32_t>(fsmBase);
+                }
+            }
+            if(attackRecord&&(attackRecord[0x6A]==1||attackRecord[0x6A]==8)) {
                 t.meleeApproaching=battle_ai::Dot(battle_ai::Horizontal(o.pos-t.ground),t.velocity)>30;
+                uint32_t rawMeleeRange=0;
+                if(battle_ai::native::detail::Read(attackRecord,0x72,rawMeleeRange)&&
+                   rawMeleeRange>0&&rawMeleeRange<5000)
+                    t.meleeRange=static_cast<float>(rawMeleeRange);
+            }
             o.failure="target line of sight";
             t.perceptionVisible=(attackable||damageProtected)&&
                 battle_ai::native::FreshLineClear(g_navigation,*g_document,unit,id,ray.origin,point,true);
@@ -2374,6 +2431,15 @@ bool CaptureUnsafe(Observation& o) {
     o.failure="shared teammate visibility";
     for(size_t i=0;i<o.count;++i) {
         auto& target=o.targets[i];
+        if(target.hurt) {
+            for(size_t j=0;j<o.allyCount;++j) {
+                const auto& ally=o.allies[j];
+                if(ally.contact.target==target.id&&ally.contact.time&&now>=ally.contact.time&&
+                   now-ally.contact.time<=650&&(ally.meleeSwinging||ally.meleeTracking)) {
+                    target.alliedComboActive=true;break;
+                }
+            }
+        }
         if(target.visible||!target.object)continue;
         auto table=*reinterpret_cast<void***>(target.object);
         if(!table||!table[10])continue;
@@ -3258,108 +3324,115 @@ int __cdecl AdvancePoint(lua_State* L) {
     }
     g_lua.pushnumber(L,ok?1:0);return 1;
 }
-int SafeDirectionImpl(lua_State* L,bool adaptive) {
-    double requested=g_lua.tonumber(L,1),distanceValue=g_lua.tonumber(L,2);
-    double forwardValue=g_lua.tonumber(L,3),backwardValue=g_lua.tonumber(L,4);
-    double leftValue=g_lua.tonumber(L,5),rightValue=g_lua.tonumber(L,6);
-    double selected=-1,selectedDistance=0;
-    if(g_lua.gettop(L)>=6&&Owned(g_current)&&g_document&&*g_document&&
-       GetCurrentThreadId()==g_gameThread&&
-       std::isfinite(requested)&&std::isfinite(distanceValue)&&distanceValue>0&&
-       std::isfinite(forwardValue)&&std::isfinite(backwardValue)&&
-       std::isfinite(leftValue)&&std::isfinite(rightValue)) {
-        __try {
-            auto node=*reinterpret_cast<uint8_t**>(g_current+8);
-            Vec3 forward=node?battle_ai::Horizontal(*reinterpret_cast<Vec3*>(node+0x6C)):Vec3{};
-            const double length=battle_ai::Length(forward);
-            if(node&&std::isfinite(length)&&length>0.5) {
-                forward=forward*static_cast<float>(1.0/length);
-                const Vec3 right={forward.z,0,-forward.x};
-                const Vec3 here=Position(g_current);
-                struct Candidate {double value;Vec3 direction;};
-                Candidate candidates[4] = {};
-                auto direction=[&](double value) {
-                    if(value==forwardValue) return forward;
-                    if(value==backwardValue) return forward*-1.0f;
-                    if(value==leftValue) return right*-1.0f;
-                    if(value==rightValue) return right;
-                    return Vec3{};
-                };
-                size_t candidateCount=0;
-                const auto append=[&](double value) {
-                    for(size_t i=0;i<candidateCount;++i)if(candidates[i].value==value)return;
-                    const Vec3 vector=direction(value);
-                    if(candidateCount<4&&battle_ai::Length(vector)>=0.5)candidates[candidateCount++]={value,vector};
-                };
-                append(requested);append(leftValue);append(rightValue);append(backwardValue);append(forwardValue);
-                int rejected[4]={};size_t tested=0;
-                battle_ai::native::MotionSafetyDiagnostic diagnostic{};
-                battle_ai::native::MotionSafetyDiagnostic unavailable{};
-                battle_ai::native::MapGeometry rejectedGeometry{};
-                const auto clearStep=[&](const Candidate& candidate,double span,int& reason) {
-                    const Vec3 destination=here+candidate.direction*static_cast<float>(span);
-                    const auto safety=battle_ai::native::CheckMotionSafety(
-                        g_navigation,*g_document,g_current,here,destination,g_runtime.logDecisions?&diagnostic:nullptr);
-                    if(safety==battle_ai::native::MotionSafety::Unavailable) {unavailable=diagnostic;reason=100+static_cast<int>(diagnostic.stage);return false;}
-                    auto geometry=MapGeometryFor(g_current);geometry.deferDestroyables=false;Vec3 reached{};
-                    const bool clear=safety==battle_ai::native::MotionSafety::Safe&&
-                        (!PlayerBotRulesMode(g_current)||geometry.RouteStep(here,destination,reached));
-                    reason=safety!=battle_ai::native::MotionSafety::Safe?11:clear?0:static_cast<int>(geometry.lastReject);
-                    if(!clear&&g_runtime.logDecisions)rejectedGeometry=geometry;
-                    return clear;
-                };
-                for(const auto& candidate:candidates) {
-                    if(battle_ai::Length(candidate.direction)<0.5) continue;
-                    int reason=0;const bool clear=clearStep(candidate,distanceValue,reason);rejected[tested++]=reason;
-                    if(clear) {
-                        selected=candidate.value;selectedDistance=distanceValue;break;
-                    }
+bool SafeDirectionCore(double requested,double distanceValue,double forwardValue,double backwardValue,
+                       double leftValue,double rightValue,bool adaptive,double& selected,double& selectedDistance) {
+    selected=-1;selectedDistance=0;
+    if(!Owned(g_current)||!g_document||!*g_document||
+       GetCurrentThreadId()!=g_gameThread||
+       !std::isfinite(requested)||!std::isfinite(distanceValue)||distanceValue<=0||
+       !std::isfinite(forwardValue)||!std::isfinite(backwardValue)||
+       !std::isfinite(leftValue)||!std::isfinite(rightValue)) return false;
+    __try {
+        auto node=*reinterpret_cast<uint8_t**>(g_current+8);
+        Vec3 forward=node?battle_ai::Horizontal(*reinterpret_cast<Vec3*>(node+0x6C)):Vec3{};
+        const double length=battle_ai::Length(forward);
+        if(node&&std::isfinite(length)&&length>0.5) {
+            forward=forward*static_cast<float>(1.0/length);
+            const Vec3 right={forward.z,0,-forward.x};
+            const Vec3 here=Position(g_current);
+            struct Candidate {double value;Vec3 direction;};
+            Candidate candidates[4] = {};
+            auto direction=[&](double value) {
+                if(value==forwardValue) return forward;
+                if(value==backwardValue) return forward*-1.0f;
+                if(value==leftValue) return right*-1.0f;
+                if(value==rightValue) return right;
+                return Vec3{};
+            };
+            size_t candidateCount=0;
+            const auto append=[&](double value) {
+                for(size_t i=0;i<candidateCount;++i)if(candidates[i].value==value)return;
+                const Vec3 vector=direction(value);
+                if(candidateCount<4&&battle_ai::Length(vector)>=0.5)candidates[candidateCount++]={value,vector};
+            };
+            append(requested);append(leftValue);append(rightValue);append(backwardValue);append(forwardValue);
+            int rejected[4]={};size_t tested=0;
+            battle_ai::native::MotionSafetyDiagnostic diagnostic{};
+            battle_ai::native::MotionSafetyDiagnostic unavailable{};
+            battle_ai::native::MapGeometry rejectedGeometry{};
+            const auto clearStep=[&](const Candidate& candidate,double span,int& reason) {
+                const Vec3 destination=here+candidate.direction*static_cast<float>(span);
+                const auto safety=battle_ai::native::CheckMotionSafety(
+                    g_navigation,*g_document,g_current,here,destination,g_runtime.logDecisions?&diagnostic:nullptr);
+                if(safety==battle_ai::native::MotionSafety::Unavailable) {unavailable=diagnostic;reason=100+static_cast<int>(diagnostic.stage);return false;}
+                auto geometry=MapGeometryFor(g_current);geometry.deferDestroyables=false;Vec3 reached{};
+                const bool clear=safety==battle_ai::native::MotionSafety::Safe&&
+                    (!PlayerBotRulesMode(g_current)||geometry.RouteStep(here,destination,reached));
+                reason=safety!=battle_ai::native::MotionSafety::Safe?11:clear?0:static_cast<int>(geometry.lastReject);
+                if(!clear&&g_runtime.logDecisions)rejectedGeometry=geometry;
+                return clear;
+            };
+            for(const auto& candidate:candidates) {
+                if(battle_ai::Length(candidate.direction)<0.5) continue;
+                int reason=0;const bool clear=clearStep(candidate,distanceValue,reason);rejected[tested++]=reason;
+                if(clear) {
+                    selected=candidate.value;selectedDistance=distanceValue;break;
                 }
-                if(adaptive&&selected<0) {
-                    float step=0;
-                    if(battle_ai::native::detail::Read(g_current,0xB2C,step)&&std::isfinite(step)&&step>=0) {
-                        const double minimum=(std::max)(25.0,double(step)*10+25);
-                        for(const auto& candidate:candidates) {
-                            if(battle_ai::Length(candidate.direction)<0.5||distanceValue<minimum)continue;
-                            double low=0,high=distanceValue;int reason=0;
-                            for(int iteration=0;iteration<6;++iteration) {
-                                const double middle=(low+high)*0.5;
-                                if(clearStep(candidate,middle,reason))low=middle;else high=middle;
-                            }
-                            if(low>=minimum&&low>selectedDistance&&clearStep(candidate,low,reason)) {
-                                selected=candidate.value;selectedDistance=low;
-                            }
+            }
+            if(adaptive&&selected<0) {
+                float step=0;
+                if(battle_ai::native::detail::Read(g_current,0xB2C,step)&&std::isfinite(step)&&step>=0) {
+                    const double minimum=(std::max)(25.0,double(step)*10+25);
+                    for(const auto& candidate:candidates) {
+                        if(battle_ai::Length(candidate.direction)<0.5||distanceValue<minimum)continue;
+                        double low=0,high=distanceValue;int reason=0;
+                        for(int iteration=0;iteration<6;++iteration) {
+                            const double middle=(low+high)*0.5;
+                            if(clearStep(candidate,middle,reason))low=middle;else high=middle;
+                        }
+                        if(low>=minimum&&low>selectedDistance&&clearStep(candidate,low,reason)) {
+                            selected=candidate.value;selectedDistance=low;
                         }
                     }
                 }
-                auto& actor=ActorFor(g_current);const auto now=GetTickCount64();
-                if(selected<0&&g_runtime.logDecisions&&now>=actor.directionLogAt) {
-                    actor.directionLogAt=now+500;
-                    g_api->Log(g_mod,SDGO_LOG_INFO,"native direction rejected unit=%u requested=%.0f distance=%.1f pos=%.1f,%.1f,%.1f rejects=%d,%d,%d,%d scene=%p object=%p predicate=%p count=%d",
-                        *reinterpret_cast<uint32_t*>(g_current+4),requested,distanceValue,here.x,here.y,here.z,rejected[0],rejected[1],rejected[2],rejected[3],
-                        unavailable.scene,unavailable.object,unavailable.predicate,unavailable.count);
-                    auto geometry=MapGeometryFor(g_current);Vec3 low{},high{},feet{};
-                    const float foot=geometry.bodySphere.center.y-geometry.bodySphere.radius;
-                    const bool lowKnown=geometry.Ground(here,here.y+80,here.y-4096,low);
-                    const bool highKnown=geometry.Ground(here,here.y+800,here.y-4096,high);
-                    const bool feetKnown=geometry.Ground(here,foot+5,foot-4096,feet);
-                    g_api->Log(g_mod,SDGO_LOG_INFO,"native support unit=%u root_y=%.3f foot_y=%.3f local_sphere_y=%.3f local_radius=%.3f sphere_y=%.3f radius=%.3f low=%u/%.3f high=%u/%.3f feet=%u/%.3f bounds_y=%.3f,%.3f",
-                        *reinterpret_cast<uint32_t*>(g_current+4),here.y,foot,geometry.bodySphere.localCenter.y,geometry.bodySphere.localRadius,
-                        geometry.bodySphere.center.y,geometry.bodySphere.radius,lowKnown,low.y,highKnown,high.y,feetKnown,feet.y,
-                        geometry.ownerBounds.min.y,geometry.ownerBounds.max.y);
-                    uint32_t objectId=0;int32_t objectHp=0;uint8_t removed=0,obbEnabled=0,sphereEnabled=0;
-                    using battle_ai::native::detail::Read;
-                    Read(rejectedGeometry.rejectedObject,4,objectId);Read(rejectedGeometry.rejectedObject,0x38,objectHp);
-                    Read(rejectedGeometry.rejectedObject,0x1C,removed);Read(rejectedGeometry.rejectedScene,0x114,obbEnabled);
-                    Read(rejectedGeometry.rejectedScene,0x115,sphereEnabled);
-                    g_api->Log(g_mod,SDGO_LOG_INFO,"native solid rejection unit=%u scene=%p object=%u hp=%d removed=%u flags114=%u flags115=%u shape=%u reason=%u initial_depth=%.3f next_depth=%.3f ray_distance=%.3f obstacle_sphere=%.3f,%.3f,%.3f/%.3f body_sphere=%.3f,%.3f,%.3f/%.3f",
-                        *reinterpret_cast<uint32_t*>(g_current+4),rejectedGeometry.rejectedScene,objectId,objectHp,removed,obbEnabled,sphereEnabled,
-                        rejectedGeometry.rejectedShape,rejectedGeometry.shapeReject,rejectedGeometry.initialDepth,rejectedGeometry.rejectedDepth,rejectedGeometry.rejectedRayDistance,
-                        rejectedGeometry.rejectedSphereCenter.x,rejectedGeometry.rejectedSphereCenter.y,rejectedGeometry.rejectedSphereCenter.z,rejectedGeometry.rejectedSphereRadius,
-                        rejectedGeometry.bodySphere.center.x,rejectedGeometry.bodySphere.center.y,rejectedGeometry.bodySphere.center.z,rejectedGeometry.bodySphere.radius);
-                }
             }
-        } __except(EXCEPTION_EXECUTE_HANDLER) {}
+            auto& actor=ActorFor(g_current);const auto now=GetTickCount64();
+            if(selected<0&&g_runtime.logDecisions&&now>=actor.directionLogAt) {
+                actor.directionLogAt=now+500;
+                g_api->Log(g_mod,SDGO_LOG_INFO,"native direction rejected unit=%u requested=%.0f distance=%.1f pos=%.1f,%.1f,%.1f rejects=%d,%d,%d,%d scene=%p object=%p predicate=%p count=%d",
+                    *reinterpret_cast<uint32_t*>(g_current+4),requested,distanceValue,here.x,here.y,here.z,rejected[0],rejected[1],rejected[2],rejected[3],
+                    unavailable.scene,unavailable.object,unavailable.predicate,unavailable.count);
+                auto geometry=MapGeometryFor(g_current);Vec3 low{},high{},feet{};
+                const float foot=geometry.bodySphere.center.y-geometry.bodySphere.radius;
+                const bool lowKnown=geometry.Ground(here,here.y+80,here.y-4096,low);
+                const bool highKnown=geometry.Ground(here,here.y+800,here.y-4096,high);
+                const bool feetKnown=geometry.Ground(here,foot+5,foot-4096,feet);
+                g_api->Log(g_mod,SDGO_LOG_INFO,"native support unit=%u root_y=%.3f foot_y=%.3f local_sphere_y=%.3f local_radius=%.3f sphere_y=%.3f radius=%.3f low=%u/%.3f high=%u/%.3f feet=%u/%.3f bounds_y=%.3f,%.3f",
+                    *reinterpret_cast<uint32_t*>(g_current+4),here.y,foot,geometry.bodySphere.localCenter.y,geometry.bodySphere.localRadius,
+                    geometry.bodySphere.center.y,geometry.bodySphere.radius,lowKnown,low.y,highKnown,high.y,feetKnown,feet.y,
+                    geometry.ownerBounds.min.y,geometry.ownerBounds.max.y);
+                uint32_t objectId=0;int32_t objectHp=0;uint8_t removed=0,obbEnabled=0,sphereEnabled=0;
+                using battle_ai::native::detail::Read;
+                Read(rejectedGeometry.rejectedObject,4,objectId);Read(rejectedGeometry.rejectedObject,0x38,objectHp);
+                Read(rejectedGeometry.rejectedObject,0x1C,removed);Read(rejectedGeometry.rejectedScene,0x114,obbEnabled);
+                Read(rejectedGeometry.rejectedScene,0x115,sphereEnabled);
+                g_api->Log(g_mod,SDGO_LOG_INFO,"native solid rejection unit=%u scene=%p object=%u hp=%d removed=%u flags114=%u flags115=%u shape=%u reason=%u initial_depth=%.3f next_depth=%.3f ray_distance=%.3f obstacle_sphere=%.3f,%.3f,%.3f/%.3f body_sphere=%.3f,%.3f,%.3f/%.3f",
+                    *reinterpret_cast<uint32_t*>(g_current+4),rejectedGeometry.rejectedScene,objectId,objectHp,removed,obbEnabled,sphereEnabled,
+                    rejectedGeometry.rejectedShape,rejectedGeometry.shapeReject,rejectedGeometry.initialDepth,rejectedGeometry.rejectedDepth,rejectedGeometry.rejectedRayDistance,
+                    rejectedGeometry.rejectedSphereCenter.x,rejectedGeometry.rejectedSphereCenter.y,rejectedGeometry.rejectedSphereCenter.z,rejectedGeometry.rejectedSphereRadius,
+                    rejectedGeometry.bodySphere.center.x,rejectedGeometry.bodySphere.center.y,rejectedGeometry.bodySphere.center.z,rejectedGeometry.bodySphere.radius);
+            }
+        }
+    } __except(EXCEPTION_EXECUTE_HANDLER) {}
+    return selected>=0;
+}
+int SafeDirectionImpl(lua_State* L,bool adaptive) {
+    double selected=-1,selectedDistance=0;
+    if(g_lua.gettop(L)>=6) {
+        SafeDirectionCore(g_lua.tonumber(L,1),g_lua.tonumber(L,2),
+                          g_lua.tonumber(L,3),g_lua.tonumber(L,4),
+                          g_lua.tonumber(L,5),g_lua.tonumber(L,6),
+                          adaptive,selected,selectedDistance);
     }
     g_lua.pushnumber(L,selected);
     if(adaptive){g_lua.pushnumber(L,selectedDistance);return 2;}
@@ -3412,21 +3485,19 @@ int __cdecl DirectIntent(lua_State* L) {
     const bool accepted=valid&&GuardedDirectIntent(direction,static_cast<int>(mode),static_cast<int>(action));
     g_lua.pushnumber(L,accepted?1:0);return 1;
 }
-int __cdecl Cover(lua_State* L) {
-    g_lua.newtable(L);Number(L,"valid",0);
-    if(GetCurrentThreadId()!=g_gameThread||!Owned(g_current)||!g_document||!*g_document) return 1;
+battle_ai::policy::CoverQueryResult CoverCore(uint32_t targetId,Vec3 target,int preferred,int* outExposure=nullptr) {
+    battle_ai::policy::CoverQueryResult res{};
+    if(GetCurrentThreadId()!=g_gameThread||!Owned(g_current)||!g_document||!*g_document) return res;
+    if(!targetId||!battle_ai::Finite(target)) return res;
     __try {
-        double id=g_lua.tonumber(L,1);
-        Vec3 target={static_cast<float>(g_lua.tonumber(L,2)),static_cast<float>(g_lua.tonumber(L,3)),static_cast<float>(g_lua.tonumber(L,4))};
-        if(!std::isfinite(id)||id<=0||id>0xffffffff||!battle_ai::Finite(target)) return 1;
-        auto targetId=static_cast<uint32_t>(id);auto other=FindObject(targetId);
-        if(!CombatTargetAlive(other)) return 1;
+        auto other=FindObject(targetId);
+        if(!CombatTargetAlive(other)) return res;
         auto self=g_current;Vec3 here=Position(self),center=AimPoint(self);
         Vec3 toward=target-center;toward.y=0;double len=battle_ai::Length(toward);
-        if(len<100) return 1;
+        if(len<100) return res;
         Vec3 side={-toward.z/static_cast<float>(len),0,toward.x/static_cast<float>(len)};
         Ray3 ray={};auto fsm=*reinterpret_cast<uint8_t**>(self+0x9CC);
-        auto native=g_ray(fsm,&ray);if(!native||!battle_ai::Finite(native->origin)) return 1;
+        auto native=g_ray(fsm,&ray);if(!native||!battle_ai::Finite(native->origin)) return res;
         Vec3 muzzle=native->origin-here;
         float halfWidth=60,halfHeight=60;
         auto scene=*reinterpret_cast<uint8_t**>(self+0x34);
@@ -3447,16 +3518,13 @@ int __cdecl Cover(lua_State* L) {
         auto& actor=ActorFor(self);auto& search=actor.coverSearch;
         auto record=fsm?*reinterpret_cast<uint8_t**>(fsm+0x248):nullptr;
         uint32_t weapon=record?*reinterpret_cast<uint32_t*>(record):0;
-        int preferred=g_lua.gettop(L)>=5?static_cast<int>(g_lua.tonumber(L,5)):0;
         auto now=GetTickCount64();
-        if(actor.coverQueryUsed&&actor.coverQueryFrame==actor.thinkSerial) {Number(L,"pending",1);return 1;}
+        if(actor.coverQueryUsed&&actor.coverQueryFrame==actor.thinkSerial) {res.pending=true;return res;}
         actor.coverQueryFrame=actor.thinkSerial;actor.coverQueryUsed=true;
         if(!search.active||search.target!=targetId||search.weapon!=weapon||search.side!=preferred||now-search.started>500) {
             search={};search.active=true;search.target=targetId;search.weapon=weapon;
             search.side=preferred;search.started=now;
         }
-        // One hide candidate per native Think, at most 35 search rays plus 11
-        // final validation rays. Ordinary combat continues while search is pending.
         const int index=search.sample++,sign=index<3?-1:1,tucked=index%3;
         Vec3 h=here+side*static_cast<float>(sign*tucked*100);
         if(exposed(h)<=1) for(int step=1;step<=5;++step) {
@@ -3468,18 +3536,29 @@ int __cdecl Cover(lua_State* L) {
             if(score<search.score) {search.score=score;search.hide=h;search.peek=p;search.exposure=n;}
             break;
         }
-        if(search.sample<6) {Number(L,"pending",1);return 1;}
+        if(search.sample<6) {res.pending=true;return res;}
         search.active=false;
-        // Candidate points may be several frames old. Revalidate against the
-        // current target before granting a cover movement/shot opportunity.
         if(search.score<1.0e9f&&battle_ai::Length(search.hide-here)<=500&&battle_ai::Length(search.peek-here)<=850&&
            exposed(search.hide)<=1&&clear(search.peek+muzzle,target)) {
             const int exposure=exposed(search.peek);
             if(exposure>0&&exposure<=3) {
-                Number(L,"valid",1);Vector(L,"hide",search.hide);Vector(L,"peek",search.peek);Number(L,"exposure",exposure);
+                res.valid=true;res.hide=search.hide;res.peek=search.peek;
+                if(outExposure)*outExposure=exposure;
             }
         }
     } __except(EXCEPTION_EXECUTE_HANDLER) {}
+    return res;
+}
+int __cdecl Cover(lua_State* L) {
+    g_lua.newtable(L);Number(L,"valid",0);
+    double id=g_lua.tonumber(L,1);
+    Vec3 target={static_cast<float>(g_lua.tonumber(L,2)),static_cast<float>(g_lua.tonumber(L,3)),static_cast<float>(g_lua.tonumber(L,4))};
+    if(!std::isfinite(id)||id<=0||id>0xffffffff||!battle_ai::Finite(target)) return 1;
+    int preferred=g_lua.gettop(L)>=5?static_cast<int>(g_lua.tonumber(L,5)):0;
+    int exposure=0;
+    const auto res=CoverCore(static_cast<uint32_t>(id),target,preferred,&exposure);
+    if(res.pending) {Number(L,"pending",1);return 1;}
+    if(res.valid) {Number(L,"valid",1);Vector(L,"hide",res.hide);Vector(L,"peek",res.peek);Number(L,"exposure",exposure);}
     return 1;
 }
 bool WantsGeneric(uint8_t* unit) {
@@ -3616,6 +3695,291 @@ void __fastcall FacingUpdate(uint8_t* unit,void*) {
     }
     g_facingUpdate(unit);
 }
+bool Roll(Actor& a,int percent,uint32_t id);
+bool UseCppPolicy(uint8_t* unit) {
+    return g_cppActionsReady&&g_runtime.cppEngine&&WantsGeneric(unit);
+}
+void CopyPolicyTarget(const TargetObservation& src,battle_ai::policy::PolicyTarget& dst) {
+    dst={};
+    dst.id=src.id;dst.hp=src.hp;dst.maxHp=src.maxHp;dst.alive=src.alive;
+    dst.distance=src.distance;dst.rangedDistance=src.rangedDistance;dst.meleeDistance=src.meleeDistance;
+    dst.visible=src.visible;dst.perceptionVisible=src.perceptionVisible;dst.rangedVisible=src.rangedVisible;dst.meleeVisible=src.meleeVisible;
+    dst.enemy=src.enemy;dst.attackable=src.attackable;dst.rangedFiring=src.rangedFiring;
+    dst.meleeTracking=src.meleeTracking;dst.meleeSwinging=src.meleeSwinging;dst.hurt=src.hurt;dst.damageProtected=src.damageProtected;
+    dst.teamVisible=src.teamVisible;dst.mapObstacle=src.mapObstacle;dst.meleeApproaching=src.meleeApproaching;
+    dst.grounded=src.grounded;dst.verticalVelocity=src.verticalVelocity;dst.landingStagger=src.landingStagger;
+    dst.knockedDown=src.knockedDown;dst.alliedComboActive=src.alliedComboActive;
+    dst.selectedTarget=src.selectedTarget;dst.attackState=src.attackState;dst.meleeRange=src.meleeRange;
+    dst.point=src.point;dst.ground=src.ground;dst.velocity=src.velocity;dst.forward=src.forward;
+}
+bool PopulateCppObservationUnsafe(uint8_t* unit,const Observation& o,battle_ai::policy::PolicyObservation& out,
+                                  battle_ai::policy::PolicyTarget* targetBuf,battle_ai::policy::PolicyAlly* allyBuf) {
+    using namespace battle_ai::native::detail;
+    out={};
+    out.valid=true;
+    out.caps=o.caps;
+    out.id=o.id;out.generation=o.generation;out.hp=o.hp;out.maxHp=o.maxHp;
+    out.pos=o.pos;out.goal=o.goal;out.moving=o.moving;out.goalKnown=o.goalKnown;
+    out.hurt=o.hurt;out.hurtRecently=o.hurtRecently;out.forcedMoving=o.forcedMoving;
+    out.grounded=o.grounded;out.verticalVelocity=o.verticalVelocity;out.landingStagger=o.landingStagger;
+    out.canJump=unit[0x3291]!=0;
+    const auto& actor=ActorFor(unit);
+    out.meleeRole=actor.meleeRole;out.formRevision=actor.formRevision;
+    auto movementFsm=*reinterpret_cast<uint8_t**>(unit+0x9C8);
+    if(movementFsm) {
+        const auto base=reinterpret_cast<uintptr_t>(movementFsm);
+        const auto offset=[&](size_t field) {
+            const auto st=reinterpret_cast<uintptr_t>(*reinterpret_cast<uint8_t**>(movementFsm+field));
+            return st>=base&&st<base+0x210?static_cast<uint32_t>(st-base):0u;
+        };
+        out.movementState=offset(4);out.movementPending=offset(8);
+    }
+    out.rangedBusy=o.rangedBusy;out.meleeTracking=o.meleeTracking;out.meleeSwinging=o.meleeSwinging;
+    out.comboKnown=o.comboKnown;out.comboIndex=o.comboIndex;out.comboMax=o.comboMax;
+    out.chainWindow=o.chainWindow;out.meleePressure=o.meleePressure;
+    auto attackFsm=*reinterpret_cast<uint8_t**>(unit+0x9CC);
+    out.attackNeutral=attackFsm&&Neutral(attackFsm);
+    out.moveCancelOpen=attackFsm&&attackFsm[0xB38]==1;
+    out.nativeTarget=attackFsm?*reinterpret_cast<uint32_t*>(attackFsm+0x200):0;
+    out.actionHandle=attackFsm?*reinterpret_cast<uint32_t*>(attackFsm+0x224):0;
+    const auto now=GetTickCount64();
+    uint32_t emergencyAttacker=0;ULONGLONG latest=0;
+    auto incoming=g_incoming.find(unit);
+    if(incoming!=g_incoming.end()) for(const auto& hit:incoming->second)
+        if(hit.melee&&now>=hit.time&&now-hit.time<1000&&hit.time>=latest) {emergencyAttacker=hit.attacker;latest=hit.time;}
+    out.meleeAttacker=emergencyAttacker;
+    auto selectedRecord=attackFsm?*reinterpret_cast<uint8_t**>(attackFsm+0x248):nullptr;
+    out.specialSelected=o.caps.selectedSlot==3&&selectedRecord&&selectedRecord[0x69]==2;
+    out.specialRange=o.caps.weapons[3].range;
+    uint8_t* specialRecord=nullptr;
+    const bool specialKnown=attackFsm&&ReadPointer(attackFsm,(o.caps.alternate?0x56C:0x24C)+3*0xC8+0xC,specialRecord)&&
+        Readable(specialRecord,0x6A)&&specialRecord[0x69]==2;
+    out.specialAvailable=PlayerBotRulesMode(unit)&&specialKnown&&o.caps.weapons[3].id!=0&&o.caps.weapons[3].range>0;
+    uint8_t* movement=nullptr;int restriction=1;
+    const bool controllerKnown=attackFsm&&ReadPointer(attackFsm,0xB30,movement)&&Read(movement,0x2C0,restriction);
+    out.spReady=FairSpecialResource(attackFsm,unit)&&g_playerSkillGate(attackFsm);
+    bool specialControl=controllerKnown;
+    if(specialControl) for(size_t off:{size_t(0xD4),size_t(0xFC),size_t(0x110),size_t(0x160),size_t(0x174),size_t(0x188)})
+        if(InState(movement,off)) specialControl=false;
+    out.specialControlAllowed=specialControl;
+    out.specialAcknowledged=actor.specialAcknowledged;
+    out.specialFinished=actor.specialFinished;
+    out.specialAckSequence=actor.specialAcknowledgedSequence;
+    auto shot=g_rangedShots.find(unit);
+    out.shots=shot==g_rangedShots.end()?0:shot->second.shots;
+    auto contact=g_contacts.find(unit);
+    if(contact!=g_contacts.end()) {
+        out.contactTarget=contact->second.target;out.contactAt=contact->second.time;
+        out.contactCombo=contact->second.combo;out.contactAction=contact->second.action;
+    }
+    const auto& trip=actor.transport;
+    out.transportCommitted=trip.request.committed;
+    out.transportLanding=trip.active&&!trip.native&&trip.phase==5;
+    out.transportMotorReserved=TransportMotorReserved(trip,now);
+    out.transportWaiting=trip.active&&!trip.native&&trip.phase==1&&out.transportMotorReserved;
+    out.transportCompleted=trip.completed;
+    out.routeActive=!actor.path.empty()||trip.active;
+    out.routePlanning=actor.geometryOwned&&actor.path.empty()&&
+        actor.mapSearch.State()==battle_ai::MapPathSearch::Status::Pending;
+    const bool recovering=actor.recoveryControlled&&now>=actor.recoveryAt&&now-actor.recoveryAt<250;
+    out.movementRecovery=recovering;
+    out.defenceMoving=!recovering&&!o.caps.meleeBusy&&!o.caps.specialBusy&&
+        ((actor.defenceMoveOwned&&!actor.path.empty())||(actor.defence.movement.relocate&&!o.hurt));
+    const auto transition=battle_ai::native::ReadFormTransition(unit);
+    battle_ai::native::Capabilities otherForm{};
+    if(transition.available&&battle_ai::native::ReadOtherFormCapabilities(unit,otherForm)) {
+        out.hasOtherForm=true;out.otherForm=otherForm;
+        out.otherFormAllowed=transition.allowed&&!ControlBlocked(unit)&&!o.caps.meleeBusy&&!o.caps.specialBusy&&!o.rangedBusy;
+    }
+    out.targetCount=o.count;out.targets=targetBuf;
+    for(size_t i=0;i<o.count;++i) CopyPolicyTarget(o.targets[i],targetBuf[i]);
+    out.hasObstacle=o.hasObstacle;
+    if(o.hasObstacle) CopyPolicyTarget(o.obstacle,out.obstacle);
+    out.allyCount=o.allyCount;out.allies=allyBuf;
+    for(size_t i=0;i<o.allyCount;++i) {
+        const auto& a=o.allies[i];
+        allyBuf[i]={a.id,a.target,a.pos,a.meleeTracking,a.meleeSwinging,
+                    a.ranged.primaryTarget,a.ranged.primaryAt,a.contact.target,a.contact.time};
+    }
+    return true;
+}
+bool PopulateCppObservation(uint8_t* unit,const Observation& o,battle_ai::policy::PolicyObservation& out,
+                            battle_ai::policy::PolicyTarget* targetBuf,battle_ai::policy::PolicyAlly* allyBuf) {
+    __try { return PopulateCppObservationUnsafe(unit,o,out,targetBuf,allyBuf); }
+    __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+int RunCppPolicyTick(uint8_t* unit) {
+    if(!Owned(unit)) return 123;
+    if(battle_ai::native::TransformOwnsMotor(unit)) return 123;
+    Observation o;
+    if(!Capture(o)) {
+        __try { ReleaseHeldIntentUnsafe(unit); } __except(EXCEPTION_EXECUTE_HANDLER) {}
+        return 123;
+    }
+    ActorFor(unit).controlled=true;
+    // Game-thread only static scratch buffers avoid ~18 KB stack frames per Think.
+    static battle_ai::policy::PolicyTarget s_targets[128];
+    static battle_ai::policy::PolicyAlly s_allies[64];
+    battle_ai::policy::PolicyObservation po{};
+    if(!PopulateCppObservation(unit,o,po,s_targets,s_allies)) {
+        __try { ReleaseHeldIntentUnsafe(unit); } __except(EXCEPTION_EXECUTE_HANDLER) {}
+        return 123;
+    }
+    battle_ai::policy::PolicyHost host{};
+    host.ctx=unit;
+    host.setAttackOnOff=[](void* ctx,bool on){
+        __try { if(g_setIntent) g_setIntent(static_cast<uint8_t*>(ctx),on?1:0); } __except(EXCEPTION_EXECUTE_HANDLER) {}
+    };
+    host.setAttackTarget=[](void* ctx,uint32_t targetId){
+        __try { if(g_setAttackTarget) g_setAttackTarget(static_cast<uint8_t*>(ctx),targetId); } __except(EXCEPTION_EXECUTE_HANDLER) {}
+    };
+    host.moveStop=[](void* ctx){
+        __try { if(g_stop) g_stop(static_cast<uint8_t*>(ctx)); } __except(EXCEPTION_EXECUTE_HANDLER) {}
+    };
+    host.setMoveType=[](void* ctx,int mode){
+        __try { if(g_setMoveType) g_setMoveType(static_cast<uint8_t*>(ctx),mode); } __except(EXCEPTION_EXECUTE_HANDLER) {}
+    };
+    host.setJumpTime=[](void* ctx,float secs){
+        __try { if(g_setJumpTime) g_setJumpTime(static_cast<uint8_t*>(ctx),secs); } __except(EXCEPTION_EXECUTE_HANDLER) {}
+    };
+    host.setMoveDir=[](void* ctx,int dir,float dist,int faceDir){
+        __try { if(g_setMoveDir) g_setMoveDir(static_cast<uint8_t*>(ctx),dir,dist,faceDir); } __except(EXCEPTION_EXECUTE_HANDLER) {}
+    };
+    host.requestWeapon=[](void* ctx,int slot)->bool{
+        return RequestNativeWeapon(static_cast<uint8_t*>(ctx),slot);
+    };
+    host.requestTransform=[](void* ctx)->bool{
+        bool queued=false;
+        auto* u=static_cast<uint8_t*>(ctx);
+        if(g_runtime.enabled&&g_runtime.autoTransform&&EffectiveDifficulty(u)>=1&&
+           !g_preparationFault&&Owned(u)&&PlayerBotRulesMode(u)) {
+            __try {
+                auto& actor=ActorFor(u);const auto now=GetTickCount64();
+                battle_ai::native::Capabilities caps{};
+                const auto transition=battle_ai::native::ReadFormTransition(u);
+                uint8_t* move=nullptr;
+                if(g_transformRequest&&transition.allowed&&now>=actor.nextFormAttemptAt&&
+                   *reinterpret_cast<int32_t*>(u+0x38)>0&&!ControlBlocked(u)&&
+                   battle_ai::native::ReadCapabilities(u,caps)&&!caps.meleeBusy&&!caps.specialBusy&&
+                   battle_ai::native::detail::ReadPointer(u,0x9C8,move)&&
+                   !battle_ai::native::detail::InState(*reinterpret_cast<uint8_t**>(u+0x9CC),0x34)) {
+                    actor.nextFormAttemptAt=now+500;++actor.formRequests;
+                    actor.lastFormSource=caps.unitId;actor.formRequestedAt=now;
+                    g_transformRequest(move);
+                    queued=battle_ai::native::TransformOwnsMotor(u);
+                    if(queued) {
+                        ++actor.formQueued;actor.pendingFormId=transition.targetId;
+                        actor.path.clear();actor.geometryOwned=false;actor.geometryFinal=false;
+                        actor.hasIssuedGoal=false;actor.direct={};actor.defenceMoveOwned=false;
+                    }
+                }
+            } __except(EXCEPTION_EXECUTE_HANDLER) { queued=false; }
+        }
+        return queued;
+    };
+    host.releaseHeldIntent=[](void* ctx)->bool{
+        __try { return ReleaseHeldIntentUnsafe(static_cast<uint8_t*>(ctx)); } __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
+    };
+    host.aimTarget=[](void* ctx,uint32_t targetId){
+        auto* u=static_cast<uint8_t*>(ctx);
+        auto& a=ActorFor(u);a.aimTarget=targetId;a.aimAt=GetTickCount64();
+    };
+    host.cadence=[](void* ctx,int interval){
+        auto* u=static_cast<uint8_t*>(ctx);
+        auto& a=ActorFor(u);
+        if(!a.ownsIntent) { a.savedWait=*reinterpret_cast<int*>(u+0x31F4);a.ownsIntent=true; }
+        if(!a.ownsAim) { a.savedYawError=*reinterpret_cast<float*>(u+0x3204);a.savedPitchError=*reinterpret_cast<float*>(u+0x3208);a.ownsAim=true; }
+        a.intervalMs=EffectiveDifficulty(u)==1?g_runtime.mediumAttackIntervalMs:
+            (EffectiveDifficulty(u)>=2?0:(std::max)(0,(std::min)(10000,interval)));
+        if(!a.intervalMs) a.nextPulse=0;
+    };
+    host.recoveryMode=[](void* ctx,bool requested){
+        auto* u=static_cast<uint8_t*>(ctx);
+        auto& actor=ActorFor(u);
+        if(requested&&!actor.recoveryControlled) {
+            actor.recoveryAt=GetTickCount64();
+            actor.path.clear();actor.defenceMoveOwned=false;actor.geometryOwned=false;actor.geometryFinal=false;
+        }
+        actor.recoveryControlled=requested;
+    };
+    host.meleeGate=[](void* ctx,bool suppress,bool cancelTracking){
+        auto& actor=ActorFor(static_cast<uint8_t*>(ctx));
+        actor.suppressMelee=suppress;actor.cancelMeleeTracking=suppress&&cancelTracking;
+    };
+    host.profileLease=[](void* ctx,int slot){
+        ActorFor(static_cast<uint8_t*>(ctx)).specialSlotLease=(slot>=0&&slot<3)?slot:-1;
+    };
+    host.cancelRoute=[](void* ctx,bool handoff){
+        auto* u=static_cast<uint8_t*>(ctx);
+        CancelOwnedRoute(u,ActorFor(u),handoff);
+    };
+    host.routeMotion=[](void* ctx,int mode){
+        if(mode==2||mode==3) ActorFor(static_cast<uint8_t*>(ctx)).pathMoveType=mode;
+    };
+    host.route=[](void* ctx,uint32_t targetId,bool force,const Vec3* frozen,bool allowRanged)->int{
+        auto* u=static_cast<uint8_t*>(ctx);
+        auto& actor=ActorFor(u);actor.pathRanged=allowRanged;actor.defenceMoveOwned=false;
+        const bool ok=targetId&&LoadRoute(targetId,frozen,force);
+        const bool pending=targetId&&!ok&&actor.geometryOwned&&
+            actor.mapSearch.State()==battle_ai::MapPathSearch::Status::Pending;
+        if(!ok&&!pending) FailedRoute();
+        return ok?1:pending?2:0;
+    };
+    host.advancePoint=[](void*,Vec3 target,float stepLimit,bool allowRanged)->bool{
+        return AdvancePointGuarded(target,stepLimit,allowRanged);
+    };
+    host.exploreMap=[](void*)->bool{
+        __try { return ExploreMapUnsafe(); } __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
+    };
+    host.enableNavigationJump=[](void* ctx){
+        auto* u=static_cast<uint8_t*>(ctx);
+        if(PlayerBotRulesMode(u)) {
+            auto& actor=ActorFor(u);
+            if(!actor.ownsJumpPermission) { actor.savedJumpPermission=u[0x3291];actor.ownsJumpPermission=true; }
+            g_setJumpEnabled(u,1);
+        }
+    };
+    host.fallEscape=[](void* ctx,double reserve)->int{
+        __try { return FallEscapeFor(static_cast<uint8_t*>(ctx),reserve); } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+    };
+    host.nativeFallback=[](void* ctx,bool keepIntent)->int{
+        auto* u=static_cast<uint8_t*>(ctx);
+        if(!u||!g_nativeCallback||g_nativeFallback) return 0;
+        if(!keepIntent) {
+            auto found=g_actors.find(u);
+            if(found!=g_actors.end()) RestoreIntent(u,found->second);
+        }
+        g_nativeFallback=true;
+        int result=g_dispatch(g_nativeCallback,u);
+        g_nativeFallback=false;
+        return result;
+    };
+    host.directIntent=[](void*,int dir,int mode,int action)->bool{
+        battle_ai::native::detail::ReadableRegionCache regions{};
+        battle_ai::native::detail::ScopedReadableRegionCache scope(regions);
+        return GuardedDirectIntent(static_cast<double>(dir),mode,action);
+    };
+    host.safeStep=[](void*,int req,float dist,int fwd,int back,int left,int right,int& outDir,float& outDist)->bool{
+        double sel=-1,selDist=0;
+        if(!SafeDirectionCore(req,dist,fwd,back,left,right,true,sel,selDist)) return false;
+        outDir=static_cast<int>(sel);outDist=static_cast<float>(selDist);
+        return outDir>=0&&outDist>0.0f;
+    };
+    host.chance=[](void* ctx,int percent)->bool{
+        auto* u=static_cast<uint8_t*>(ctx);
+        if(percent<0||percent>100) return false;
+        return Roll(ActorFor(u),percent,*reinterpret_cast<uint32_t*>(u+4));
+    };
+    host.cover=[](void*,uint32_t targetId,Vec3 targetPos,int preferredSide)->battle_ai::policy::CoverQueryResult{
+        return CoverCore(targetId,targetPos,preferredSide);
+    };
+    host.logDecision=[](void*,uint32_t unitId,const char* reason){
+        if(g_api&&g_api->Log&&reason) g_api->Log(g_mod,SDGO_LOG_INFO,"cpp AI %u: %s",unitId,reason);
+    };
+    auto cfg=g_policyConfig;
+    cfg.difficulty=EffectiveDifficulty(unit);
+    return g_policyEngine.Tick(po,cfg,host,GetTickCount64());
+}
 int __cdecl Dispatch(const char* name,uint8_t* unit) {
     if(GetCurrentThreadId()!=g_gameThread) return g_dispatch(name,unit);
     const char* prior=g_nativeCallback;
@@ -3623,7 +3987,11 @@ int __cdecl Dispatch(const char* name,uint8_t* unit) {
     int result=0;
     if(unit==g_current && !g_nativeFallback && g_runtime.enabled && EffectiveDifficulty(unit)>=1 && Owned(unit)) {
         auto& policy=ActorFor(unit);policy.policySerial=policy.thinkSerial;policy.lastPolicyAt=GetTickCount64();
-        result=g_preparationFault||!g_policyReady ? 123:g_dispatch("SDGO_BattleAI_GenericUpdate",unit);
+        if(UseCppPolicy(unit)) {
+            result=RunCppPolicyTick(unit);
+        } else {
+            result=g_preparationFault||!g_policyReady ? 123:g_dispatch("SDGO_BattleAI_GenericUpdate",unit);
+        }
     } else {
         result=g_dispatch(name,unit);
         if(unit==g_current&&!g_nativeFallback&&g_runtime.enabled&&EffectiveDifficulty(unit)==1&&Owned(unit)&&!g_preparationFault)
@@ -3683,7 +4051,11 @@ Ray3* __fastcall RangedRay(uint8_t* fsm,void*,Ray3* out) {
         if(!knownSelected) return ray;
         Vec3 point=AimPoint(target);
         Vec3 velocity=Velocity(target,targetId,point,GetTickCount64());
-        auto aim=battle_ai::Aim(ray->origin,point,velocity,speed,g_runtime.maxLeadMs/1000.0);
+        const auto aim=UseCppPolicy(owner)
+            ? g_policyEngine.Reads().PredictAim(targetId,ray->origin,point,velocity,speed,
+                                                g_runtime.maxLeadMs/1000.0,GetTickCount64(),
+                                                EffectiveDifficulty(owner)>=2)
+            : battle_ai::Aim(ray->origin,point,velocity,speed,g_runtime.maxLeadMs/1000.0);
         if(battle_ai::Finite(aim.direction) && battle_ai::Length(aim.direction)>0.5) ray->direction=aim.direction;
     } __except(EXCEPTION_EXECUTE_HANDLER) { /* retain original native ray */ }
     return ray;
@@ -4410,7 +4782,7 @@ int __cdecl Generation(lua_State* L) {
 }
 struct Option { const wchar_t* name; int def, low, high; };
 const Option kOptions[] = {
-    {L"Enabled",1,0,1}, {L"AutoTransform",1,0,1}, {L"GenericMode",1,0,1}, {L"DecisionMs",0,0,1000}, {L"ReactionMs",0,0,3000},
+    {L"Enabled",1,0,1}, {L"AutoTransform",1,0,1}, {L"CppEngine",1,0,1}, {L"GenericMode",1,0,1}, {L"DecisionMs",0,0,1000}, {L"ReactionMs",0,0,3000},
     {L"StuckMs",1400,300,10000}, {L"ProgressDistance",30,1,300}, {L"ArrivalDistance",100,10,500},
     {L"RecoveryDistance",350,50,1500}, {L"RecoveryMs",650,150,2000}, {L"RecoveryCooldownMs",1000,250,10000},
     {L"RangedMinDistance",450,0,2000}, {L"TacticCooldownMs",0,0,10000}, {L"LogDecisions",0,0,1},
@@ -4458,6 +4830,8 @@ std::string ConfigChunk(RuntimeSettings& next,int roomDifficulty) {
     }
     if(roomDifficulty>=0&&roomDifficulty<=2) next.difficulty=roomDifficulty;
     std::string code = "local config = { Difficulty="+std::to_string(next.difficulty)+",\n";
+    battle_ai::policy::PolicyConfig cppCfg{};
+    cppCfg.difficulty=next.difficulty;
     for (const auto& o : kOptions) {
         wchar_t buf[64] = {}, *end = nullptr;
         GetPrivateProfileStringW(L"settings", o.name, L"", buf, 64, g_config.c_str());
@@ -4479,9 +4853,10 @@ std::string ConfigChunk(RuntimeSettings& next,int roomDifficulty) {
         if(key=="AimAssist"||key=="ProjectileLead") value=1;
         code += key + "=" + std::to_string(value) + ",\n";
         if(key=="Enabled") next.enabled=value!=0;
-        if(key=="AutoTransform") next.autoTransform=value!=0;
+        if(key=="AutoTransform") { next.autoTransform=value!=0; cppCfg.autoTransform=value!=0; }
+        if(key=="CppEngine") next.cppEngine=value!=0;
         if(key=="GenericMode") next.generic=value!=0;
-        if(key=="LogDecisions") next.logDecisions=value!=0;
+        if(key=="LogDecisions") { next.logDecisions=value!=0; cppCfg.logDecisions=value!=0; }
         if(key=="TerrainRayAudit") next.terrainRayAudit=value!=0;
         if(key=="GeometryBoundsAudit") next.geometryBoundsAudit=value!=0;
         if(key=="AimAssist") next.aim=value!=0;
@@ -4489,7 +4864,34 @@ std::string ConfigChunk(RuntimeSettings& next,int roomDifficulty) {
         if(key=="MaxLeadMs") next.maxLeadMs=static_cast<int>(value);
         if(key=="MediumAttackIntervalMs") next.mediumAttackIntervalMs=static_cast<int>(value);
         if(key=="SwingCancelChance") next.quickSwing=static_cast<int>(value);
+        if(key=="AirStrafe") cppCfg.airStrafe=value!=0;
+        if(key=="FarTargetSlack") cppCfg.farTargetSlack=static_cast<int>(value);
+        if(key=="FarTargetRatioPercent") cppCfg.farTargetRatioPercent=static_cast<int>(value);
+        if(key=="TargetHoldMs") cppCfg.targetHoldMs=static_cast<int>(value);
+        if(key=="WeaponHoldMs") cppCfg.weaponHoldMs=static_cast<int>(value);
+        if(key=="AttackIntervalMs") cppCfg.attackIntervalMs=static_cast<int>(value);
+        if(key=="StrafeSwitchMs") cppCfg.strafeSwitchMs=static_cast<int>(value);
+        if(key=="StrafeDistance") cppCfg.strafeDistance=static_cast<float>(value);
+        if(key=="JumpMs") cppCfg.jumpMs=static_cast<int>(value);
+        if(key=="JumpCooldownMs") cppCfg.jumpCooldownMs=static_cast<int>(value);
+        if(key=="BoostReservePercent") cppCfg.boostReservePercent=static_cast<int>(value);
+        if(key=="ThreatMemoryMs") cppCfg.threatMemoryMs=static_cast<int>(value);
+        if(key=="StuckMs") cppCfg.stuckMs=static_cast<int>(value);
+        if(key=="ProgressDistance") cppCfg.progressDistance=static_cast<float>(value);
+        if(key=="ArrivalDistance") cppCfg.arrivalDistance=static_cast<float>(value);
+        if(key=="RecoveryMs") cppCfg.recoveryMs=static_cast<int>(value);
+        if(key=="RecoveryCooldownMs") cppCfg.recoveryCooldownMs=static_cast<int>(value);
+        if(key=="RecoveryDistance") cppCfg.recoveryDistance=static_cast<float>(value);
+        if(key=="RepathMs") cppCfg.repathMs=static_cast<int>(value);
+        if(key=="TargetMemoryMs") cppCfg.targetMemoryMs=static_cast<int>(value);
+        if(key=="CoverChance") cppCfg.coverChance=static_cast<int>(value);
+        if(key=="CoverSearchMs") cppCfg.coverSearchMs=static_cast<int>(value);
+        if(key=="CoverTimeoutMs") cppCfg.coverTimeoutMs=static_cast<int>(value);
+        if(key=="OrbwalkStep") cppCfg.orbwalkStep=static_cast<float>(value);
+        if(key=="OrbwalkMs") cppCfg.orbwalkMs=static_cast<int>(value);
+        if(key=="FlankMs") cppCfg.flankMs=static_cast<int>(value);
     }
+    g_policyConfig=cppCfg;
     return code + "}\n";
 }
 void Prepare() {
@@ -4549,12 +4951,15 @@ void Prepare() {
     g_runtime=next;
     if (Run(L, configCode + script + "\n" + universal)) {
         g_policyReady=true;
-        if(difficultyChanged)
+        if(difficultyChanged) {
             Run(L,"if SDGO_BattleAI_Universal then SDGO_BattleAI_Universal.states={} end");
+            g_policyEngine.Clear();
+        }
         g_shapeBounds.SetAudit(next.geometryBoundsAudit);
         g_appliedRoomDifficulty=roomDifficulty;
         g_quickSwingPercent=next.quickSwing;
-        g_api->Log(g_mod, SDGO_LOG_INFO, "policies loaded (config.ini); difficulty %d, generic %d",next.difficulty,next.generic?1:0);
+        g_api->Log(g_mod, SDGO_LOG_INFO, "policies loaded (config.ini); difficulty %d, generic %d, cpp_engine %d",
+                   next.difficulty,next.generic?1:0,(g_cppActionsReady&&next.cppEngine)?1:0);
     } else {
         g_runtime=previous;
     }
@@ -4604,6 +5009,7 @@ void BeginBattleProfiles(uint32_t generation) {
     }
     g_terrainRays.ClearLayouts();
     g_transportCatalog.Clear();
+    g_policyEngine.Clear();
 }
 battle_ai::native::profile::Totals g_mapQueryProfile{};
 bool __fastcall ThinkImpl(uint8_t* unit, void*) {
@@ -4650,7 +5056,8 @@ bool __fastcall ThinkImpl(uint8_t* unit, void*) {
         // action ownership and any decision already made during this Think.
         decision->second.policySerial=decision->second.thinkSerial;
         decision->second.lastPolicyAt=GetTickCount64();
-        g_dispatch("SDGO_BattleAI_GenericUpdate",unit);
+        if(UseCppPolicy(unit)) RunCppPolicyTick(unit);
+        else g_dispatch("SDGO_BattleAI_GenericUpdate",unit);
     }
     auto startup=g_actors.find(unit);
     if(startup!=g_actors.end()&&startup->second.sideCue) {
@@ -4958,6 +5365,10 @@ SDGO_MOD_ENTRY {
     if(!Bind(g_playerSkillGate,"combat.player_sp_gate")) return 0;
     if(!Bind(g_canonical,"um.object_id_from_pilot")) return 0;
     if(!Bind(g_loadoutNative.setUnitLevel,"loadout.set_unit_level")||!Bind(g_loadoutNative.applySkillPart,"loadout.apply_skill_part")) return 0;
+    Bind(g_setAttackTarget,"npc.set_attack_target");
+    Bind(g_setJumpTime,"npc.set_jump_time");
+    Bind(g_setMoveDir,"npc.set_move_dir");
+    g_cppActionsReady=g_setAttackTarget&&g_setJumpTime&&g_setMoveDir;
     std::wstring dir = api->ModDirectory(mod);
     g_script = dir + L"\\battle_ai.lua"; g_config = dir + L"\\config.ini";
     g_universalScript=dir+L"\\universal_ai.lua";
@@ -4990,6 +5401,7 @@ SDGO_MOD_ENTRY {
         !api->HookSite(mod,"combat.special_melee_completion_gate",reinterpret_cast<void*>(&SpecialCompletionGate),
                        &g_specialCompletionGateOriginal)) return 0;
     InstallOperatorLineSites(api,mod);
-    api->Log(mod,SDGO_LOG_INFO,"ready: capability-driven local battle bots; native projectiles and collisions");
+    api->Log(mod,SDGO_LOG_INFO,"ready: capability-driven local battle bots (%s); native projectiles and collisions",
+             g_cppActionsReady?"C++ PolicyEngine AI-1/AI-2 active":"Lua fallback");
     return 1;
 }

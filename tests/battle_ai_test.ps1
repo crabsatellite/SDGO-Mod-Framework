@@ -9,7 +9,7 @@ try {
     if($LASTEXITCODE -ne 0) { throw 'Policy regression failed' }
     & '.\build\Release\battle_ai_lua_test.exe' 'tests\battle_ai_universal.lua' 2>&1 | Tee-Object -FilePath (Join-Path $run 'universal.txt')
     if($LASTEXITCODE -ne 0) { throw 'Universal controller failed' }
-    foreach($test in 'battle_ai_math_test','battle_ai_capabilities_test','battle_ai_navigation_test','battle_ai_items_test','battle_ai_special_budget_test','battle_ai_loadout_test') {
+    foreach($test in 'battle_ai_math_test','battle_ai_capabilities_test','battle_ai_tactics_test','battle_ai_navigation_test','battle_ai_items_test','battle_ai_special_budget_test','battle_ai_loadout_test') {
         & ('.\build\Release\'+$test+'.exe') 2>&1 | Tee-Object -FilePath (Join-Path $run ($test+'.txt'))
         if($LASTEXITCODE -ne 0) { throw "Native component $test failed" }
     }
