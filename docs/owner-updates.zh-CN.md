@@ -73,7 +73,8 @@
 
 ## 技术细节
 
-- **绑定与清单格式：** 客户端绑定写入 `sdgo/client-source.json`（`schema_version=3`），内容清单使用 `server-profile.json` 与可选的 `profile-source.json`。Git 传输复用读取者本机已有凭据与 SSH 代理（不在绑定中保存密码或令牌），Manager 发起的 Git 命令启用 Windows 长路径支持。
+- **绑定、快照上限与清单格式：** 客户端绑定写入 `sdgo/client-source.json`（`schema_version=3`），内容清单使用 `server-profile.json` 与可选的 `profile-source.json`。服主配置档快照支持上限 `16 GiB` 内容（独立离线 ZIP 包上限仍为 `1 GiB`）。Git 传输复用读取者本机已有凭据与 SSH 代理（不在绑定中保存密码或令牌），Manager 发起的 Git 命令启用 Windows 长路径支持。
+- **本地校验凭据：** 已校验的缓存包、拉取引用与玩家绑定会落盘本地校验凭据（`.verified-bundle.json`、`verified-state.json`、`sdgo-verified-feed.json`、`sdgo-verified-content-ref.json`、`.verified-owner-programme.json` 与 `client-runtime-cert.json`），使重复启动与镜像校验能够安全复用未变更文件并拦截被篡改的缓存。
 - **启动前直连与会话回执：** 启动进度通过回环地址直连本地 Manager（绕过系统或环境变量 HTTP 代理，远端下载仍沿用原有代理配置）。启动交接使用绑定当前目录、来源和已校验收据的一次性短期启动许可，并原样保留带引号和末尾空格的命令行参数。
 - **启动诊断文件：** 若请求已接受但游戏未打开，可检查 `sdgo/local-state/launch/<token>.session.json`（连接、提交和轮询阶段）、`<token>.result.json`（更新任务结果）、`<token>.server-error.json`（后台初始化错误）以及 `.accepted`（仅表示已接管请求）。使用 Windows 目录联接重定向的 Manager 工作区按解析后的真实路径比较。
 - **后台身份核对：** `/api/identity` 返回实际后台的 `manager_version` 与 `launch_service_revision`（当前启动生命周期要求至少为 `2`）；`/api/client-updates` 返回消费线程状态、当前任务、队列长度与错误。进度收据分别记录界面进程与 `backend_pid`、`backend_url`，并在后台重启后按客户端锁重新提交未完成 token。

@@ -62,12 +62,17 @@ AgentServer.exe / WorldServer.exe ──> winmm.dll (same server loader)
   sdgo\
     core.dll
     sdgo.ini                    global settings
+    catalog.json                installed feature & mod catalog
     symbols\<host key>.ini      one per supported exe build (files for other hosts are ignored)
-    mods\<id>\mod.ini           manifest + [settings]
+    mods\<id>\mod.ini           official public mod manifest + [settings]
     mods\<id>\<id>.dll          (+ any files the mod reads, located with ModDirectory)
     mods\<id>\symbols.fragment.ini  optional symbols visible only to this Mod
     mods\<id>\config.ini        optional user settings, supported by the network mods
+    owner-mods\<id>\            optional owner-distributed client mods (distribution=owner)
+    local-mods\<id>\            optional local-only mods (distribution=local_only, never exported)
+    local-state\                runtime status, client-runtime receipts, launch state
     logs\sdgo.log, sdgo.prev.log
+    logs\crashes\               local offline crash diagnostics ZIPs and recovered-error logs
 ```
 
 `sdgo.ini`:
@@ -78,8 +83,17 @@ log_level=1            ; 0 debug, 1 info, 2 warn, 3 error
 [loader]
 chain_d3d9=            ; forward to this DLL instead of system32 (relative to the exe folder)
 chain_winmm=
+[categories]
+; gameplay=0           ; disable an entire category on this host
+[features]
+; pvp-ai=0             ; disable all mods belonging to one feature
 [mods]
 <id>=0                 ; disable a mod
+[crash]
+enabled=1              ; local offline crash diagnostics bundle (no network upload)
+dialog=1               ; native Win32 report dialog on interactive client crashes
+include_minidump=1
+max_archives=20
 ```
 
 ## Symbol files
@@ -141,7 +155,7 @@ its signature and how it is referenced), create `symbols/<new host key>.ini`, ru
 
 ## Mod manifest (mod.ini)
 
-Bundled mods declare `category`, `feature`, `channel`, and `activation` in `[mod]`.
+Bundled mods declare `distribution=public`, `category`, `feature`, `channel`, and `activation` in `[mod]` (enforced by `tools/distribution_guard.py`).
 Categories are `fixes`, `gameplay`, `network`, and `development`; release channels
 (`stable`, `beta`, `experimental`) are independent of category. Several mods can
 share one feature id: for example `coop_ai` and `mission_ai` both belong to
@@ -164,6 +178,7 @@ manifests without these optional fields.
 ```ini
 [mod]
 id=my_mod                 ; folder name by default
+distribution=public       ; public | owner | local_only (must match manager.json)
 category=gameplay
 feature=my-feature
 channel=beta
@@ -375,33 +390,27 @@ only its own files plus the two READMEs.
    * `settings[]`: each entry declares `id`, `key`, `label`, `type` (`"boolean"`, `"integer"`, `"number"`, `"string"`, `"integer_list"`, or `"choice"`), `default`, `file` (`"mod.ini"` or `"config.ini"` with `section: "settings"`), `audience` (`"user"` for normal settings or `"developer"` hidden until **`开发者选项`** is enabled), and `activation` (`"restart_required"` or `"hot_reload"`).
 8. **Version.** Bump `VERSION` and each changed mod's `version=` before packaging.
 
-Guide outline (the existing guides follow it; [coop-wingmen.md](coop-wingmen.md) is the
-complete example):
+Guide outline (follow the Manager-first bilingual rules in [contributing.zh-CN.md](contributing.zh-CN.md); [coop-wingmen.md](coop-wingmen.md) is a complete example):
 
 ```markdown
 # <Feature name>
 
-What the player gets, in one paragraph.
+[简体中文](<feature>.zh-CN.md) · [Back to the feature index](../README.md)
 
-| mod | host | part |
+What the player or owner gets, in one paragraph.
+
+| Component | Runs on | Role |
 |---|---|---|
 | `<id>` | client / battle server | what this mod does for the feature |
 
-## Use
-How to turn it on or trigger it, and what happens.
+## Usage & Manager settings
+Manager UI labels first, how to enable/trigger it, and when changes take effect.
 
-## Settings
-One table per mod: key, default, meaning. Say when a change takes effect.
+## Troubleshooting
+Symptom or log line -> cause and concrete fix.
 
-## Logs and troubleshooting
-Example log lines, then a table: symptom or log line -> cause.
-
-## Extending
-Only for data-driven features: how users add their own content. Name the section after
-what is added (the wingmen guide has "Adding more bot units").
-
-## How it works
-Hook points, symbols, the game functions it calls, its tests.
+## Technical details
+Hook points, symbols, binary formats, raw INI keys, and automated tests.
 ```
 
 ## Building, testing, packaging
@@ -444,12 +453,17 @@ cmake --build build --config Release
 |---|---|
 | `loader/common` | early boot, chain loading (shared by both loaders) |
 | `loader/d3d9`, `loader/winmm` | the two loader DLLs and their export lists |
-| `core/` | host key, symbol files, hooks (MinHook), mod loading, log |
-| `include/sdgo/sdgo_api.h` | the mod API |
+| `core/` | host key, symbol files, hooks (MinHook), mod loading, crash diagnostics (`crash_reporter`/`crash_zip`), native resource/script/skill/form-graph/appearance helpers, sandboxed Lua 5.4 unit-script VM (`unit_script_vm.cpp`) |
+| `include/sdgo/` | mod API (`sdgo_api.h`) and shared cross-mod ABI/format headers |
 | `symbols/` | one verified symbol file per supported exe build |
-| `mods/` | the mods (one folder each) |
+| `mods/` | the runtime client/server mods (one folder each) |
+| `manager/` | unified **SDGO Mod Manager** web UI, API, updaters, profile/owner-programme publishers, and providers |
+| `owner/` | neutral owner-side compilers and protocol validators (units, capsules, maps, operators, stickers, collection capsule) |
+| `backend/` | generic .NET shop service helper used by Manager |
+| `distribution/` | public SQL & artifact ownership declarations (`artifact-ownership.json`) |
 | `config/sdgo.ini` | default global settings |
-| `docs/` | this reference and one guide per feature (`<feature>.md`, `<feature>.zh-CN.md`) |
+| `docs/` | this reference, release notes (`docs/releases/`), feature demo registry (`feature-demos.json`), and bilingual feature guides (`<feature>.md`, `<feature>.zh-CN.md`) |
 | `cmake/version.rc.in` | version resource of every DLL |
-| `tests/`, `tools/` | tests, install/package scripts, symbol checker |
+| `tests/`, `tools/` | C++/Python tests, GameTest harness, build/install/release scripts, distribution guard |
 | `third_party/minhook` | MinHook 1.3.4, unmodified (BSD 2-Clause) |
+| `third_party/lua` | Lua 5.4.7 pure core subset for sandboxed custom unit scripts (MIT) |

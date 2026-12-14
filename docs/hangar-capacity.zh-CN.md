@@ -32,8 +32,4 @@
   - **「自动扩张上限（格，1200–6000）」**（`MaxTotalSlots`，默认 `3600`，最高 `6000`）
   - **「容量事务锁等待上限（毫秒，0 = 不等待）」**（`LockTimeoutMs`，默认 `1000`，`0–5000` 毫秒）
   - **「容量命令超时上限（秒，1–10）」**（`QueryTimeoutSeconds`，默认 `3`，`1–10` 秒；需满足 `LockTimeoutMs < QueryTimeoutSeconds * 1000`）
-- **SQL 隔离测试与参考：** 先构建 `hangar_capacity_sql_emit`、`hangar_capacity_sql_test`、`hangar_capacity` 和 `sdgo_core`，再用本地 SQL Server Docker 镜像运行隔离测试（不读取真实 INI 或连接生产库）：
-  ```powershell
-  python tests/run_hangar_capacity_sql_test.py --build-dir "D:/Source/build" --config Release --work-root "D:/Source/buildwork/hangar-capacity-sql" --image "<本机SQL镜像>"
-  ```
-  1200 格边界、回包 ABI 与符号核对详见[原生证据](investigations/hangar-capacity-native.md)。
+- **SQL 契约与隔离原生验证：** 构建 `hangar_capacity_sql_emit`、`hangar_capacity_sql_test`、`hangar_capacity` 和 `sdgo_core`，执行 `ctest --test-dir build -C Release -R "^hangar_capacity_.*offline$"` 核对离线 SQL 与 ABI 契约；完整数据库集成验证在独立的本地原生 SQL 实例上运行（见[原生测试说明](game-test.zh-CN.md)），不要连接生产库或使用 Docker 容器。1200 格边界、回包 ABI 与符号核对详见[原生证据](investigations/hangar-capacity-native.md)。

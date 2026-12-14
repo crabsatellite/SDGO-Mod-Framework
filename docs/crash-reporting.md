@@ -1,6 +1,8 @@
 # Crash diagnostics archive and report dialog
 
-When the game client or a server process hits an unhandled native exception, `sdgo/core.dll` records a local offline diagnostics bundle before the process exits and (on interactive `GOnline` client sessions) shows an S4.3-style Win32 crash report window.
+[简体中文](crash-reporting.zh-CN.md) · [Back to the feature index](../README.md)
+
+When the game client or a server process hits an unhandled native exception, `sdgo/core.dll` records a local offline diagnostics bundle before the process exits and (on interactive `GOnline` client sessions) shows a native Win32 crash diagnostics dialog.
 
 ## Output location and contents
 
@@ -12,6 +14,7 @@ Crash archives are written locally only (no data is ever uploaded over the netwo
   - `crash-report.json`: structured summary, stack frames, mod versions, configuration SHA-256 digests, module bases, and DLL SHA-256 digests (`network_upload: false`).
   - `crash.dmp`: Windows MiniDump (`MiniDumpWriteDump` via `dbghelp.dll`).
   - `runtime-status.json`: `sdgo\local-state\runtime\<pid>.json` snapshot when present.
+  - `recovered-errors.jsonl`: recoverable native lookup failures recorded by `native_data_guard` during the same session (when present).
   - `logs\sdgo.log` and `logs\sdgo.prev.log`: flushed session logs.
 
 ## Privacy sanitization

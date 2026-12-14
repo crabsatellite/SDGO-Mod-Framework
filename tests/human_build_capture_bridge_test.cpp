@@ -27,6 +27,11 @@ FARPROC WINAPI Export(HMODULE,LPCSTR name) {
 #undef GetModuleHandleW
 #undef GetProcAddress
 
+namespace fixture { unsigned scriptRoomReleases = 0; }
+namespace unit_catalog_server {
+void NotifyServerScriptRoomReleased(const void*) { ++fixture::scriptRoomReleases; }
+}
+
 namespace fixture {
 std::array<std::uint8_t,0x476> source{};
 std::array<std::uint8_t,0x1f54> player{};
@@ -87,7 +92,7 @@ int main() {
     { HumanBuildCapture bridge;assert(bridge.Prepare(&api,nullptr,Graph(),error)&&hooks.empty());assert(bridge.Attach()&&attaches==1&&bridge.Healthy());
       Emit(4,1);Emit(1,2);OriginalBuild(nullptr,nullptr,nullptr,nullptr,nullptr,2,1);Emit(2,2,1);Emit(5,3);
       sdgo::unit_forms::HumanUnitCaptureSnapshot snapshot;assert(bridge.Snapshot(&room,player.data(),0,15001,123,snapshot)&&bridge.Current(snapshot));
-      Emit(4,4);assert(!bridge.Current(snapshot));
+      Emit(4,4);assert(!bridge.Current(snapshot));assert(scriptRoomReleases>=2);
       registration=3;assert(!bridge.Snapshot(&room,player.data(),0,15001,123,snapshot));sink={}; }
     Reset(true);missing=true;
     { HumanBuildCapture bridge;assert(!bridge.Prepare(&api,nullptr,Graph(),error)&&hooks.empty()&&attaches==0); }

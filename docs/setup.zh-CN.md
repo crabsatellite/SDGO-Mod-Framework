@@ -64,7 +64,7 @@ powershell -ExecutionPolicy Bypass -File .\install_server.ps1 -ServerRoot "D:\SD
 
 #### Agent 服务器
 
-联机工具、中继日志修复和[好友机体赠送](friend-unit-gift.zh-CN.md)的 Agent 部分使用同一个服务器安装器，指定 `-Role Agent`：
+联机工具、服务端网络保护、中继日志修复、房间视图错误修复、长房名代理（`room_titles_agent`）和[好友机体赠送](friend-unit-gift.zh-CN.md)的 Agent 部分使用同一个服务器安装器，指定 `-Role Agent`：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install_server.ps1 -ServerRoot "D:\SDGO-Server\Server\AgentServer1" -Role Agent
@@ -80,7 +80,7 @@ powershell -ExecutionPolicy Bypass -File .\install_server.ps1 -ServerRoot "D:\SD
 powershell -ExecutionPolicy Bypass -File .\install_server.ps1 -ServerRoot "D:\SDGO-Server\Server\WorldServer" -Role World
 ```
 
-Base 和 Full 包均包含默认启用的 World 基础修复（[新账号规则](new-account-profile.zh-CN.md)、[军衔修复](rank-progression-fix.zh-CN.md)和[好友列表修复](friend-list-fix.zh-CN.md)的服务端部分）。Full 包另含自动机库容量、收藏扭蛋、商城商品管理和好友机体赠送（默认关闭，由服主在 Manager 开启）等 World 玩法功能。装完重启 WorldServer，并在 `sdgo\logs\sdgo.log` 确认 `loaded` 与 `new-account defaults active` 记录。
+Base 和 Full 包均包含默认启用的 World 基础修复（[新账号规则](new-account-profile.zh-CN.md)、[军衔修复](rank-progression-fix.zh-CN.md)、[服务端网络保护](server-net-safety.zh-CN.md)和[好友列表修复](friend-list-fix.zh-CN.md)的服务端部分）。Full 包另含自动机库容量、收藏扭蛋、商城商品管理、自定义贴纸目录、终极强化服务端（`oc_custom_server`）和好友机体赠送（默认关闭，由服主在 Manager 开启）等 World 玩法功能。装完重启 WorldServer，并在 `sdgo\logs\sdgo.log` 确认 `loaded` 与 `new-account defaults active` 记录。
 
 只停用某个功能时，在 Manager 中关闭它并重启 World；卸载整个 World 框架时才使用 `-Role World -Uninstall`。
 
@@ -140,6 +140,7 @@ powershell -ExecutionPolicy Bypass -File .\install_server.ps1 -ServerRoot "D:\SD
 | `[categories] <分类>=0` | 关闭整个分类（`fixes`、`gameplay`、`network`、`development`） |
 | `[features] <功能>=0` | 关闭一项完整功能（例如 `pvp-ai=0`） |
 | `[mods] <id>=0` | 关闭单个 Mod（例如 `net_probe=0`） |
+| `[crash]` | 本地离线崩溃诊断（`enabled=1`、`dialog=1`、`include_minidump=1`、`max_archives=20`；见[本地崩溃诊断包](crash-reporting.zh-CN.md)） |
 
 分类/功能开关不能强行开启自身已禁用的 Mod，诊断工具默认关闭，跨宿主功能需在相应客户端和服务器分别设置。
 

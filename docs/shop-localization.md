@@ -2,7 +2,7 @@
 
 [简体中文](shop-localization.zh-CN.md) · [Back to the feature index](../README.md)
 
-`shop_localization` translates shop product names, descriptions, sale options, activity capsule rewards/dropbox/MyRoom item views, and unit-preview titles across the shop, capsule, and paint pages (including training units) into Simplified Chinese, and adds Chinese keyword search in the shop. Hangar duplicate-exchange lists and fixed captions from other Mods share the same Chinese names.
+`shop_localization` translates shop product names, descriptions, sale options, activity capsule rewards/dropbox/MyRoom item views, Storage (`CServiceCubbyholeBox`) General and Gift tab item names, and unit-preview titles across the shop, capsule, and paint pages (including training units) into Simplified Chinese, and adds Chinese keyword search in the shop. Hangar duplicate-exchange lists and fixed captions from other Mods share the same Chinese names.
 
 Prices, currencies, durations and billing never change (rental/permanent labels are handled by [shop rental and Chinese option fix](shop-labels.md); Thai controls and long system prompts use [Chinese native interface text](ui-localization.md); custom unit, weapon and skill names/descriptions travel with their custom-unit content packages).
 
@@ -72,7 +72,7 @@ If expected translations do not appear, check your client files in Manager first
 
 ## Technical details
 
-- **Panel-owner safety & ownership guard:** Product-detail and hover hooks preserve the native panel owner (`ECX`) across translation, preventing a crash when opening shop details with custom product display records enabled. Content-owned unit/weapon/skill records and matching text from `unit_catalog` bypass stock translation; unresolved ownership preserves original text.
+- **Panel-owner safety, Storage tabs & ownership guard:** Product-detail and hover hooks preserve the native panel owner (`ECX`) across translation, preventing a crash when opening shop details with custom product display records enabled; Storage (`CServiceCubbyholeBox`) General and Gift tabs are also localized (17 verified production callers total). Content-owned unit/weapon/skill records and matching text from `unit_catalog` bypass stock translation; unresolved ownership preserves original text.
 - **Chinese search encoding (`~CN:`):** Native shop search converts input through code page 874, corrupting Chinese characters before sending. At the two verified shop keyword call sites only, the Mod encodes Chinese or mixed queries as `~CN:` followed by UTF-16LE Base64 (at most `36` UTF-16 code units / `100` bytes). English/Thai queries and other UI screens keep native encoding.
 - **Server search procedures & aliases:** The installed procedures decode `~CN:`, perform Unicode substring matching against published names and `@search:ProductID:Original` aliases, apply category, rank, subfilter and payment filters consistently across all categories (including global and hot), and share ordered results between the product list and sale-option list in one transaction.
 - **Dictionary format (`zh-CN.ini`) & diagnostics:** `zh-CN.ini` is UTF-8 programme data (`Kind=name|description|option`, escapes `\n`, `\r`, `\t`, `\s`, `\\`, unique decoded `Source`). Custom names/descriptions belong in content packages and product names in the shop editor rather than local edits to `zh-CN.ini`. Field diagnostics such as `kind=2 id=9000001 offset=105 capacity=50` indicate an unterminated UTF-16 field (capacity `50` includes the NUL terminator, allowing at most `49` UTF-16 units).

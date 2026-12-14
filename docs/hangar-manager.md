@@ -30,8 +30,9 @@ Players receive the Mod with the server owner's client package or update, or by 
 
 1. Open **SDGO Mod Manager**, select your client under **`当前目录`** (Current Directory), and open **`游戏功能`** (Game features).
 2. Make sure **`机库整理与回收 · 客户端`** (Hangar sort & recycle · Client) is enabled, then click **`设置`** (Settings).
-3. Adjust your preferences:
-   - **`每种机体至少保留份数（台，1–20）`** (`KeepCopies`, `1–20`, default `2`): minimum copies to keep per unit number.
+3. Adjust your preferences (also toggleable directly inside the in-game **`重复兑换`** view):
+   - **`每种机体至少保留份数（台，1–20）`** (`KeepCopies`, `1–20`, default `2`, in-game button **`保留: N台`**): minimum copies to keep per unit number.
+   - **`包含高等级未锁机体（优先保留最高等级）`** (`IncludeHighLevel`, default off, in-game button **`含高等级: 关/开`**): when enabled, unlocked higher-level duplicates are also eligible for exchange while always retaining the highest-level copies up to `KeepCopies`; locked, sortie, deck, and rental units remain protected.
    - **`回收后整理机库`** (`SortAfterExchange`, default on): automatically sort movable units after an exchange finishes.
 4. Click **`保存设置`** (Save settings) and restart the game.
 
@@ -48,7 +49,7 @@ Players receive the Mod with the server owner's client package or update, or by 
 1. On **`机体管理`**, click **`重复兑换`** (Exchange duplicates).
 2. Choose **`预览换 GB`** (Preview for GB) or **`预览换经验胶囊`** (Preview for EXP capsules) to inspect the candidate list.
    - Copies are grouped by unit number (different paint variants share the same unit number; lock any copy you want to keep).
-   - Locked, sortie, deck, rental and trained units are never exchanged.
+   - Locked, sortie, deck, and rental units are never exchanged. Trained / higher-level unlocked units are also skipped by default unless **`含高等级: 开`** (`IncludeHighLevel`) is enabled, in which case the highest-level copies up to `KeepCopies` are kept.
 3. Click **`确认兑换`** (Confirm exchange), verify the list and counts, then click **`再次确认兑换`** (Confirm exchange again). Two confirmations are required before anything is exchanged.
    - **GB batch exchange** runs in one transaction. After confirmation you see the number exchanged and the refresh progress. If the exchange succeeded but the refresh failed, sign in again to check the hangar and balance. Do not submit the exchange again.
    - **EXP capsule exchange** uses the native per-unit dismantle flow and also refreshes in place without requiring re-login. Click **`停止后续请求`** (Stop remaining requests) at any time to halt subsequent requests (already confirmed steps remain final).

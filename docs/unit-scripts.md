@@ -1,5 +1,7 @@
 # Custom Unit Scripts (`SDGS` v1)
 
+[简体中文](unit-scripts.zh-CN.md) · [Back to the feature index](../README.md)
+
 `unit_catalog` (`0.9.0+`) and `unit_catalog_server` (`0.3.0+`) provide a generic, sandboxed Lua 5.4 scripting runtime that unit packages can attach to specific unit IDs without hardcoding unit-specific behavior into the public framework.
 
 ## Sealed Sidecar Layout

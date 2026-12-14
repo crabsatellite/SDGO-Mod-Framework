@@ -42,7 +42,7 @@ Manager 默认开启**「自动登记默认演示预设」**。当服主配置�
 
 ## 单机体 RAR/ZIP 导入流程
 
-1. **解析制作包**：把 `.rar`、`.zip` 或 `.sdunit.zip` 拖入上传区，或点击**「选择文件并解析」**。工具从内部 BIN 记录读取编号和字段，不按文件名猜身份。
+1. **解析制作包**：把 `.rar`、`.zip` 或 `.sdunit.zip` 拖入上传区，或点击**「选择文件并解析」**。工具从内部 BIN 记录读取编号和字段，不按文件名猜身份。（提交 `sdgo.unit-project` `schema_version: 2` 的 `.sdunit.zip` 时，还会按失败即拒收原则强校验 `.mod` 的 `Play3DSound` 音效帧事件、44.1 kHz 单声道非静音 PCM16 `.zsd` 音频以及武器五项音频/特效字段。）
 2. **选定根形态与行为类型**：单形态（变形目标为 0）自动识别；多形态须选定**「机库根形态 *」**与**「形态与变形方式」**。
 3. **补齐属性与说明文字**：已读出的客户端属性只读展示；缺失的服务端字段可手动填写、通过**「补充服务端定义」**上传 JSON，或选用原版模板补齐（模板仅补空项）。选好**「物品类目参考模板」**，填写**「性能说明」**和**「使用说明」**（各最多 99 字符；不会沿用模板物品的文字）。
 4. **检查缺失项与依赖**：在「缺失项与校验问题」查看缺项，通过**「补充依赖文件」**补传模型、动作、贴图、特效、SPR 或武器文件。（若技能 1/2 缺失且确定放弃，可点**「移除缺失技能 … 后导入」**；若要保留并导入新技能，请走下方批量应用流程并参考[自定义技能导入](unit-skill-import.zh-CN.md)。）
@@ -106,7 +106,8 @@ Manager 默认开启**「自动登记默认演示预设」**。当服主配置�
 
 ### 容量、编码与底层接口
 
+- **客户端 Mod 设置（「游戏功能」→「机体导入」→「设置」）**：**「机体目录功能」**（`Enabled`，默认开启）与**「有向多形态模型链（需服务端形态图授权）」**（`FormChains`，默认开启，依赖 `transform_input_fix` `>= 1.1.0`）。
 - **包大小与目录上限**：主包 `<= 32 MiB`（解包 `<= 128 MiB`、512 文件）。客户端 `SDGOUN1` 目录全发布者合计最多 `8,192` 条记录、负载 `64 MiB`；资源归档（`resource-overlay.ini`、`resources.zdx`、`resources.zpk`，大包按 `resources.<k>.zpk` 分段）通过 `SdgoGetResourceOverlayBrokerV1` 与扭蛋目录共用资源读取器。
-- **名称编码限制**：服务端 `varchar` 内部名必须为 ASCII；中文名写入客户端 UTF-16 记录与 `tbl_UnitNames.NameCN`（含 NUL 上限：机体/武器/物品 `+5`/`+105`/`+205` 限 `50` 单元，技能 `+5` 限 `50` 单元、`+531` 限 `300` 单元，kind 34 `性能`/`使用` 位于 `+0xD6`/`+0x19E` 各限 `100` 单元）。
+- **名称编码限制**：服务端 `varchar` 内部名必须为 ASCII；中文名写入客户端 UTF-16 记录与 `tbl_UnitNames.NameCN`（含 NUL 上限：机体/武器/物品 `+5`/`+105`/`+205` 限 `50` 单元；技能 `+5` 限 `50` 单元，`+531` 原生详情首段显示限 `100` 单元、完整说明槽位校验跨度 `300` 单元；kind 34 `性能`/`使用` 位于 `+0xD6`/`+0x19E` 各限 `100` 单元）。
 - **设计图、形态图许可与脚本**：`sdgo.unit-blueprint-client-templates/2`、`SDGOUA2` 宿主许可、`SDGOPR1` 初始化脚本、`owner.units.effect_resources` 与 `owner.units.batch_server` 详见[原生机体包接口](unit-import-protocol.zh-CN.md)。
 - **GameTest 验证与原生头像截取**：在独立测试环境使用 `tools/game_test.py`（开启 `UnitPresentations=1`、`CaptureNativeFrames=1`、`UnitPortraits=1`，再用 `python -m tools.game_test_portraits --run-dir build/game-test-runs/unit-check --unit <root-unit-id> --output build/native-unit-portraits/new-unit` 截取；详见[原生测试说明](game-test.zh-CN.md)）。

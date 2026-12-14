@@ -1,6 +1,6 @@
 # 原生机体包接口
 
-[返回机体族导入说明](unit-import.zh-CN.md) · [自定义技能导入](unit-skill-import.zh-CN.md)
+[返回机体族导入说明](unit-import.zh-CN.md) · [自定义技能导入](unit-skill-import.zh-CN.md) · [机体自定义脚本接口](unit-scripts.zh-CN.md)
 
 任何来源按协议做好的包均可提交导入；接收范围取决于公开内容协议与目标运行时的当前能力，来源拆包和格式转换不属于公开框架。通用工具不附带具体机体、原始记录或模型，服主的草稿、原生截图与发布物保存在各自工作区。
 
@@ -19,7 +19,7 @@ Manager 的 `GET /api/providers/units/api/units` 返回当前接口能力描述�
 - `metadata` 包含 `description`、`short_description`、`gameplay_notes`、`aliases`、`search_examples`、`tags`、`series`、`model_number`、`english_name`、`sources`（`visibility: "private"`）与可选 `declared_unit_id`；可选 `ace_pilot`（`display_name` 最多 48 Unicode 字符 / 64 UTF-16 code unit，`kind` 为 `named` 或 `role`）可在王牌出战时整场替代机体名（可用 `tools/export_unit_ace_pilots.py` 编译为独立的 `owner-pilots.json` 随服主内容交付）。
 - `media.activity_poster` 保存原图 `source_sha` 与 `361×322` 派生图 `asset_sha`。
 - Manager 接口：`POST /api/providers/units/api/units/projects`（新建）、`GET .../projects`（检索）、`GET .../drafts/<id>/project`（导出项目）、`POST /api/providers/capsules/api/projects/media`（复用至扭蛋目录）。独立活动机草稿按同级同货币原生参考生成价格、频率与陪跑建议（10000 格序列频率，非独立抽样概率）。
-- `schema_version: 2` 严格音频/特效闭环校检：提交 `schema_version: 2` 的 `.sdunit.zip` 时，导入端按失败即拒收原则强校验所有 `.mod` 动作 `CFrameEventSys` 帧事件中的 `cmd=11`（`Play3DSound`）音效槽位、`.zsd` 须为 44.1 kHz 单声道非静音 PCM16 WAV，以及武器记录的五项音频/特效资源路径（`@164` / `@224` / `@288` / `@348` / `@1465`），任何资源缺失或格式无效一律拒绝导入；`Baseline.record("skill", ...)` 亦提供公开的只读技能目录记录查询。
+- `schema_version: 2` 严格音频/特效闭环校检：提交 `schema_version: 2` 的 `.sdunit.zip` 时，导入端按失败即拒收原则强校验所有 `.mod` 动作 `CFrameEventSys` 帧事件中的 `cmd=11`（`Play3DSound`）音效槽位、`.zsd` 须为 44.1 kHz 单声道非静音 PCM16 WAV，以及武器记录的五项音频/特效资源路径（`@164` / `@224` / `@288` / `@348` / `@1465`），任何资源缺失或格式无效一律拒绝导入；公共辅助接口包括 `owner.units.codec`（`bullet_effect` / `hit_effect` / `hit_sound` / `projectile_model` / `fire_sound` 字段读写）、`owner.units.model_audio_events` 与 `Baseline.record("skill", ...)` 只读技能查询。
 
 ## 制作输入与编码校验
 
@@ -29,7 +29,7 @@ RAR/ZIP 提供机体 BIN（4976 字节）、武器 BIN（1871 字节）与 `mdrs
 |---|---|
 | `2` 机体 | `5 → 50`；`105 → 50`；`205 → 50` |
 | `10` 武器 | `5 → 50`（`105` 起为数值等数据） |
-| `13` 技能 | `5 → 50`；`531`（`0x213`）→ `300` |
+| `13` 技能 | `5 → 50`；`531`（`0x213`）→ 原生详情首段 `100` 单元（完整说明槽位校验跨度 `300` 单元，含后续子段 `+731`） |
 | `34` 物品类别 | `5 → 50` |
 
 ### 分片资源制作库（`resource_depot`）
@@ -85,7 +85,12 @@ RAR/ZIP 提供机体 BIN（4976 字节）、武器 BIN（1871 字节）与 `mdrs
 }
 ```
 
-变形目标必须与完整客户端记录 `+316` 一致（`sdgo.unit-transform-graph/1`）。有向多形态发布时，`服务端计划` 输出 `server-plan.json`、`form-graph-requests.json`（`sdgo.unit-roster-form-graphs/1` / [`sdgo.unit-form-graphs/1`](unit-form-graphs.schema.json)）与同版客户端目录；批量控制器在停服后核对 SQL、所有权与 `tbl_UnitGradeInfo`，生成 `SDGOUF1` 与宿主授权 `SDGOUA2`（160 字节头 + 图 + `u32 ID + 114 字节` 战斗定义，末尾 `0x6A` 为 `UserGradeLimit`、`0x6E` 为 `LevelRating`），写入每台 BattleServer 的 `unit_catalog_server`（并要求 `transform_input_fix` 的 `unit.transform_recovery/1` 与 DLL 导出 `SdgoUnitDirectedFormsCapabilityV1`）。
+变形目标必须与完整客户端记录 `+316` 一致（`sdgo.unit-transform-graph/1`）。有向多形态发布时，`服务端计划` 输出 `server-plan.json`、`form-graph-requests.json`（`sdgo.unit-roster-form-graphs/1` / [`sdgo.unit-form-graphs/1`](unit-form-graphs.schema.json)，条件路由支持 `form_routes` 声明武器/计时/事件触发形态转换）与同版客户端目录；批量控制器在停服后核对 SQL、所有权与 `tbl_UnitGradeInfo`，生成 `SDGOUF1`/`SDGOUF2` 与宿主授权 `SDGOUA2`（160 字节头 + 图 + `u32 ID + 114 字节` 战斗定义，末尾 `0x6A` 为 `UserGradeLimit`、`0x6E` 为 `LevelRating`），写入每台 BattleServer 的 `unit_catalog_server`（并要求 `transform_input_fix` 的 `unit.transform_recovery/1` 与 DLL 导出 `SdgoUnitDirectedFormsCapabilityV1`）。
+
+### 数据驱动战斗机制与沙盒 Lua 脚本边车
+
+- **战斗机制边车（`combat-mechanics.bin` / `unit-combat-mechanics-authority.bin`，`SDGM` v1）**：由 `owner.units.combat_mechanics` 编译，支持蓄力替换武器、浮游齐射上限、抗光束披风减伤、耐久阈值锁定变形以及技能触发武器倍率等数据驱动规则，客户端与对战服独立校验加载。
+- **沙盒 Lua 5.4 自定义脚本（`unit-scripts.bin` / `unit-scripts-authority.bin`，`SDGS` v1）**：由 `owner.units.unit_scripts` 编译，按机体编号绑定受内存（2 MiB）与指令预算（50,000）约束的自定义战斗回调，详细字段、回调与上下文 API 见[机体自定义脚本接口](unit-scripts.zh-CN.md)与中性示例 [`examples/unit-script.example.lua`](examples/unit-script.example.lua)。
 
 ### 原生模型路径与错误码
 

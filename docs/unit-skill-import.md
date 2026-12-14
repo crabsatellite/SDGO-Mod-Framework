@@ -22,7 +22,7 @@ Pick an **unused ID in the ordinary skill slot range**: the client routes `1–7
 
 Provide a complete kind `13`, `1132`-byte record with matching displayed text and parameters:
 - Name at byte `5` (`50` UTF-16LE units including NUL)
-- Description at byte `531` / `0x213` (`100` UTF-16LE units including NUL)
+- Description at byte `531` / `0x213` (`100` UTF-16LE units including NUL for the primary text read by native unit details; the full validated description span up to `+731` covers `300` UTF-16LE units)
 - Icon frame as little-endian `u16` at byte `426`
 - Shared values matching the server row (`Activate=0`, `ActivateValue=0`, `Defense=5`, `Feature=0`, `UseTarget=0`, icon frame `0`).
 - **Type-79 skill parameters**: If the little-endian `u32` at offset `+284` is nonzero, it references a kind `79`, `89`-byte parameter record (`native-type79-89-v1`, or an identical compatible original on the paired client). Multi-form clients select the first or last three entries of the six-slot weapon parameters by transformation state—verify both forms' bindings before authoring the full six-slot payload (e.g., `[0,200,0]` in form 0 + `[300,300,0]` in form 1 -> `[0,200,0,300,300,0]`).

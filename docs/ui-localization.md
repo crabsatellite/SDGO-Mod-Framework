@@ -25,7 +25,7 @@
 
 | Category | Examples | Behavior |
 |---|---|---|
-| **Static native controls** | Custom capsule buttons (**`抽取扭蛋`**, **`扭蛋机初始化`**, **`关闭`**, **`自动开始`**), Factory Over Custom **`重置`** | Translated when matched at verified layout callers |
+| **Static native controls** | Custom capsule buttons (**`抽取扭蛋`**, **`扭蛋机槽初始化`**, **`关闭`**, **`自动开始`**), Factory Over Custom **`重置`** | Translated when matched at verified layout callers |
 | **Stock acquisition descriptions** | Historical web/capsule event descriptions in the unit encyclopedia | Translated with original event dates preserved; owner-appended acquisition lines stay untouched |
 | **Long system messages** | Reviewed native prompt/dialog text | Translated when both record ID and source text match |
 | **Shop names & descriptions** | Shop items, options, unit previews | Handled by [shop localization](shop-localization.md) |

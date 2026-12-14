@@ -822,7 +822,7 @@ namespace
         return result;
     }
 
-    // ---- S4.3-style Win32 Dialog (in-memory DLGTEMPLATE, zero .rc dependency) ----
+    // ---- Native Win32 Dialog (in-memory DLGTEMPLATE, zero .rc dependency) ----
 
     constexpr WORD kIdcHeader = 1001;
     constexpr WORD kIdcRegs = 1002;

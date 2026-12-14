@@ -1,6 +1,8 @@
 # 本地崩溃诊断包与详情窗口
 
-当游戏客户端或服务端发生未捕获原生异常退出前，`sdgo/core.dll` 会自动在本地生成离线崩溃诊断压缩包；交互式 `GOnline.exe` 客户端还会弹出类 S4.3 风格的详情窗口，方便玩家保存或把诊断包发给服主／开发者排查。
+[English](crash-reporting.md) · [返回功能目录](../README.zh-CN.md)
+
+当游戏客户端或服务端发生未捕获原生异常退出前，`sdgo/core.dll` 会自动在本地生成离线崩溃诊断压缩包；交互式 `GOnline.exe` 客户端还会弹出原生 Win32 崩溃诊断详情窗口，方便玩家保存或把诊断包发给服主／开发者排查。
 
 ## 生成位置与打包内容
 
@@ -12,6 +14,7 @@
   - `crash-report.json`：结构化异常、寄存器、调用栈、各层模组版本号、配置哈希与模块基址 JSON（`network_upload: false`）。
   - `crash.dmp`：调用 `dbghelp.dll` 生成的 Windows 小型转储文件（MiniDump）。
   - `runtime-status.json`：当前进程的 `sdgo\local-state\runtime\<pid>.json` 运行清单（若存在）。
+  - `recovered-errors.jsonl`：同一次会话内由 `native_data_guard` 记录的可恢复原生查询失败事件（若存在）。
   - `logs\sdgo.log` 与 `logs\sdgo.prev.log`：即时落盘刷新后的当次及前次核心日志。
 
 ## 隐私脱敏规则

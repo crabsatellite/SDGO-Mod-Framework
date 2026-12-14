@@ -32,6 +32,7 @@ When only client folders are added, the sidebar shows **`游戏功能`** (Game f
 - **`FRP 配置与分发`** (FRP configuration and distribution)
 - **`AI 机体清单`** (AI unit catalog)
 - **`任务行为`** (Mission behavior)
+- **`原版任务生命次数`** (Original mission life limits; see [mission lives](mission-lives.md))
 - **`收藏扭蛋`** (Collection capsule)
 - **`机库整理与批量回收服务端`** (Hangar sort & exchange server)
 - **`机体导入`** (Unit import)
@@ -41,7 +42,6 @@ When only client folders are added, the sidebar shows **`游戏功能`** (Game f
 - **`AI 机师互动台词`** (AI pilot dialogue)
 - **`地图与任务导入`** (Map and mission import)
 - **`新手保护`** (Newcomer protection)
-- **`原版任务生命次数`** (Original mission life limits; see [mission lives](mission-lives.md))
 - **`自定义贴纸`** (Custom stickers)
 - **`后台任务`** (Background tasks)
 

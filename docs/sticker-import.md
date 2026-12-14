@@ -31,7 +31,7 @@ Click **`新建空白项目`** (New blank project), fill in **`名称`**, **`说
 ## Troubleshooting
 
 - **Missing client/server operations**: If buttons under **`安装到游戏与生成玩家包`** are disabled, check the status banner in that card for the exact missing host selection or unsaved project state (always click **`保存项目`** before running native actions).
-- **Deleting a project**: **`删除项目`** removes only the Manager project; already-installed server definitions and player inventory remain intact. Reapplying an installed project preserves its native ID.
+- **Deleting or reopening a project**: **`删除项目`** removes only the Manager project; already-installed server definitions and player inventory remain intact. Click **`重新打开`** (Reopen) on a saved project to reload or adjust it; reapplying an installed project preserves its native ID.
 - **Developer diagnostics**: Open **`开发者选项`** (Developer Options) in the bottom-left sidebar to expand **`开发者详情`** JSON receipts inside **`安装到游戏与生成玩家包`**.
 
 ## Technical details

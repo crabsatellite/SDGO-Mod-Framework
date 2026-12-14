@@ -32,8 +32,4 @@
   - **`自动扩张上限（格，1200–6000）`** (`MaxTotalSlots`, default `3600`, max `6000`)
   - **`容量事务锁等待上限（毫秒，0 = 不等待）`** (`LockTimeoutMs`, default `1000`, `0–5000` ms)
   - **`容量命令超时上限（秒，1–10）`** (`QueryTimeoutSeconds`, default `3`, `1–10` s; must satisfy `LockTimeoutMs < QueryTimeoutSeconds * 1000`)
-- **SQL test suite & contract:** Build `hangar_capacity_sql_emit`, `hangar_capacity_sql_test`, `hangar_capacity` and `sdgo_core`, then run against a locally cached SQL Server image:
-  ```powershell
-  python tests/run_hangar_capacity_sql_test.py --build-dir "D:/Source/build" --config Release --work-root "D:/Source/buildwork/hangar-capacity-sql" --image "<local-sql-image>"
-  ```
-  See the [native contract](investigations/hangar-capacity-native.md) for the 1200-slot boundary, packet/adapter ABI and symbol checks.
+- **SQL contract & isolated native verification:** Build `hangar_capacity_sql_emit`, `hangar_capacity_sql_test`, `hangar_capacity`, and `sdgo_core`, and run `ctest --test-dir build -C Release -R "^hangar_capacity_.*offline$"` for offline SQL emission and ABI checks. Full database integration tests run against an isolated native SQL Server instance (see [native testing](game-test.md)); never test against production data or Docker containers. See the [native contract](investigations/hangar-capacity-native.md) for the 1200-slot boundary, packet/adapter ABI, and symbol checks.

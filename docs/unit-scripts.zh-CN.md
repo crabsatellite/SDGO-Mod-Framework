@@ -1,5 +1,7 @@
 # 机体自定义脚本接口（`SDGS` v1）
 
+[English](unit-scripts.md) · [返回功能目录](../README.zh-CN.md)
+
 `unit_catalog`（`0.9.0+`）与 `unit_catalog_server`（`0.3.0+`）提供通用的沙箱化 Lua 5.4 机体脚本运行时。内容包可按机体编号绑定自定义脚本，而无需向公共框架硬编码特定机体逻辑。
 
 ## 封装边车位置
@@ -22,7 +24,7 @@
 - `on_spawn(ctx)`：出生或重生时触发
 - `on_tick(ctx, dt_ms)`：战斗周期更新
 - `on_weapon_fire(ctx, ev)`：武器开火事件（`slot`、`weapon_id`、`ammo_before`、`ammo_after`）
-- `on_hit_dealt(ctx, ev)`（仅服务端）：命中敌方造成伤害后触发
+- `on_hit_dealt(ctx, ev)`（仅服务端）：命中敌方造成伤害后触发（`target_pilot_id`、`target_unit_id`、`weapon_id`、`damage`、`hp_before`、`hp_after`、`lethal`）
 - `on_damage_incoming(ctx, ev)`（仅服务端）：受到本体伤害前触发，可返回调整后的伤害值或 `{ damage = ..., cancel = bool }`
 - `on_can_transform(ctx, ev)`：变形准入校验，返回 `false` 拦截本次变形
 - `on_form_change(ctx, ev)`：形态切换提交后触发（`from_unit_id`、`to_unit_id`）

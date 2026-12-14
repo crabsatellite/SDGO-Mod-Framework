@@ -167,7 +167,7 @@ Guests join the host's channel/room and complete real 3D Ready before Start. `--
 - `--pages-only`: checks authenticated unit-management, inventory readback, and both exchange previews + cancel (never confirms with candidates; not a battle test).
 - `--pages-only --page-group hangar`: read-only hangar checks; add `--hangar-sort` to test live sort refresh without re-login, and `--hangar-confirm-gb` (task-owned/restored data only: dismantles units) to confirm one GB batch for duplicate level-1 unlocked candidates above `KeepCopies` (default 2).
 - `--pages-only --page-group storage_gift`: confirms one storage claim batch across all pages in the active tab, then verifies `[gift_origin]` `gifted_uid` (shows sender/date strip) vs. `plain_uid` (no strip) on the unit-info page. `--capture-native-frames` saves two frames per passing page case under `visual/`.
-- Capsule catalog checks read all five native catalog tables, verify machine 9301's list/confirmation currency source and collection price (no purchase), and check operator/AI/capsule/hangar/storage/1200-slot Mods.
+- Capsule catalog checks read all five native catalog tables, verify machine 9301's list/confirmation currency source and collection price (no purchase), and check operator/AI/capsule/hangar/storage/6000-slot Mods. Developer observer toggles also include `VerifyActivityCapsuleFixes` (validates activity list/confirmation fixes) and `NewcomerDamageWitness` (records newcomer protection combat damage mitigation).
 
 ### Shop and collection quota checks
 

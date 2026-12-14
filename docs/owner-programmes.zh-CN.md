@@ -44,7 +44,7 @@
 
 ## 技术细节
 
-- **清单与锁定契约：** `owner-programme.json` 使用 `sdgo-owner-programme`、schema `1`，记录发布者、通道、修订、官方基线锁、所选 Mod 版本及每个文件的大小与 SHA-256。Git 绑定锁定提交；HTTPS 与离线发布保留不可变修订目录。
+- **清单、校验凭据与锁定契约：** `owner-programme.json` 使用 `sdgo-owner-programme`、schema `1`，记录发布者、通道、修订、官方基线锁、所选 Mod 版本及每个文件的大小与 SHA-256。Git 绑定锁定提交；HTTPS 与离线发布保留不可变修订目录，本机校验缓存会同步记录 `.verified-owner-programme.json` 与 `client-runtime-cert.json` 凭据。
 - **Schema 2 与 Manager 自更新：** 启用本服程序层的配置档使用 `schema_version=2`（旧版 Manager 会拒绝读取以避免静默忽略补丁）及 `manager_policy=owner`，使配套 Manager 随整套程序更新并在自替换期间通过持久完成回执交接待启动请求。
 - **清单与二进制标记：** `mod.ini` 与 `manager.json` 均须声明 `distribution=owner`，且编译后的 DLL 须携带框架定义的本服分发标记。程序包仅接收模块 DLL、两个清单和可选符号片段，不含原版游戏、服务端 DLL、SQL、凭据或素材。
 - **受管玩家目录隔离：** 受管玩家客户端中 Mod 加载根目录（`sdgo/mods/`、`sdgo/owner-mods/`）内未登记的额外文件会先保存到本地恢复目录再移出加载路径，普通个人文件保留；维护者 DIY 目录不自动隔离。

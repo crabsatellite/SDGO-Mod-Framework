@@ -66,7 +66,7 @@ powershell -ExecutionPolicy Bypass -File .\install_server.ps1 -ServerRoot "D:\SD
 
 #### Agent server
 
-Use the same server installer with `-Role Agent` for FRP networking tools, the relay log fix, and the Agent side of [friend unit gifts](friend-unit-gift.md):
+Use the same server installer with `-Role Agent` for FRP networking tools, server network safety, the relay log and room-view error fixes, extended room titles (`room_titles_agent`), and the Agent side of [friend unit gifts](friend-unit-gift.md):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install_server.ps1 -ServerRoot "D:\SDGO-Server\Server\AgentServer1" -Role Agent
@@ -82,7 +82,7 @@ Stop WorldServer first, then run with `-Role World`:
 powershell -ExecutionPolicy Bypass -File .\install_server.ps1 -ServerRoot "D:\SDGO-Server\Server\WorldServer" -Role World
 ```
 
-Base and Full packages include the default-enabled World core fixes ([new-account policy](new-account-profile.md), [rank repair](rank-progression-fix.md), and the server part of [friend list fix](friend-list-fix.md)). Full packages also include World gameplay features such as automatic hangar capacity, collection capsule, shop catalog, and friend unit gifts (off until enabled in Manager). Restart WorldServer and verify `loaded` and `new-account defaults active` in `sdgo\logs\sdgo.log`.
+Base and Full packages include the default-enabled World core fixes ([new-account policy](new-account-profile.md), [rank repair](rank-progression-fix.md), [server network safety](server-net-safety.md), and the server part of [friend list fix](friend-list-fix.md)). Full packages also include World gameplay features such as automatic hangar capacity, collection capsule, shop catalog, custom sticker catalog, Over Custom (`oc_custom_server`), and friend unit gifts (off until enabled in Manager). Restart WorldServer and verify `loaded` and `new-account defaults active` in `sdgo\logs\sdgo.log`.
 
 To disable one feature, turn its switch off in Manager and restart the server. Use `-Role World -Uninstall` only when removing the entire World framework.
 
@@ -142,6 +142,7 @@ Each host directory has `sdgo\sdgo.ini`:
 | `[categories] <category>=0` | Disable an entire category (`fixes`, `gameplay`, `network`, `development`) |
 | `[features] <feature>=0` | Disable all Mods of a complete feature (for example `pvp-ai=0`) |
 | `[mods] <id>=0` | Disable an individual Mod (for example `net_probe=0`) |
+| `[crash]` | Local crash diagnostics (`enabled=1`, `dialog=1`, `include_minidump=1`, `max_archives=20`; see [crash reporting](crash-reporting.md)) |
 
 Category and feature switches cannot force-enable a Mod whose own manifest is disabled. Diagnostics are off by default. Multi-host features require matching switches on each relevant host.
 
