@@ -11,7 +11,7 @@ $name='SDGO-BattleAI-'+$releaseVersion+'-'+$tag
 $out=Join-Path $repo ('dist\'+$name)
 if(Test-Path -LiteralPath $out) { throw 'Package destination already exists' }
 $products=@{
- client=[ordered]@{battle_ai=@('battle_ai.dll','battle_ai.lua','universal_ai.lua','mod.ini','manager.json','config.example.ini');match_ai=@('match_ai.dll','mod.ini','manager.json');mission_ai=@('mission_ai.dll','mission_ai.lua','mod.ini','manager.json');ai_catalog=@('ai_catalog.dll','mod.ini','manager.json')};
+ client=[ordered]@{battle_ai=@('battle_ai.dll','battle_ai.lua','mod.ini','manager.json','config.example.ini');match_ai=@('match_ai.dll','mod.ini','manager.json');mission_ai=@('mission_ai.dll','mission_ai.lua','mod.ini','manager.json');ai_catalog=@('ai_catalog.dll','mod.ini','manager.json')};
  server=[ordered]@{battle_ai_server=@('battle_ai_server.dll','mod.ini','manager.json');pvp_ai=@('pvp_ai.dll','mod.ini','manager.json')}
 }
 foreach($side in 'client','server') {

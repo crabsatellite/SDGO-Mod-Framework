@@ -34,6 +34,8 @@
 #include "native_defence.h"
 #include "native_protection.h"
 #include "native_loadout.h"
+#include "native_projectiles.h"
+#include "macro_routing.h"
 #include "policy_engine.h"
 #include "sdgo/room_titles_current.h"
 #include "sdgo/ai_catalog_provider.h"
@@ -95,10 +97,8 @@ battle_ai::ace::UnitProfileRegistry g_unitProfiles;
 uint64_t g_serial = 0;
 lua_State* g_loaded = nullptr;
 std::wstring g_script, g_config;
-std::wstring g_universalScript;
 ULONGLONG g_checkAt = 0;
 FILETIME g_scriptTime = {}, g_configTime = {};
-FILETIME g_universalTime = {};
 bool g_loading = false;
 bool g_preparationFault = false;
 bool g_policyReady = false;
@@ -167,9 +167,10 @@ using SetMoveDirFn=int(__thiscall*)(uint8_t*,int,float,int);
 SetAttackTargetFn g_setAttackTarget=nullptr;
 SetJumpTimeFn g_setJumpTime=nullptr;
 SetMoveDirFn g_setMoveDir=nullptr;
-bool g_cppActionsReady=false;
 battle_ai::policy::PolicyEngine g_policyEngine;
 battle_ai::policy::PolicyConfig g_policyConfig;
+battle_ai::projectiles::Tracker g_projectileTracker;
+battle_ai::macro::TeamScoutTable g_scoutTable;
 RouteFn g_route=nullptr;
 DeleteFn g_delete=nullptr;
 using QueueStateFn=bool(__thiscall*)(uint8_t*,uint8_t*);
@@ -196,7 +197,7 @@ battle_ai::native::TerrainSupportSampler g_terrainSupport;
 battle_ai::native::MapSphereObbOverlapFn g_mapSphereObb=nullptr;
 battle_ai::native::MapSphereObbContactFn g_mapSphereObbContact=nullptr;
 struct RuntimeSettings {
-    bool generic=true,enabled=true,aim=true,lead=true,logDecisions=false,autoTransform=true,cppEngine=true;
+    bool generic=true,enabled=true,aim=true,lead=true,logDecisions=false,autoTransform=true;
     bool terrainRayAudit=false;
     bool geometryBoundsAudit=false;
     int maxLeadMs=3000,difficulty=1,quickSwing=80,mediumAttackIntervalMs=600;
@@ -531,7 +532,18 @@ Vec3 AimPoint(uint8_t* unit) {
         Vec3 low={bounds[0],bounds[1],bounds[2]},high={bounds[3],bounds[4],bounds[5]};
         Vec3 center=(low+high)*0.5f;
         if(battle_ai::Finite(center) && low.x<=high.x && low.y<=high.y && low.z<=high.z &&
-           battle_ai::Length(center-position)<10000) return center;
+           battle_ai::Length(center-position)<10000) {
+            bool isPlayerMs=false;
+            if(table&&table[1]) {
+                using IsA=bool(__thiscall*)(uint8_t*,int);
+                isPlayerMs=reinterpret_cast<IsA>(table[1])(unit,8);
+            }
+            const float boxHeight=high.y-low.y;
+            if(!isPlayerMs && (boxHeight>220.0f || center.y<position.y+20.0f)) {
+                center.y=position.y+(std::min)(110.0f,(std::max)(60.0f,boxHeight*0.35f));
+            }
+            return center;
+        }
     }
     return position;
 }
@@ -2016,8 +2028,12 @@ struct TargetObservation {
     uint32_t attackState=0;
     float meleeRange=300.0f;
     Vec3 point,ground,velocity,forward;
+    uint32_t team=0;
+    uint8_t unitAttribute=255;
+    bool missionObjective=false;
+    bool cloaked=false;
 };
-struct AllyObservation {uint32_t id=0,target=0;Vec3 pos,viewOrigin;uint8_t* object=nullptr;bool meleeTracking=false,meleeSwinging=false;RangedActivity ranged;Contact contact;};
+struct AllyObservation {uint32_t id=0,target=0;Vec3 pos,viewOrigin,forward;uint8_t* object=nullptr;bool meleeTracking=false,meleeSwinging=false,hurt=false,isHuman=false;RangedActivity ranged;Contact contact;};
 struct Observation {
     const char* volatile failure="native observation";
     battle_ai::native::Capabilities caps={};
@@ -2335,6 +2351,12 @@ bool CaptureUnsafe(Observation& o) {
                 if(o.allyCount<64) {
                     auto& buddy=o.allies[o.allyCount++];buddy.id=id;buddy.pos=Position(candidate);
                     buddy.object=candidate;buddy.viewOrigin=AimPoint(candidate);
+                    uint8_t* buddyNode=nullptr;
+                    if(battle_ai::native::detail::ReadPointer(candidate,8,buddyNode)) {
+                        battle_ai::native::detail::Read(buddyNode,0x6C,buddy.forward);
+                    }
+                    buddy.isHuman=ObjectIsA(candidate,8);
+                    buddy.hurt=HurtState(candidate);
                     buddy.target=candidateFsm?*reinterpret_cast<uint32_t*>(candidateFsm+0x200):0;
                     buddy.meleeTracking=battle_ai::native::detail::InState(candidateFsm,0x48);
                     buddy.meleeSwinging=battle_ai::native::detail::InState(candidateFsm,0x5C);
@@ -2362,6 +2384,21 @@ bool CaptureUnsafe(Observation& o) {
             t.id=id;t.hp=hp;t.maxHp=*reinterpret_cast<int*>(candidate+0x3C);t.alive=true;
             t.distance=rangedDistance;t.rangedDistance=rangedDistance;t.meleeDistance=meleeDistance;
             t.enemy=true;t.attackable=attackable;t.damageProtected=damageProtected;t.point=point;t.ground=Position(candidate);
+            t.team=static_cast<uint32_t>(team);
+            t.missionObjective=!ObjectIsA(candidate,8)&&!ObjectIsA(candidate,10);
+            t.cloaked=!attackable&&!damageProtected&&(ObjectIsA(candidate,8)||ObjectIsA(candidate,10));
+            {
+                uint8_t* candDef=nullptr;
+                uint8_t rawMove=0,rawDash=0,rawAttr=255;
+                if(battle_ai::native::detail::ReadPointer(candidate,battle_ai::native::detail::kActiveUnitDefinition,candDef)&&
+                   battle_ai::native::detail::Read(candDef,battle_ai::native::detail::kUnitMoveLevel,rawMove)&&
+                   battle_ai::native::detail::Read(candDef,battle_ai::native::detail::kUnitDashLevel,rawDash)&&
+                   (rawMove>0||rawDash>0)&&
+                   battle_ai::native::detail::Read(candDef,battle_ai::native::detail::kUnitMasteredWeaponType,rawAttr)&&
+                   rawAttr<=2) {
+                    t.unitAttribute=rawAttr;
+                }
+            }
             o.failure="target action and pose";
             t.hurt=HurtState(candidate);
             t.forward=*reinterpret_cast<Vec3*>(*reinterpret_cast<uint8_t**>(candidate+8)+0x6C);
@@ -2408,6 +2445,21 @@ bool CaptureUnsafe(Observation& o) {
             o.failure="target line of sight";
             t.perceptionVisible=(attackable||damageProtected)&&
                 battle_ai::native::FreshLineClear(g_navigation,*g_document,unit,id,ray.origin,point,true);
+            if(!t.perceptionVisible&&(attackable||damageProtected)&&(point.y-o.pos.y)>=120.0f) {
+                uint8_t* candScene=nullptr;
+                float bounds[6]{};
+                if(battle_ai::native::detail::ReadPointer(candidate,0x34,candScene)&&
+                   battle_ai::native::detail::Read(candScene,0xBC,bounds)&&
+                   std::isfinite(bounds[1])&&std::isfinite(bounds[4])&&bounds[4]>bounds[1]) {
+                    const Vec3 upperHull={point.x,bounds[1]+(bounds[4]-bounds[1])*0.86f,point.z};
+                    if(battle_ai::Finite(upperHull)&&
+                       battle_ai::native::FreshLineClear(g_navigation,*g_document,unit,id,ray.origin,upperHull,true)) {
+                        t.perceptionVisible=true;
+                        t.point=upperHull;
+                        point=upperHull;
+                    }
+                }
+            }
             t.rangedVisible=rangedOrigin&&t.perceptionVisible;
             t.meleeVisible=(attackable||damageProtected)&&meleeDistance<=meleeRange&&
                 battle_ai::native::FreshLineClear(g_navigation,*g_document,unit,id,meleeOrigin,point);
@@ -3095,15 +3147,20 @@ bool ExploreMapUnsafe() {
             Vec3 prior=goal-actor.searchGoal;prior.y=0;
             if(battle_ai::Dot(prior,prior)<250.0f*250.0f)continue;
         }
+        const ULONGLONG scoutNow=GetTickCount64();
+        if(attempt<3&&g_scoutTable.IsConflict(id,static_cast<uint32_t>(ownTeam),goal,scoutNow)) continue;
         actor.pathRanged=false;actor.defenceMoveOwned=false;
         ++actor.explorationRouteAttempts;
         if(!LoadRoute(0,&goal)||actor.path.empty()) {
             if(actor.geometryOwned&&actor.mapSearch.State()==battle_ai::MapPathSearch::Status::Pending) {
-                actor.explorationOwned=true;actor.searchGoal=goal;actor.searchGoalKind=kind;return true;
+                actor.explorationOwned=true;actor.searchGoal=goal;actor.searchGoalKind=kind;
+                g_scoutTable.Claim(id,static_cast<uint32_t>(ownTeam),goal,scoutNow);
+                return true;
             }
             continue;
         }
         actor.explorationOwned=true;actor.searchGoal=goal;actor.searchGoalKind=kind;
+        g_scoutTable.Claim(id,static_cast<uint32_t>(ownTeam),goal,scoutNow);
         ++actor.explorationRoutes;actor.explorationStatus=4;return true;
     }
     return false;
@@ -3696,9 +3753,6 @@ void __fastcall FacingUpdate(uint8_t* unit,void*) {
     g_facingUpdate(unit);
 }
 bool Roll(Actor& a,int percent,uint32_t id);
-bool UseCppPolicy(uint8_t* unit) {
-    return g_cppActionsReady&&g_runtime.cppEngine&&WantsGeneric(unit);
-}
 void CopyPolicyTarget(const TargetObservation& src,battle_ai::policy::PolicyTarget& dst) {
     dst={};
     dst.id=src.id;dst.hp=src.hp;dst.maxHp=src.maxHp;dst.alive=src.alive;
@@ -3711,6 +3765,8 @@ void CopyPolicyTarget(const TargetObservation& src,battle_ai::policy::PolicyTarg
     dst.knockedDown=src.knockedDown;dst.alliedComboActive=src.alliedComboActive;
     dst.selectedTarget=src.selectedTarget;dst.attackState=src.attackState;dst.meleeRange=src.meleeRange;
     dst.point=src.point;dst.ground=src.ground;dst.velocity=src.velocity;dst.forward=src.forward;
+    dst.unitAttribute=src.unitAttribute;dst.missionObjective=src.missionObjective;
+    dst.cloaked=src.cloaked;dst.team=src.team;
 }
 bool PopulateCppObservationUnsafe(uint8_t* unit,const Observation& o,battle_ai::policy::PolicyObservation& out,
                                   battle_ai::policy::PolicyTarget* targetBuf,battle_ai::policy::PolicyAlly* allyBuf) {
@@ -3723,6 +3779,22 @@ bool PopulateCppObservationUnsafe(uint8_t* unit,const Observation& o,battle_ai::
     out.hurt=o.hurt;out.hurtRecently=o.hurtRecently;out.forcedMoving=o.forcedMoving;
     out.grounded=o.grounded;out.verticalVelocity=o.verticalVelocity;out.landingStagger=o.landingStagger;
     out.canJump=unit[0x3291]!=0;
+    out.team=static_cast<uint32_t>(*reinterpret_cast<int*>(unit+0x20));
+    Read(unit,0x2B68,out.pilotId);
+    {
+        uint8_t* selfNode=nullptr;
+        if(ReadPointer(unit,8,selfNode)) Read(selfNode,0x6C,out.forward);
+    }
+    out.missionWingman=MissionWingmanRulesUnit(unit);
+    {
+        int wSlot=0;
+        for(size_t i=0;i<o.allyCount;++i) {
+            if(!o.allies[i].isHuman&&o.allies[i].id!=0&&o.allies[i].id<o.id) ++wSlot;
+        }
+        out.wingmanSlot=wSlot;
+    }
+    out.incomingProjectile=g_projectileTracker.IncomingThreat(
+        out.id,out.team,o.pos+Vec3{0.0f,65.0f,0.0f},out.forward,GetTickCount64());
     const auto& actor=ActorFor(unit);
     out.meleeRole=actor.meleeRole;out.formRevision=actor.formRevision;
     auto movementFsm=*reinterpret_cast<uint8_t**>(unit+0x9C8);
@@ -3799,7 +3871,8 @@ bool PopulateCppObservationUnsafe(uint8_t* unit,const Observation& o,battle_ai::
     for(size_t i=0;i<o.allyCount;++i) {
         const auto& a=o.allies[i];
         allyBuf[i]={a.id,a.target,a.pos,a.meleeTracking,a.meleeSwinging,
-                    a.ranged.primaryTarget,a.ranged.primaryAt,a.contact.target,a.contact.time};
+                    a.ranged.primaryTarget,a.ranged.primaryAt,a.contact.target,a.contact.time,
+                    a.forward,a.hurt,a.isHuman,0u};
     }
     return true;
 }
@@ -3976,6 +4049,43 @@ int RunCppPolicyTick(uint8_t* unit) {
     host.logDecision=[](void*,uint32_t unitId,const char* reason){
         if(g_api&&g_api->Log&&reason) g_api->Log(g_mod,SDGO_LOG_INFO,"cpp AI %u: %s",unitId,reason);
     };
+    host.footOk=[](void* ctx,Vec3 pt)->bool{
+        __try {
+            auto* u=static_cast<uint8_t*>(ctx);
+            auto geometry=MapGeometryFor(u);
+            if(!geometry.Valid()) return true;
+            Vec3 grounded{};
+            return geometry.Ground(pt,pt.y+120.0f,pt.y-4096.0f,grounded)&&
+                   geometry.ClearBody(Position(u),{pt.x,grounded.y,pt.z},true);
+        } __except(EXCEPTION_EXECUTE_HANDLER) { return true; }
+    };
+    host.aerialGeom.ctx=unit;
+    host.aerialGeom.ground=[](void* ctx,Vec3 desired,float ceiling,float* floorY,bool* groundedOut)->bool{
+        __try {
+            auto* u=static_cast<uint8_t*>(ctx);
+            auto geometry=MapGeometryFor(u);
+            if(!geometry.Valid()) return false;
+            Vec3 hit{};
+            const bool ok=geometry.Ground(desired,ceiling,desired.y-4096.0f,hit);
+            if(ok&&floorY) *floorY=hit.y;
+            if(groundedOut) *groundedOut=ok;
+            return ok;
+        } __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
+    };
+    host.aerialGeom.clearBody=[](void* ctx,Vec3 from,Vec3 to,bool hazardsOnly)->bool{
+        __try {
+            auto* u=static_cast<uint8_t*>(ctx);
+            auto geometry=MapGeometryFor(u);
+            return !geometry.Valid()||geometry.ClearBody(from,to,hazardsOnly);
+        } __except(EXCEPTION_EXECUTE_HANDLER) { return true; }
+    };
+    host.aerialGeom.lineClear=[](void* ctx,Vec3 from,Vec3 to)->bool{
+        __try {
+            auto* u=static_cast<uint8_t*>(ctx);
+            if(!g_document||!*g_document) return true;
+            return battle_ai::native::FreshLineClear(g_navigation,*g_document,u,0,from,to,true);
+        } __except(EXCEPTION_EXECUTE_HANDLER) { return true; }
+    };
     auto cfg=g_policyConfig;
     cfg.difficulty=EffectiveDifficulty(unit);
     return g_policyEngine.Tick(po,cfg,host,GetTickCount64());
@@ -3987,15 +4097,9 @@ int __cdecl Dispatch(const char* name,uint8_t* unit) {
     int result=0;
     if(unit==g_current && !g_nativeFallback && g_runtime.enabled && EffectiveDifficulty(unit)>=1 && Owned(unit)) {
         auto& policy=ActorFor(unit);policy.policySerial=policy.thinkSerial;policy.lastPolicyAt=GetTickCount64();
-        if(UseCppPolicy(unit)) {
-            result=RunCppPolicyTick(unit);
-        } else {
-            result=g_preparationFault||!g_policyReady ? 123:g_dispatch("SDGO_BattleAI_GenericUpdate",unit);
-        }
+        result=g_preparationFault ? 123 : RunCppPolicyTick(unit);
     } else {
         result=g_dispatch(name,unit);
-        if(unit==g_current&&!g_nativeFallback&&g_runtime.enabled&&EffectiveDifficulty(unit)==1&&Owned(unit)&&!g_preparationFault)
-            g_dispatch("SDGO_BattleAI_ProfileUpdate",unit);
     }
     g_nativeCallback=prior;
     return result;
@@ -4051,11 +4155,10 @@ Ray3* __fastcall RangedRay(uint8_t* fsm,void*,Ray3* out) {
         if(!knownSelected) return ray;
         Vec3 point=AimPoint(target);
         Vec3 velocity=Velocity(target,targetId,point,GetTickCount64());
-        const auto aim=UseCppPolicy(owner)
-            ? g_policyEngine.Reads().PredictAim(targetId,ray->origin,point,velocity,speed,
-                                                g_runtime.maxLeadMs/1000.0,GetTickCount64(),
-                                                EffectiveDifficulty(owner)>=2)
-            : battle_ai::Aim(ray->origin,point,velocity,speed,g_runtime.maxLeadMs/1000.0);
+        const auto aim=g_policyEngine.Reads().PredictAim(
+            targetId,ray->origin,point,velocity,speed,
+            g_runtime.maxLeadMs/1000.0,GetTickCount64(),
+            EffectiveDifficulty(owner)>=2);
         if(battle_ai::Finite(aim.direction) && battle_ai::Length(aim.direction)>0.5) ray->direction=aim.direction;
     } __except(EXCEPTION_EXECUTE_HANDLER) { /* retain original native ray */ }
     return ray;
@@ -4700,11 +4803,58 @@ void AfterFlightUnsafe(uint8_t* projectile,const FlightSample& s) {
 void AfterFlight(uint8_t* projectile,const FlightSample& s) {
     __try { AfterFlightUnsafe(projectile,s); } __except(EXCEPTION_EXECUTE_HANDLER) {}
 }
+struct IncomingProjectileTrackSample {
+    bool valid=false;
+    uint32_t ownerId=0;
+    uint32_t ownerTeam=battle_ai::projectiles::kUnknownTeam;
+    Vec3 beforePos{};
+};
+void TrackIncomingProjectileBefore(uint8_t* projectile,IncomingProjectileTrackSample& out) {
+    out={};
+    __try {
+        if(!projectile||!g_gameThread||GetCurrentThreadId()!=g_gameThread||projectile[0x1D]) return;
+        uint8_t* owner=*reinterpret_cast<uint8_t**>(projectile+0x9C4);
+        uint8_t* node=*reinterpret_cast<uint8_t**>(projectile+8);
+        if(!owner||!node) return;
+        if(!ObjectIsA(owner,8)&&!ObjectIsA(owner,10)&&!ObjectIsA(owner,0x15)) return;
+        Vec3 pos{};
+        if(!battle_ai::native::detail::Read(node,0x88,pos)||!battle_ai::Finite(pos)) return;
+        uint32_t ownerId=0;int rawTeam=0;
+        if(!battle_ai::native::detail::Read(owner,4,ownerId)||!ownerId) return;
+        out.ownerId=ownerId;
+        out.ownerTeam=battle_ai::native::detail::Read(owner,0x20,rawTeam)
+            ? static_cast<uint32_t>(rawTeam)
+            : battle_ai::projectiles::kUnknownTeam;
+        out.beforePos=pos;
+        out.valid=true;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { out={}; }
+}
+void TrackIncomingProjectileAfter(uint8_t* projectile,const IncomingProjectileTrackSample& s) {
+    if(!s.valid) return;
+    __try {
+        uint8_t* node=*reinterpret_cast<uint8_t**>(projectile+8);
+        const bool expired=projectile[0x1D]!=0||!node;
+        Vec3 afterPos=s.beforePos;
+        if(node) {
+            Vec3 p{};
+            if(battle_ai::native::detail::Read(node,0x88,p)&&battle_ai::Finite(p)) afterPos=p;
+        }
+        const Vec3 delta=afterPos-s.beforePos;
+        const Vec3 explicitVel=battle_ai::Length(delta)>0.01f
+            ? delta*battle_ai::native::detail::kSourceUpdatesPerSecond
+            : Vec3{};
+        g_projectileTracker.Observe(reinterpret_cast<uintptr_t>(projectile),s.ownerId,s.ownerTeam,
+                                    afterPos,expired,GetTickCount64(),explicitVel);
+    } __except(EXCEPTION_EXECUTE_HANDLER) {}
+}
 bool __fastcall ProjectileUpdate(uint8_t* projectile,void*,void* opaque) {
     FlightSample sample;
+    IncomingProjectileTrackSample track;
     bool observe=BeforeFlight(projectile,sample);
+    TrackIncomingProjectileBefore(projectile,track);
     bool result=g_projectile(projectile,opaque);
     if(observe) AfterFlight(projectile,sample);
+    TrackIncomingProjectileAfter(projectile,track);
     return result;
 }
 
@@ -4782,7 +4932,7 @@ int __cdecl Generation(lua_State* L) {
 }
 struct Option { const wchar_t* name; int def, low, high; };
 const Option kOptions[] = {
-    {L"Enabled",1,0,1}, {L"AutoTransform",1,0,1}, {L"CppEngine",1,0,1}, {L"GenericMode",1,0,1}, {L"DecisionMs",0,0,1000}, {L"ReactionMs",0,0,3000},
+    {L"Enabled",1,0,1}, {L"AutoTransform",1,0,1}, {L"GenericMode",1,0,1}, {L"DecisionMs",0,0,1000}, {L"ReactionMs",0,0,3000},
     {L"StuckMs",1400,300,10000}, {L"ProgressDistance",30,1,300}, {L"ArrivalDistance",100,10,500},
     {L"RecoveryDistance",350,50,1500}, {L"RecoveryMs",650,150,2000}, {L"RecoveryCooldownMs",1000,250,10000},
     {L"RangedMinDistance",450,0,2000}, {L"TacticCooldownMs",0,0,10000}, {L"LogDecisions",0,0,1},
@@ -4854,7 +5004,6 @@ std::string ConfigChunk(RuntimeSettings& next,int roomDifficulty) {
         code += key + "=" + std::to_string(value) + ",\n";
         if(key=="Enabled") next.enabled=value!=0;
         if(key=="AutoTransform") { next.autoTransform=value!=0; cppCfg.autoTransform=value!=0; }
-        if(key=="CppEngine") next.cppEngine=value!=0;
         if(key=="GenericMode") next.generic=value!=0;
         if(key=="LogDecisions") { next.logDecisions=value!=0; cppCfg.logDecisions=value!=0; }
         if(key=="TerrainRayAudit") next.terrainRayAudit=value!=0;
@@ -4900,18 +5049,18 @@ void Prepare() {
     ULONGLONG now = GetTickCount64();
     if (L == g_loaded && now < g_checkAt) return;
     g_checkAt = now + 2000;
-    FILETIME st = Stamp(g_script), ct = Stamp(g_config), ut=Stamp(g_universalScript);
+    FILETIME st = Stamp(g_script), ct = Stamp(g_config);
     int roomDifficulty=CurrentRoomDifficulty();
-    if (L == g_loaded && roomDifficulty==g_appliedRoomDifficulty && Same(st,g_scriptTime) && Same(ct,g_configTime) && Same(ut,g_universalTime)) {
+    if (L == g_loaded && roomDifficulty==g_appliedRoomDifficulty && Same(st,g_scriptTime) && Same(ct,g_configTime)) {
         Run(L, "if SDGO_BattleAI_Refresh then SDGO_BattleAI_Refresh() end");
         return;
     }
     // Remember a failed attempt too: no compile/error spam each frame. An edit retries.
     if(L!=g_loaded) g_policyReady=false;
-    g_loaded = L; g_scriptTime = st; g_configTime = ct;g_universalTime=ut;
-    std::string script,universal;
-    if (!Read(g_script, script) || !Read(g_universalScript,universal)) {
-        g_api->Log(g_mod, SDGO_LOG_ERROR, "cannot read AI policy scripts"); return;
+    g_loaded = L; g_scriptTime = st; g_configTime = ct;
+    std::string script;
+    if (!Read(g_script, script)) {
+        g_api->Log(g_mod, SDGO_LOG_ERROR, "cannot read AI policy script"); return;
     }
     Register(L,"SDGO_BattleAI_Now",Now);
     Register(L,"SDGO_BattleAI_Difficulty",Difficulty);
@@ -4949,17 +5098,18 @@ void Prepare() {
     const RuntimeSettings previous=g_runtime;
     const bool difficultyChanged=next.difficulty!=previous.difficulty;
     g_runtime=next;
-    if (Run(L, configCode + script + "\n" + universal)) {
+    if (Run(L, configCode + script)) {
         g_policyReady=true;
         if(difficultyChanged) {
-            Run(L,"if SDGO_BattleAI_Universal then SDGO_BattleAI_Universal.states={} end");
             g_policyEngine.Clear();
+            g_projectileTracker.Clear();
+            g_scoutTable.Clear();
         }
         g_shapeBounds.SetAudit(next.geometryBoundsAudit);
         g_appliedRoomDifficulty=roomDifficulty;
         g_quickSwingPercent=next.quickSwing;
-        g_api->Log(g_mod, SDGO_LOG_INFO, "policies loaded (config.ini); difficulty %d, generic %d, cpp_engine %d",
-                   next.difficulty,next.generic?1:0,(g_cppActionsReady&&next.cppEngine)?1:0);
+        g_api->Log(g_mod, SDGO_LOG_INFO, "policies loaded (config.ini); difficulty %d, generic %d",
+                   next.difficulty,next.generic?1:0);
     } else {
         g_runtime=previous;
     }
@@ -5010,6 +5160,8 @@ void BeginBattleProfiles(uint32_t generation) {
     g_terrainRays.ClearLayouts();
     g_transportCatalog.Clear();
     g_policyEngine.Clear();
+    g_projectileTracker.Clear();
+    g_scoutTable.Clear();
 }
 battle_ai::native::profile::Totals g_mapQueryProfile{};
 bool __fastcall ThinkImpl(uint8_t* unit, void*) {
@@ -5056,8 +5208,7 @@ bool __fastcall ThinkImpl(uint8_t* unit, void*) {
         // action ownership and any decision already made during this Think.
         decision->second.policySerial=decision->second.thinkSerial;
         decision->second.lastPolicyAt=GetTickCount64();
-        if(UseCppPolicy(unit)) RunCppPolicyTick(unit);
-        else g_dispatch("SDGO_BattleAI_GenericUpdate",unit);
+        RunCppPolicyTick(unit);
     }
     auto startup=g_actors.find(unit);
     if(startup!=g_actors.end()&&startup->second.sideCue) {
@@ -5330,6 +5481,16 @@ extern "C" __declspec(dllexport) int __cdecl SdgoBattleAiGetPhaseGeometrySnapsho
         *output=result;return 1;
     } __except(EXCEPTION_EXECUTE_HANDLER) {return 0;}
 }
+extern "C" __declspec(dllexport) int __cdecl SdgoBattleAiInvokeLuaProbeV1(uint8_t* unit,const char* callbackName) {
+    if(!unit||!callbackName||!*callbackName||!g_dispatch||GetCurrentThreadId()!=g_gameThread) return 0;
+    uint8_t* prior=g_current;
+    const char* priorCallback=g_nativeCallback;
+    g_current=unit;g_nativeCallback=callbackName;
+    const int result=g_dispatch(callbackName,unit);
+    g_nativeCallback=priorCallback;
+    g_current=prior;
+    return result;
+}
 SDGO_MOD_ENTRY {
     g_api = api; g_mod = mod;
     if(!api||api->version!=SDGO_API_VERSION||
@@ -5365,16 +5526,14 @@ SDGO_MOD_ENTRY {
     if(!Bind(g_playerSkillGate,"combat.player_sp_gate")) return 0;
     if(!Bind(g_canonical,"um.object_id_from_pilot")) return 0;
     if(!Bind(g_loadoutNative.setUnitLevel,"loadout.set_unit_level")||!Bind(g_loadoutNative.applySkillPart,"loadout.apply_skill_part")) return 0;
-    Bind(g_setAttackTarget,"npc.set_attack_target");
-    Bind(g_setJumpTime,"npc.set_jump_time");
-    Bind(g_setMoveDir,"npc.set_move_dir");
-    g_cppActionsReady=g_setAttackTarget&&g_setJumpTime&&g_setMoveDir;
+    if(!Bind(g_setAttackTarget,"npc.set_attack_target")||
+       !Bind(g_setJumpTime,"npc.set_jump_time")||
+       !Bind(g_setMoveDir,"npc.set_move_dir")) return 0;
     std::wstring dir = api->ModDirectory(mod);
     g_script = dir + L"\\battle_ai.lua"; g_config = dir + L"\\config.ini";
-    g_universalScript=dir+L"\\universal_ai.lua";
     g_plainProjectileEntry=api->Symbol(mod,"combat.projectile_update");
     std::string check;
-    if (!Read(g_script,check)||!Read(g_universalScript,check)) api->Log(mod,SDGO_LOG_ERROR,"missing AI policy script");
+    if (!Read(g_script,check)) api->Log(mod,SDGO_LOG_ERROR,"missing AI policy script");
     if (!api->HookCode(mod,"npc.think",reinterpret_cast<void*>(&Think),reinterpret_cast<void**>(&g_think)) ||
         !api->HookCode(mod,"npc.init_ai",reinterpret_cast<void*>(&Init),reinterpret_cast<void**>(&g_init)) ||
         !AttachPhaseHideHook(api,mod) ||
@@ -5401,7 +5560,6 @@ SDGO_MOD_ENTRY {
         !api->HookSite(mod,"combat.special_melee_completion_gate",reinterpret_cast<void*>(&SpecialCompletionGate),
                        &g_specialCompletionGateOriginal)) return 0;
     InstallOperatorLineSites(api,mod);
-    api->Log(mod,SDGO_LOG_INFO,"ready: capability-driven local battle bots (%s); native projectiles and collisions",
-             g_cppActionsReady?"C++ PolicyEngine AI-1/AI-2 active":"Lua fallback");
+    api->Log(mod,SDGO_LOG_INFO,"ready: capability-driven local battle bots (native C++ PolicyEngine); native projectiles and collisions");
     return 1;
 }

@@ -13,6 +13,13 @@ enum class ItemKind : std::uint8_t {
     Hiding,
 };
 
+enum class TacticalRole : std::uint8_t {
+    Unknown = 0,
+    Marksman,
+    Skirmisher,
+    Brawler,
+};
+
 constexpr std::uint32_t kTeleportItemId = 51002;
 constexpr std::uint32_t kHidingItemId = 51005;
 constexpr std::uint16_t kUseEquipItemOpcode = 0x094D;
@@ -100,6 +107,16 @@ struct DamageReceipt {
     std::uint32_t hpAfter = 0;
 };
 
+struct CombatOpportunity {
+    BotKey target{};
+    std::uint64_t eventId = 0;
+    std::uint32_t nowSeconds = 0;
+    std::uint32_t attackerPilotId = 0;
+    std::uint8_t attackerTeam = 0;
+    std::uint8_t weaponRangeType = 0;
+    bool rangedPoke = false;
+};
+
 struct NativeSnapshot {
     bool generationCurrent = false;
     bool pilotPresent = false;
@@ -140,6 +157,7 @@ struct ItemStateView {
     bool active = false;
     bool mapRegistered = false;
     bool disabled = false;
+    TacticalRole role = TacticalRole::Unknown;
     ItemKind fixed = ItemKind::None;
     ItemKind pending = ItemKind::None;
     bool hasLastUse = false;
@@ -220,6 +238,36 @@ public:
         if (FocusedAttackers(*state, receipt.nowSeconds) >= 2)
             return Queue(*state, ItemKind::Hiding, receipt.nowSeconds,
                          receipt.receiptId);
+        if (state->role == TacticalRole::Brawler &&
+            !IsMeleeRangeType(receipt.weaponRangeType)) {
+            return Queue(*state, ItemKind::Hiding, receipt.nowSeconds,
+                         receipt.receiptId);
+        }
+        return false;
+    }
+
+    bool SetBotRole(const BotKey& key, TacticalRole role) {
+        State* state = FindExact(key);
+        if (!state || state->disabled)
+            return false;
+        state->role = role;
+        return true;
+    }
+
+    bool OnCombatOpportunity(const CombatOpportunity& opp) {
+        State* state = FindExact(opp.target);
+        if (!state || state->disabled || opp.eventId == 0 ||
+            opp.attackerPilotId == 0 ||
+            opp.attackerPilotId == opp.target.pilotId ||
+            opp.target.team == 0 || opp.attackerTeam == 0 ||
+            opp.attackerTeam == opp.target.team || Seen(*state, opp.eventId)) {
+            return false;
+        }
+        Remember(*state, opp.eventId);
+        if (state->role == TacticalRole::Brawler &&
+            (!IsMeleeRangeType(opp.weaponRangeType) || opp.rangedPoke)) {
+            return Queue(*state, ItemKind::Hiding, opp.nowSeconds, opp.eventId);
+        }
         return false;
     }
 
@@ -245,6 +293,7 @@ public:
         view->active = state->active;
         view->mapRegistered = state->mapRegistered;
         view->disabled = state->disabled;
+        view->role = state->role;
         view->fixed = state->fixed;
         view->pending = state->pending;
         view->hasLastUse = state->hasLastUse;
@@ -378,6 +427,7 @@ private:
         bool active = false;
         bool mapRegistered = false;
         bool disabled = false;
+        TacticalRole role = TacticalRole::Unknown;
         BotKey key{};
         ItemKind fixed = ItemKind::None;
         ItemKind pending = ItemKind::None;

@@ -32,18 +32,6 @@
       "activation": "hot_reload"
     },
     {
-      "id": "cppengine",
-      "key": "CppEngine",
-      "label": "启用原生 C++ 战术决策引擎",
-      "description": "默认启用纯 C++ 战术策略引擎（含三职业射程、语义选武、滞回气槽、预判与近战博弈）；关闭后回退至旧版 Lua 策略。",
-      "type": "boolean",
-      "default": true,
-      "file": "config.ini",
-      "section": "settings",
-      "audience": "developer",
-      "activation": "hot_reload"
-    },
-    {
       "id": "difficulty",
       "key": "Difficulty",
       "label": "默认战斗难度",

@@ -317,6 +317,61 @@ int main() {
               "an item unavailable to players is never granted to Hard AI");
     }
 
+    {
+        Controller<2> controller;
+        FakeNative native;
+        auto ops = native.Ops();
+        const BotKey brawler = Key(15);
+        Check(controller.BeginMatch(brawler, ops), "brawler begins match");
+        Check(controller.SetBotRole(brawler, TacticalRole::Brawler), "set brawler role");
+
+        CombatOpportunity opp{};
+        opp.target = brawler;
+        opp.eventId = 9001;
+        opp.nowSeconds = 300;
+        opp.attackerPilotId = 401;
+        opp.attackerTeam = 2;
+        opp.weaponRangeType = 2;
+        opp.rangedPoke = true;
+        Check(controller.OnCombatOpportunity(opp),
+              "Brawler ranged-poke opening queues Hiding (51005)");
+
+        auto report = controller.Drain(300, ops);
+        ItemStateView view{};
+        Check(report.succeeded == 1 && native.lastPacket.itemId == kHidingItemId &&
+                  controller.Inspect(brawler, &view) && view.role == TacticalRole::Brawler &&
+                  view.fixed == ItemKind::Hiding,
+              "Brawler executes and locks Hiding (51005)");
+    }
+
+    {
+        Controller<2> controller;
+        FakeNative native;
+        auto ops = native.Ops();
+        const BotKey marksman = Key(16);
+        Check(controller.BeginMatch(marksman, ops), "marksman begins match");
+        Check(controller.SetBotRole(marksman, TacticalRole::Marksman), "set marksman role");
+
+        CombatOpportunity opp{};
+        opp.target = marksman;
+        opp.eventId = 9002;
+        opp.nowSeconds = 300;
+        opp.attackerPilotId = 401;
+        opp.attackerTeam = 2;
+        opp.weaponRangeType = 2;
+        opp.rangedPoke = true;
+        Check(!controller.OnCombatOpportunity(opp),
+              "Marksman does not spend Hiding on single ranged-poke opportunity");
+        Check(controller.OnAcceptedDamage(Hit(marksman, 9003, 301, 401, 2, 1)),
+              "Marksman still triggers Teleport (51002) on melee hit");
+        auto report = controller.Drain(301, ops);
+        ItemStateView mView{};
+        Check(report.succeeded == 1 && native.useCalls == 1 &&
+                  native.lastPacket.itemId == kTeleportItemId &&
+                  controller.Inspect(marksman, &mView) && mView.fixed == ItemKind::Teleport,
+              "Marksman executes Teleport (51002)");
+    }
+
     std::printf("BATTLE ITEM CHECKS %s\n",
                 failures ? "FAILED" : "PASSED");
     return failures ? 1 : 0;

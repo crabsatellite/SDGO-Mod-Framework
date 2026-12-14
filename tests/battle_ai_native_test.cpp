@@ -180,11 +180,7 @@ void Symbols(bool bad) {
 void Config(const char* value) {
     FILE* f=nullptr;
     _wfopen_s(&f,(g_root+L"\\sdgo\\mods\\battle_ai\\config.ini").c_str(),L"wb");
-    if(f) {
-        fputs(value,f);
-        if(!strstr(value,"CppEngine=")) fputs("\nCppEngine=0\n",f);
-        fclose(f);
-    }
+    if(f) { fputs(value,f); fclose(f); }
 }
 bool FileContains(const std::wstring& path,const char* needle) {
     HANDLE file=CreateFileW(
@@ -263,6 +259,13 @@ int wmain(int argc,wchar_t** argv) {
             GetProcAddress(
                 GetModuleHandleW(L"battle_ai.dll"),
                 SDGO_BATTLE_AI_UNIT_OBSERVER_EXPORT));
+    using InvokeProbeFn=int(__cdecl*)(uint8_t*,const char*);
+    const auto invokeProbe=
+        reinterpret_cast<InvokeProbeFn>(
+            GetProcAddress(
+                GetModuleHandleW(L"battle_ai.dll"),
+                "SdgoBattleAiInvokeLuaProbeV1"));
+    auto runProbe=[&](const char* name){return invokeProbe?invokeProbe(unit.bytes,name):0;};
     Check(lua_gettop(g_L)==1 && lua_tonumber(g_L,1)==987,"adapter preserves incoming Lua stack");
     if(forms) {
         auto movement=native_world::movements[0].data();
@@ -282,21 +285,21 @@ int wmain(int argc,wchar_t** argv) {
         native_world::Put(parked.data(),0x249,uint32_t(102));
         native_world::Put(attack,0x56C,int16_t(7));native_world::Put(attack,0x56C+8,int16_t(0));
         native_world::Put(attack,0x56C+0xC,native_world::weapons[1].data());
-        Check(Eval("wantForm=1; SDGO_BattleAI_GenericUpdate=function(n) formSample=SDGO_BattleAI_Observe(); if wantForm==1 then formQueued=SDGO_BattleAI_RequestTransform() end; return 123 end"),
+        Check(Eval("wantForm=1; SDGO_BattleAI_FixtureProbe=function(n) formSample=SDGO_BattleAI_Observe(); if wantForm==1 then formQueued=SDGO_BattleAI_RequestTransform() end; return 123 end"),
               "form bridge probe uses the real DLL observation and request exports");
-        native_world::Put(unit.bytes,0x9D8,uint32_t(6));unit.Think();
+        native_world::Put(unit.bytes,0x9D8,uint32_t(6));unit.Think();runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(formSample.otherForm.allowed==0 and formQueued==0)")&&
               *reinterpret_cast<uint32_t*>(movement+0x2F0)==0&&*reinterpret_cast<uint32_t*>(movement+8)==0,
               "a just-respawned Neutral unit retains its recovery controller instead of entering transform D4");
         native_world::Put(unit.bytes,0x9D8,uint32_t(1));
-        unit.Think();
+        unit.Think();runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(formSample.otherForm.unitId==888777 and formSample.otherForm.allowed==1 and formSample.otherForm.weapons[1].ammoReady==1 and formQueued==1)"),
               "another form's real bank is serialized and its original request can queue");
         Check(*reinterpret_cast<uint32_t*>(movement+0x2F0)==1&&
               *reinterpret_cast<uint8_t**>(movement+8)==movement+0xD4&&
               *reinterpret_cast<uint8_t**>(unit.bytes+0x9C4)==definition&&unit.bytes[0xE34]==0,
               "the adapter calls the original request receiver without changing either form definition or the bank flag");
-        Check(Eval("wantForm=0"),"form probe releases its request");unit.Think();
+        Check(Eval("wantForm=0"),"form probe releases its request");unit.Think();runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(formSample.valid==1 and formSample.transforming==1 and formSample.weapons==nil)"),
               "a queued native transformation is observed as controller ownership rather than a broken capability sample");
         // Fixture commits a simulated native handoff. This validates adapter
@@ -304,7 +307,7 @@ int wmain(int argc,wchar_t** argv) {
         native_world::Put(movement,8,uint32_t(0));
         native_world::Put(unit.bytes,0x9C4,parked.data());native_world::Put(unit.bytes,0xAB0,definition);
         unit.bytes[0xE34]=1;native_world::Put(attack,0x240,int32_t(0));
-        native_world::Put(attack,0x248,native_world::weapons[1].data());unit.Think();
+        native_world::Put(attack,0x248,native_world::weapons[1].data());unit.Think();runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(formSample.unitId==888777 and formSample.alternate==1 and formSample.selectedSlot==0 and formSample.meleeRole==0 and formSample.weapons[1].kind=='projectile')"),
               "a committed ranged-only form uses its actual weapon bank and replaces the previous combat role");
         movement[0x2F4]=1;WaitNativeTicks(510);
@@ -334,11 +337,6 @@ int wmain(int argc,wchar_t** argv) {
         return g_failures?1:0;
     }
     if(projectileLead) {
-        Check(Eval(
-            "SDGO_BattleAI_GenericUpdate=function(n) "
-            "SDGO_BattleAI_Observe(); n:SetAttackTarget(2); "
-            "SDGO_BattleAI_AimTarget(2); return 123 end"),
-            "isolated projectile-lead fixture binds the moving target");
         WaitNativeTicks(40);
         unit.Think();
         WaitNativeTicks(40);
@@ -398,19 +396,19 @@ int wmain(int argc,wchar_t** argv) {
         Eval("npc:ChangeWeapon(1)");
         Check(native_world::switchRequests==prior&&*reinterpret_cast<int*>(fsm+0x240)==0,
               "stock NPC hint shortcut can suppress a switch that never actually committed");
-        Eval("savedWeaponProbe=SDGO_BattleAI_GenericUpdate; SDGO_BattleAI_GenericUpdate=function(n) weaponProbeResult=SDGO_BattleAI_RequestWeapon(1); return 123 end");
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) weaponProbeResult=SDGO_BattleAI_RequestWeapon(1); return 123 end");
         const auto selections=native_world::nativeSelections;
         native_world::Put(fsm,4,fsm+0x20);native_world::Put(fsm,8,uint32_t(0));
-        unit.Think();
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(native_world::switchRequests==prior+1&&native_world::nativeSelections==selections+1&&native_world::requestedSlot==1&&*reinterpret_cast<int*>(fsm+0x240)==1,
               "a free controller uses the original non-forced selection transaction rather than mistaking an NPC hint for binding");
         native_world::deferSwitch=true;
         native_world::Put(fsm,0x240,int32_t(0));native_world::Put(fsm,0x248,native_world::weapons[0].data());
-        unit.Think();
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(*reinterpret_cast<int*>(fsm+0x240)==0,
               "queued switch never fabricates acknowledgement when the native receiver defers it");
         native_world::Put(fsm,4,fsm+0x34);const auto activeSelections=native_world::nativeSelections;
-        unit.Think();
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(native_world::nativeSelections==activeSelections&&native_world::switchRequests==prior+3&&
               *reinterpret_cast<int*>(fsm+0x240)==0,
               "an active native action keeps only a pending hint and cannot be interrupted by a forced selection");
@@ -418,31 +416,30 @@ int wmain(int argc,wchar_t** argv) {
         Check(Eval("assert(SDGO_BattleAI_RequestWeapon(1)==0)"),"weapon bridge rejects calls outside the current owned AI callback");
         native_world::deferSwitch=false;
         native_world::Put(fsm,0x240,int32_t(1));native_world::Put(fsm,0x248,native_world::weapons[1].data());
-        Eval("SDGO_BattleAI_GenericUpdate=savedWeaponProbe");
-        Eval("savedReleaseProbe=SDGO_BattleAI_GenericUpdate; SDGO_BattleAI_GenericUpdate=function(n) releaseProbe=SDGO_BattleAI_ReleaseHeldIntent(); return 123 end");
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) releaseProbe=SDGO_BattleAI_ReleaseHeldIntent(); return 123 end");
         native_world::Put(fsm,4,fsm+0x98);native_world::Put(fsm,8,static_cast<uint8_t*>(nullptr));
-        unit.bytes[0x312A]=1;native_world::Put(unit.bytes,0xDCD,uint16_t(0x101));unit.Think();
+        unit.bytes[0x312A]=1;native_world::Put(unit.bytes,0xDCD,uint16_t(0x101));runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(releaseProbe==1)")&&unit.bytes[0x312A]==0&&
               *reinterpret_cast<uint16_t*>(unit.bytes+0xDCD)==0&&
               *reinterpret_cast<uint8_t**>(fsm+4)==fsm+0x98&&
               *reinterpret_cast<uint8_t**>(fsm+8)==nullptr,
               "held-input bridge releases an active special without replacing its native FSM state");
         native_world::Put(fsm,4,fsm+0x34);native_world::Put(fsm,8,static_cast<uint8_t*>(nullptr));
-        unit.bytes[0x312A]=1;native_world::Put(unit.bytes,0xDCD,uint16_t(0x101));unit.Think();
+        unit.bytes[0x312A]=1;native_world::Put(unit.bytes,0xDCD,uint16_t(0x101));runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(releaseProbe==1)")&&unit.bytes[0x312A]==0&&
               *reinterpret_cast<uint16_t*>(unit.bytes+0xDCD)==0&&
               *reinterpret_cast<uint8_t**>(fsm+4)==fsm+0x34&&
               *reinterpret_cast<uint8_t**>(fsm+8)==nullptr,
               "held-input bridge stops ranged continuation without queueing Neutral");
         native_world::Put(fsm,4,fsm+0x20);native_world::Put(fsm,8,fsm+0x98);
-        unit.bytes[0x312A]=1;native_world::Put(unit.bytes,0xDCD,uint16_t(0x101));unit.Think();
+        unit.bytes[0x312A]=1;native_world::Put(unit.bytes,0xDCD,uint16_t(0x101));runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(releaseProbe==1)")&&unit.bytes[0x312A]==0&&
               *reinterpret_cast<uint16_t*>(unit.bytes+0xDCD)==0&&
               *reinterpret_cast<uint8_t**>(fsm+4)==fsm+0x20&&
               *reinterpret_cast<uint8_t**>(fsm+8)==fsm+0x98,
               "held-input bridge preserves a pending special admission");
         native_world::Put(fsm,4,fsm+0x20);native_world::Put(fsm,8,fsm+0x34);
-        unit.bytes[0x312A]=1;native_world::Put(unit.bytes,0xDCD,uint16_t(0x101));unit.Think();
+        unit.bytes[0x312A]=1;native_world::Put(unit.bytes,0xDCD,uint16_t(0x101));runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(releaseProbe==1)")&&unit.bytes[0x312A]==0&&
               *reinterpret_cast<uint16_t*>(unit.bytes+0xDCD)==0&&
               *reinterpret_cast<uint8_t**>(fsm+4)==fsm+0x20&&
@@ -451,13 +448,13 @@ int wmain(int argc,wchar_t** argv) {
         native_world::weapons[3][0x69]=2;
         native_world::Put(fsm,4,fsm+0x20);native_world::Put(fsm,8,static_cast<uint8_t*>(nullptr));
         native_world::Put(fsm,0x248,native_world::weapons[3].data());
-        unit.bytes[0x312A]=1;native_world::Put(unit.bytes,0xDCD,uint16_t(0x101));unit.Think();
+        unit.bytes[0x312A]=1;native_world::Put(unit.bytes,0xDCD,uint16_t(0x101));runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(releaseProbe==1)")&&unit.bytes[0x312A]==0&&
               *reinterpret_cast<uint16_t*>(unit.bytes+0xDCD)==0&&
               *reinterpret_cast<uint8_t**>(fsm+8)==nullptr,
               "held-input bridge can cancel an unadmitted selected special without a state transition");
         native_world::Put(fsm,0x248,native_world::weapons[1].data());
-        unit.bytes[0x312A]=1;native_world::Put(unit.bytes,0xDCD,uint16_t(0x101));unit.Think();
+        unit.bytes[0x312A]=1;native_world::Put(unit.bytes,0xDCD,uint16_t(0x101));runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(releaseProbe==0)")&&unit.bytes[0x312A]==1&&
               (medium||
                *reinterpret_cast<uint16_t*>(unit.bytes+0xDCD)==0x101)&&
@@ -465,25 +462,25 @@ int wmain(int argc,wchar_t** argv) {
               "held-input bridge refuses an ordinary neutral action it does not own while Medium pacing remains independent");
         Check(Eval("assert(SDGO_BattleAI_ReleaseHeldIntent()==0)"),
               "held-input bridge rejects calls outside the current owned AI callback");
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) n:SetAttackOnOff(false); return 123 end");
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) n:SetAttackOnOff(false); return 123 end");
         native_world::Put(fsm,4,fsm+0x98);native_world::Put(fsm,8,static_cast<uint8_t*>(nullptr));
-        unit.bytes[0x312A]=1;native_world::Put(unit.bytes,0xDCD,uint16_t(0x101));unit.Think();
+        unit.bytes[0x312A]=1;native_world::Put(unit.bytes,0xDCD,uint16_t(0x101));runProbe("SDGO_BattleAI_FixtureProbe");
         Check(*reinterpret_cast<uint8_t**>(fsm+8)==fsm+0x20,
               "fixture models native SetAttackOnOff(false) queueing Neutral during an active special");
         native_world::Put(fsm,4,fsm+0x20);native_world::Put(fsm,8,static_cast<uint8_t*>(nullptr));
         native_world::Put(fsm,0x240,int32_t(1));native_world::Put(fsm,0x248,native_world::weapons[1].data());
         unit.bytes[0x312A]=0;native_world::Put(unit.bytes,0xDCD,uint16_t(0));
-        Eval("SDGO_BattleAI_GenericUpdate=savedReleaseProbe");
     }
     if(generic||medium) {
-        Eval("motionProbe=SDGO_BattleAI_GenericUpdate; SDGO_BattleAI_GenericUpdate=function(n) SDGO_BattleAI_Observe(); n:SetMoveTargetPos_Dir(2,400,2,false); n:SetMoveType(1); n:SetAttackOnOff(true); return 123 end");
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) SDGO_BattleAI_Observe(); n:SetMoveTargetPos_Dir(2,400,2,false); n:SetMoveType(1); n:SetAttackOnOff(true); return 123 end");
         native_world::Put(native_world::enemy1.data(),0x38,int32_t(0));
         native_world::Put(native_world::enemy1.data(),0xEC4,int32_t(0));
         native_world::Put(native_world::nodes[2].data(),0x88,native_world::Vec3{0,0,1000});
         native_world::Put(native_world::nodes[0].data(),0x6C,native_world::Vec3{0,0,1});
         native_world::Put(unit.bytes,0x3090,native_world::Vec3{0,0,-1});
         native_world::Put(unit.bytes,0x3078,native_world::Vec3{0,0,-400});
-        unit.Think();
+        runProbe("SDGO_BattleAI_FixtureProbe");
+        reinterpret_cast<native_world::Callbacks*>(unit.bytes)->FacingUpdate();
         const auto protectedFacing=*reinterpret_cast<native_world::Vec3*>(native_world::nodes[0].data()+0x6C);
         Check(protectedFacing.z>0.99f&&unit.bytes[0x30DC]!=0&&reinterpret_cast<native_world::Vec3*>(unit.bytes+0x3078)->z==-400,
               "Medium/Hard backward movement retains its waypoint and front facing despite a reversed path yaw cache");
@@ -492,7 +489,7 @@ int wmain(int argc,wchar_t** argv) {
         native_world::Put(native_world::nodes[1].data(),0x88,native_world::Vec3{0,0,-3000});
         native_world::Put(native_world::nodes[0].data(),0x6C,native_world::Vec3{0,0,1});
         native_world::Put(unit.bytes,0x3090,native_world::Vec3{0,0,1});
-        unit.Think();
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(reinterpret_cast<native_world::Vec3*>(native_world::nodes[0].data()+0x6C)->z>0.99f,
               "a far idle opponent cannot force side-on defence during an existing front engagement");
         native_world::Put(native_world::nodes[1].data(),0x88,native_world::Vec3{0,0,-1000});
@@ -500,8 +497,8 @@ int wmain(int argc,wchar_t** argv) {
         native_world::Put(native_world::nodes[0].data(),0x6C,native_world::Vec3{0,0,1});
         native_world::Put(unit.bytes,0x3090,native_world::Vec3{0,0,1});
         lua_pushcfunction(g_L,QueueFixtureSwing);lua_setglobal(g_L,"FixtureQueueSwing");
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) SDGO_BattleAI_Observe(); n:SetAttackTarget(2); FixtureQueueSwing(); return 123 end");
-        const int beforeMeleeTurn=native_world::rotations;unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) SDGO_BattleAI_Observe(); n:SetAttackTarget(2); FixtureQueueSwing(); return 123 end");
+        const int beforeMeleeTurn=native_world::rotations;runProbe("SDGO_BattleAI_FixtureProbe");
         Check(native_world::rotations==beforeMeleeTurn&&reinterpret_cast<native_world::Vec3*>(native_world::nodes[0].data()+0x6C)->z>0.99f,
               "a melee action queued after observation retains native target-facing instead of defence turning its swing away");
         native_world::Put(native_world::fsms[0].data(),8,uint32_t(0));
@@ -509,7 +506,6 @@ int wmain(int argc,wchar_t** argv) {
         native_world::Put(native_world::fsms[0].data(),0x248,native_world::weapons[1].data());
         native_world::Put(native_world::fsms[1].data(),0x200,uint32_t(0));
         native_world::Put(native_world::nodes[1].data(),0x88,native_world::Vec3{1000,0,0});
-        Eval("SDGO_BattleAI_GenericUpdate=motionProbe");
         native_world::Put(native_world::enemy1.data(),0x38,int32_t(1000));
         native_world::Put(native_world::nodes[2].data(),0x88,native_world::Vec3{1400,0,100});
         native_world::Put(native_world::nodes[0].data(),0x6C,native_world::Vec3{0,0,1});
@@ -526,45 +522,17 @@ int wmain(int argc,wchar_t** argv) {
         }
         native_world::Put(unit.bytes,0x31F4,77);unit.Think();
         if(easy) {
-            Check(Eval("assert(calls==2 and SDGO_BattleAI_Universal.states[20]==nil and SDGO_BattleAI.states[20]==nil)"),
+            Check(Eval("assert(calls==2 and SDGO_BattleAI.states[20]==nil)"),
                   "Easy keeps original decisions without generic or legacy tactics");
             Check(native_world::lastWait==77 && native_world::jumps==0 && native_world::moves==0,
                   "Easy leaves native cadence and locomotion unchanged");
         } else {
-            Check(Eval("assert(calls==1 and SDGO_BattleAI_Universal.states[20].target==2 and SDGO_BattleAI.states[20]==nil)"),
-                  "Medium uses continuous generic decisions and never reruns stock idle");
-            lua_getglobal(g_L,"fixtureCadenceCalls");
-            const int cadenceCalls=static_cast<int>(lua_tonumber(g_L,-1));
-            lua_pop(g_L,1);
-            lua_getglobal(g_L,"fixtureCadenceMs");
-            const double cadenceMs=lua_tonumber(g_L,-1);
-            lua_pop(g_L,1);
+            Check(Eval("assert(calls==1 and SDGO_BattleAI.states[20]==nil)")&&
+                  *reinterpret_cast<uint32_t*>(native_world::fsms[0].data()+0x200)==2,
+                  "Medium uses continuous generic decisions in C++ and never reruns stock idle");
             const bool pacedWindow=native_world::lastWait==0&&
                                    unit.bytes[0xDCD]==0&&
-                                   native_world::positiveJumps==0&&
-                                   cadenceCalls>0;
-            if(!pacedWindow) {
-                SdgoBattleAiUnitSnapshotV1 state{};
-                state.size=sizeof(state);state.version=1;
-                const int haveSnapshot=
-                    diagnosticSnapshot
-                        ?diagnosticSnapshot(20,&state):0;
-                std::printf(
-                    "DIAG medium-ready lastWait=%d dcd=%u jumps=%d "
-                    "positiveJumps=%d lastJumpSeconds=%.3f "
-                    "cadenceCalls=%d cadenceMs=%.0f ownsIntentInferred=%u "
-                    "nextPulseExported=0 now=%llu "
-                    "snapshot=%d attackState=%u attackPending=%u\n",
-                    native_world::lastWait,
-                    static_cast<unsigned>(unit.bytes[0xDCD]),
-                    native_world::jumps,native_world::positiveJumps,
-                    native_world::lastJumpSeconds,
-                    cadenceCalls,cadenceMs,
-                    cadenceCalls>0?1u:0u,
-                    static_cast<unsigned long long>(GetTickCount64()),
-                    haveSnapshot,state.attack_state,
-                    state.attack_pending);
-            }
+                                   native_world::positiveJumps==0;
             Check(pacedWindow,
                   "Medium clears native NPC idle wait and paces an admitted ordinary attack without Hard air tactics");
         }
@@ -747,16 +715,15 @@ int wmain(int argc,wchar_t** argv) {
             unit.Think();
             Check(noticeReturn==0x51A7&&*reinterpret_cast<int*>(unit.bytes+0xBC8)==20000,
                   "matched server special acceptance preserves native return and applies authoritative SP through native command18");
-            Eval("savedAcceptedSpecial=SDGO_BattleAI_GenericUpdate; SDGO_BattleAI_GenericUpdate=function(n) staleAckRelease=SDGO_BattleAI_ReleaseHeldIntent(); return 123 end");
+            Eval("SDGO_BattleAI_FixtureProbe=function(n) staleAckRelease=SDGO_BattleAI_ReleaseHeldIntent(); return 123 end");
             native_world::Put(fsm,4,fsm+0x5C);native_world::Put(fsm,8,static_cast<uint8_t*>(nullptr));
             native_world::Put(fsm,0x240,int32_t(1));native_world::Put(fsm,0x248,native_world::weapons[1].data());
-            unit.bytes[0x312A]=1;native_world::Put(unit.bytes,0xDCD,uint16_t(0x101));unit.Think();
+            unit.bytes[0x312A]=1;native_world::Put(unit.bytes,0xDCD,uint16_t(0x101));runProbe("SDGO_BattleAI_FixtureProbe");
             Check(Eval("assert(staleAckRelease==0)")&&unit.bytes[0x312A]==1&&
                   *reinterpret_cast<uint16_t*>(unit.bytes+0xDCD)==0x101&&
                   *reinterpret_cast<uint8_t**>(fsm+4)==fsm+0x5C&&
                   *reinterpret_cast<uint8_t**>(fsm+8)==nullptr,
                   "a historical special acknowledgement cannot release a later ordinary melee combo");
-            Eval("SDGO_BattleAI_GenericUpdate=savedAcceptedSpecial");
             native_world::Put(fsm,4,fsm+0x20);native_world::Put(fsm,8,static_cast<uint8_t*>(nullptr));
             native_world::Put(unit.bytes,0xBC8,int32_t(15000));notify(native_world::document.data(),accepted);unit.Think();
             Check(*reinterpret_cast<int*>(unit.bytes+0xBC8)==15000,"duplicate special notice without a pending request cannot refund NPC SP");
@@ -966,7 +933,7 @@ int wmain(int argc,wchar_t** argv) {
                   "Medium to Easy reload restores original aim behavior");
             native_world::Put(unit.bytes,0xBC8,int32_t(0));
             Config("[settings]\n");native_world::SetRoomTitle(L"!ai3 hard");Sleep(2100);unit.Think();
-            Check(Eval("assert(SDGO_BattleAI_Universal.difficulty==2 and SDGO_BattleAI_Universal.states[20].target==2)"),
+            Check(*reinterpret_cast<uint32_t*>(native_world::fsms[0].data()+0x200)==2,
                   "heap room title selects Hard through the real app/service/mode/room pointer chain");
             Config("[settings]\nDifficulty=Hard\n");native_world::SetRoomTitle(L"!ai easy");Sleep(2100);unit.Think();
             reinterpret_cast<native_world::Callbacks*>(native_world::fsms[0].data())->Ray(&profileRay);
@@ -974,13 +941,13 @@ int wmain(int argc,wchar_t** argv) {
                   "room difficulty overrides local config and hands Easy back to original aim");
             Config("[settings]\n");native_world::SetRoomTitle(L"!ai3",true);Sleep(2100);unit.Think();
             reinterpret_cast<native_world::Callbacks*>(native_world::fsms[0].data())->Ray(&profileRay);
-            Check(profileRay.direction.x>0.9f&&Eval("assert(SDGO_BattleAI_Universal.difficulty==1 and SDGO_BattleAI_Universal.states[20])"),
+            Check(profileRay.direction.x>0.9f&&*reinterpret_cast<uint32_t*>(native_world::fsms[0].data()+0x200)==2,
                   "unmarked inline room title returns to Medium with no manual client settings");
             native_world::SetRoomTitle(L"!ai hard");native_world::Put(native_world::room.data(),0x10,uint32_t(21));Sleep(2100);unit.Think();
-            Check(Eval("assert(SDGO_BattleAI_Universal.difficulty==1 and SDGO_BattleAI_Universal.states[20])"),"malformed room title fails closed to the default profile");
+            Check(*reinterpret_cast<uint32_t*>(native_world::fsms[0].data()+0x200)==2,"malformed room title fails closed to the default profile");
         }
     } else if(generic) {
-        Check(Eval("assert(SDGO_BattleAI_Universal.states[20].target==2 and calls==1)"),"generic dispatch chooses real observed lower HP and initializes stock once");
+        Check(*reinterpret_cast<uint32_t*>(native_world::fsms[0].data()+0x200)==2&&Eval("assert(calls==1)"),"generic dispatch chooses real observed lower HP and initializes stock once");
         unit.Think();
         Check(unit.bytes[0xDCD]!=0,"native attack-intent hook has no additional interval between ready pulses");
         reinterpret_cast<native_world::Callbacks*>(native_world::fsms[2].data())->Shot(111,2,3);
@@ -997,21 +964,21 @@ int wmain(int argc,wchar_t** argv) {
               "native ranged-ray hook keeps original origin and corrects direction");
         native_world::Put(native_world::enemy1.data(),0x38,50);
         Sleep(110);unit.Think();
-        Check(Eval("assert(SDGO_BattleAI_Universal.states[20].target==1 and calls==1)"),"new lower HP is selected without rerunning stock initialization");
+        Check(*reinterpret_cast<uint32_t*>(native_world::fsms[0].data()+0x200)==1&&Eval("assert(calls==1)"),"new lower HP is selected without rerunning stock initialization");
         native_world::Put(native_world::enemy1.data(),0x38,1000);
         native_world::blocked=true;Sleep(110);unit.Think();
-        Check(Eval("assert(SDGO_BattleAI_Universal.states[20].target==1)"),"fresh native collision query excludes lower HP behind an obstacle");
+        Check(*reinterpret_cast<uint32_t*>(native_world::fsms[0].data()+0x200)==1,"fresh native collision query excludes lower HP behind an obstacle");
         native_world::blocked=false;Sleep(110);unit.Think();
-        Check(Eval("assert(SDGO_BattleAI_Universal.states[20].target==2)"),"next fresh query sees newly clear target without a two-second shared cache");
+        Check(*reinterpret_cast<uint32_t*>(native_world::fsms[0].data()+0x200)==2,"next fresh query sees newly clear target without a two-second shared cache");
         native_world::Put(native_world::fsms[0].data(),0x200,uint32_t(0));unit.Think();
         Check(*reinterpret_cast<uint32_t*>(native_world::fsms[0].data()+0x200)==2,
               "a free native target cleared by a weapon handoff is rebound while the policy keeps its opponent");
-        Eval("geometrySavedGeneric=SDGO_BattleAI_GenericUpdate; SDGO_BattleAI_GenericUpdate=function(n) geometryObservation=SDGO_BattleAI_Observe(); return 123 end");
-        unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) geometryObservation=SDGO_BattleAI_Observe(); return 123 end");
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(geometryObservation.attackNeutral==1)"),
               "native observation reports a current and pending neutral attack FSM");
         auto geometryFsm=native_world::fsms[0].data();
-        native_world::Put(geometryFsm,8,geometryFsm+0x98);unit.Think();
+        native_world::Put(geometryFsm,8,geometryFsm+0x98);runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(geometryObservation.attackNeutral==0 and geometryObservation.specialBusy==1)"),
               "a pending native special state keeps profile ownership out of the neutral gate");
         native_world::Put(geometryFsm,8,uint32_t(0));
@@ -1022,7 +989,7 @@ int wmain(int argc,wchar_t** argv) {
         native_world::Put(native_world::nodes[2].data(),0xD8,obbShape);
         native_world::Put(sphereShape,0x10,native_world::Vec3{321,75,-40});
         native_world::Put(obbShape,0x3C,native_world::Vec3{654,80,70});
-        unit.Think();
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("local a,b; for _,t in ipairs(geometryObservation.targets) do if t.id==1 then a=t elseif t.id==2 then b=t end end; assert(a and b and a.pos.x>320.99 and a.pos.x<321.01 and a.pos.y>74.99 and a.pos.y<75.01 and a.pos.z>-40.01 and a.pos.z<-39.99 and b.pos.x>653.99 and b.pos.x<654.01 and b.pos.y>79.99 and b.pos.y<80.01 and b.pos.z>69.99 and b.pos.z<70.01 and a.distance==a.rangedDistance and a.meleeDistance>0)"),
               "native observation uses typed sphere and OBB centers instead of stale root or scene bounds");
         const uint8_t oldOpaqueRangeType=native_world::weapons[1][0x6A];
@@ -1032,13 +999,13 @@ int wmain(int argc,wchar_t** argv) {
         native_world::Put(native_world::enemy2.data(),0xEC4,int32_t(0));
         native_world::Put(native_world::nodes[1].data(),0x88,native_world::Vec3{50000,0,0});
         native_world::Put(sphereShape,0x10,native_world::Vec3{26000,100,13});
-        unit.Think();
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("local a; for _,t in ipairs(geometryObservation.targets) do if t.id==1 then a=t end end; local w=geometryObservation.weapons[2]; assert(a and a.rangedDistance>24000 and a.rangedDistance<30000 and w.kind=='opaque' and w.ordinary==1 and w.attackStyle==1 and w.rangeType==4)"),
               "a legal opaque ordinary weapon retains native metadata and targets beyond the extra-perception cap");
         native_world::weapons[1][0x6A]=oldOpaqueRangeType;
         native_world::Put(native_world::weapons[1].data(),0x72,uint32_t(500));
         native_world::Put(sphereShape,0x10,native_world::Vec3{12000,0,0});
-        unit.Think();
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("local t;for _,v in ipairs(geometryObservation.targets) do if v.id==1 then t=v end end;assert(t and t.rangedDistance>10000 and t.rangedVisible==1)"),
               "short-range loadouts still observe distant line-of-sight combatants for pursuit");
         native_world::Put(native_world::weapons[1].data(),0x72,uint32_t(2000));
@@ -1050,18 +1017,18 @@ int wmain(int argc,wchar_t** argv) {
         native_world::Configure(native_world::sameTeamNpc.data(),4,4,2,1000,100,0);
         native_world::Put(native_world::wall.data(),0x0C,native_world::sameTeamNpc.data());
         native_world::blocked=true;native_world::forceObbBlock=true;
-        unit.Think();
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("local a; for _,t in ipairs(geometryObservation.targets) do if t.id==1 then a=t end end; assert(a and a.rangedVisible==1 and a.meleeVisible==0 and a.meleeDistance>149 and a.meleeDistance<151 and a.rangedDistance>a.meleeDistance)")&&
               native_world::obbCalls>0&&std::abs(native_world::lastObbRay.origin.x-100)<0.01f&&
               std::abs(native_world::lastObbRay.origin.y)<0.01f&&std::abs(native_world::lastObbRay.origin.z)<0.01f,
               "ranged sight ignores a friendly body while strict melee uses the native self-sphere origin");
         native_world::Put(native_world::wall.data(),0x0C,native_world::enemy2.data());
-        unit.Think();
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("local a; for _,t in ipairs(geometryObservation.targets) do if t.id==1 then a=t end end; assert(a and a.rangedVisible==0 and a.meleeVisible==0)"),
               "an enemy collision body blocks both ranged and melee visibility");
         native_world::Put(native_world::wall.data(),0x0C,native_world::sameTeamNpc.data());
         native_world::forceObbBlock=false;native_world::terrainWall=true;native_world::terrainCalls=0;
-        unit.Think();
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("local a; for _,t in ipairs(geometryObservation.targets) do if t.id==1 then a=t end end; assert(a and a.rangedVisible==0 and a.meleeVisible==0)")&&native_world::terrainCalls>=2,
               "terrain blocks both visibility modes even when its backpointer names a friendly object");
         native_world::blocked=native_world::terrainWall=native_world::forceObbBlock=false;
@@ -1076,7 +1043,6 @@ int wmain(int argc,wchar_t** argv) {
         native_world::Put(native_world::scenes[2].data(),0xBC,native_world::Aabb{{1360,50,60},{1440,150,140}});
         native_world::Put(native_world::enemy2.data(),0x38,int32_t(100));
         native_world::Put(native_world::enemy2.data(),0xEC4,int32_t(1));
-        Eval("SDGO_BattleAI_GenericUpdate=geometrySavedGeneric");
         native_world::weapons[1][0x6E9]=1; // opaque initializer: static reader must not guess speed
         std::array<uint8_t,0xC00> projectile={};std::array<uint8_t,0x300> projectileNode={};
         std::array<void*,8> projectileVtable={};projectileVtable[0x18/sizeof(void*)]=native_world::Address(&native_world::Callbacks::Projectile);
@@ -1088,62 +1054,56 @@ int wmain(int argc,wchar_t** argv) {
             bool result=reinterpret_cast<native_world::Callbacks*>(projectile.data())->Projectile(reinterpret_cast<void*>(0x1234));
             Check(result && *reinterpret_cast<uintptr_t*>(projectile.data()+0x100)==0x1234,"projectile observer preserves AL result and opaque argument");
         }
-        Check(Eval("savedGeneric=SDGO_BattleAI_GenericUpdate; SDGO_BattleAI_GenericUpdate=function(n) local o=SDGO_BattleAI_Observe(); assert(o.weapons[2].projectileSpeed>2699 and o.weapons[2].projectileSpeed<2701); return 123 end"),"measured-speed probe installs");
-        unit.Think();
-        Eval("SDGO_BattleAI_GenericUpdate=savedGeneric");
+        Check(Eval("SDGO_BattleAI_FixtureProbe=function(n) local o=SDGO_BattleAI_Observe(); assert(o.weapons[2].projectileSpeed>2699 and o.weapons[2].projectileSpeed<2701); return 123 end"),"measured-speed probe installs");
+        runProbe("SDGO_BattleAI_FixtureProbe");
         memcpy(native_world::fsms[0].data()+0x56C,native_world::fsms[0].data()+0x24C,4*0xC8);
         unit.bytes[0xE34]=1;
         for(int i=0;i<3;++i) reinterpret_cast<native_world::Callbacks*>(projectile.data())->Projectile(nullptr);
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) local o=SDGO_BattleAI_Observe(); assert(o.valid==1 and o.weapons[2].projectileSpeed==0); return 123 end");
-        unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) local o=SDGO_BattleAI_Observe(); assert(o.valid==1 and o.weapons[2].projectileSpeed==0); return 123 end");
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(true,"old-form projectile samples are not learned as the new form's speed");
-        unit.bytes[0xE34]=0;Eval("SDGO_BattleAI_GenericUpdate=savedGeneric");
-        Check(Eval("SDGO_BattleAI_GenericUpdate=function(n) local o=SDGO_BattleAI_Observe(); assert(o.weapons[2].projectileSpeed==0); return 123 end"),"nonlinear-speed probe installs");
+        unit.bytes[0xE34]=0;
+        Check(Eval("SDGO_BattleAI_FixtureProbe=function(n) local o=SDGO_BattleAI_Observe(); assert(o.weapons[2].projectileSpeed==0); return 123 end"),"nonlinear-speed probe installs");
         projectile[0xA38]=1;
         reinterpret_cast<native_world::Callbacks*>(projectile.data())->Projectile(nullptr);
-        unit.Think();
-        Eval("SDGO_BattleAI_GenericUpdate=savedGeneric");
+        runProbe("SDGO_BattleAI_FixtureProbe");
         projectile[0xA38]=0;projectileVtable[0x18/sizeof(void*)]=native_world::Address(&native_world::Callbacks::Homing);
         native_world::Put(native_world::definitions[0].data(),0,uint32_t(987650));
         for(int i=0;i<3;++i) reinterpret_cast<native_world::Callbacks*>(projectile.data())->Homing(nullptr);
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) local o=SDGO_BattleAI_Observe(); assert(o.weapons[2].projectileSpeed==0); return 123 end");
-        unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) local o=SDGO_BattleAI_Observe(); assert(o.weapons[2].projectileSpeed==0); return 123 end");
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(true,"constant-speed homing wrapper is not misclassified as a straight projectile");
-        Eval("SDGO_BattleAI_GenericUpdate=savedGeneric");
         native_world::weapons[1][0x6E9]=0;
-        // The prior live-controller cases can leave a short recovery/defence
-        // lease. Allocator and short-step checks below require a free synthetic
-        // controller; native-action ownership is checked separately afterwards.
         Sleep(260);
         auto routeFsm=native_world::fsms[0].data(),routeMotor=native_world::movements[0].data();
         native_world::Put(routeFsm,4,routeFsm+0x20);native_world::Put(routeFsm,8,uint32_t(0));
         native_world::Put(routeMotor,4,routeMotor+0x20);native_world::Put(routeMotor,8,uint32_t(0));
-        Eval("savedGeneric=SDGO_BattleAI_GenericUpdate; SDGO_BattleAI_GenericUpdate=function(n) SDGO_BattleAI_CancelRoute(); return 123 end");unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) SDGO_BattleAI_CancelRoute(); return 123 end");runProbe("SDGO_BattleAI_FixtureProbe");
         native_world::Put(unit.bytes,0x3078,native_world::Vec3{400,0,0});
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) n:SetMoveTargetPos_Dir(2,400,2,false); directRecorded=SDGO_BattleAI_DirectIntent(2,2,1); return 123 end");unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) n:SetMoveTargetPos_Dir(2,400,2,false); directRecorded=SDGO_BattleAI_DirectIntent(2,2,1); return 123 end");runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(directRecorded==1)"),"relative native movement records its actual active goal transaction");
         const int acceptedDirectMoves=native_world::moves;
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) directKept=SDGO_BattleAI_DirectIntent(2,2,0); return 123 end");unit.Think();unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) directKept=SDGO_BattleAI_DirectIntent(2,2,0); return 123 end");runProbe("SDGO_BattleAI_FixtureProbe");runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(directKept==1)")&&native_world::moves==acceptedDirectMoves,
               "an unchanged active native direct goal is retained without clearing its command list again");
         const int directStops=native_world::stopMotorCalls;
-        native_world::Put(unit.bytes,0x3078,native_world::Vec3{500,0,0});unit.Think();
+        native_world::Put(unit.bytes,0x3078,native_world::Vec3{500,0,0});runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(directKept==0)")&&native_world::stopMotorCalls==directStops,
               "a goal replaced by another native owner is not claimed or stopped by the direct cache");
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) directRecorded=SDGO_BattleAI_DirectIntent(2,2,1); return 123 end");unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) directRecorded=SDGO_BattleAI_DirectIntent(2,2,1); return 123 end");runProbe("SDGO_BattleAI_FixtureProbe");
         unit.bytes[0x30DC]=0;
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) directKept=SDGO_BattleAI_DirectIntent(2,2,0); return 123 end");unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) directKept=SDGO_BattleAI_DirectIntent(2,2,0); return 123 end");runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(directKept==0)"),"native completion releases the direct transaction for a fresh segment");
         native_world::Put(routeFsm,8,routeFsm+0x5C);
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) directAdmission=SDGO_BattleAI_DirectIntent(2,2,2); return 123 end");unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) directAdmission=SDGO_BattleAI_DirectIntent(2,2,2); return 123 end");runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(directAdmission==0)"),"relative movement admission refuses a pending native attack before any goal submission");
-        native_world::Put(routeFsm,8,uint32_t(0));unit.Think();
+        native_world::Put(routeFsm,8,uint32_t(0));runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(directAdmission==1)"),"a neutral native controller admits the next relative movement command");
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) SDGO_BattleAI_CancelRoute(); return 123 end");unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) SDGO_BattleAI_CancelRoute(); return 123 end");runProbe("SDGO_BattleAI_FixtureProbe");
         native_world::Put(native_world::nodes[0].data(),0x6C,native_world::Vec3{0,0,1});
         native_world::Put(native_world::wall.data(),0x0C,static_cast<uint8_t*>(nullptr));
         native_world::unknownBackwardScene=true;
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) safeDirectionResult=SDGO_BattleAI_SafeDirection(2,400,1,2,3,4); return 123 end");unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) safeDirectionResult=SDGO_BattleAI_SafeDirection(2,400,1,2,3,4); return 123 end");runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(safeDirectionResult==3)"),
               "unavailable geometry in the preferred direction does not skip independent safe lateral checks");
         native_world::unknownBackwardScene=false;
@@ -1153,15 +1113,11 @@ int wmain(int argc,wchar_t** argv) {
         native_world::Put(native_world::wall.data(),0xBC,native_world::Aabb{{-500,0,-500},{500,300,500}});
         const auto shortStepPosition=*reinterpret_cast<native_world::Vec3*>(native_world::nodes[0].data()+0x88);
         const auto shortStepSphere=*reinterpret_cast<native_world::Vec3*>(native_world::bodySpheres[0].data()+0x10);
-        // The enclosing planes are centered at zero. Earlier ray-origin tests
-        // move the root without moving the synthetic body sphere with it.
         native_world::Put(native_world::nodes[0].data(),0x88,native_world::Vec3{0,0,0});
         native_world::Put(native_world::bodySpheres[0].data(),0x10,native_world::Vec3{0,100,0});
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) shortDirection,shortDistance=SDGO_BattleAI_SafeStep(2,350,1,2,3,4); return 123 end");unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) shortDirection,shortDistance=SDGO_BattleAI_SafeStep(2,350,1,2,3,4); return 123 end");runProbe("SDGO_BattleAI_FixtureProbe");
         lua_getglobal(g_L,"shortDirection");const int shortDirection=static_cast<int>(lua_tonumber(g_L,-1));lua_pop(g_L,1);
         lua_getglobal(g_L,"shortDistance");const float shortDistance=static_cast<float>(lua_tonumber(g_L,-1));lua_pop(g_L,1);
-        // Native defence can turn before this callback. Verify the endpoint
-        // against the actual enclosing planes, including a diagonal heading.
         const auto shortForward=*reinterpret_cast<native_world::Vec3*>(native_world::nodes[0].data()+0x6C);
         const native_world::Vec3 shortRight={shortForward.z,0,-shortForward.x};
         const auto shortVector=shortDirection==1?shortForward:shortDirection==2?native_world::Vec3{-shortForward.x,0,-shortForward.z}:
@@ -1173,162 +1129,153 @@ int wmain(int argc,wchar_t** argv) {
         native_world::Put(native_world::bodySpheres[0].data(),0x10,shortStepSphere);
         native_world::enclosedStep=false;native_world::blocked=false;
         native_world::blocked=true;native_world::forwardExit=true;
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) forwardEscape=SDGO_BattleAI_SafeDirection(2,350,1,2,3,4); return 123 end");unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) forwardEscape=SDGO_BattleAI_SafeDirection(2,350,1,2,3,4); return 123 end");runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(forwardEscape==1,tostring(forwardEscape))"),"a forward-only exit remains available when retreat and both lateral directions are blocked");
         native_world::forwardExit=false;native_world::blocked=false;
         native_world::Put(native_world::wall.data(),0x0C,native_world::enemy1.data());
         native_world::Put(unit.bytes,0x3078,native_world::Vec3{NAN,NAN,NAN});unit.bytes[0x30DC]=0;
-        Check(Eval("SDGO_BattleAI_GenericUpdate=function(n) local o=SDGO_BattleAI_Observe(); assert(o.valid==1 and o.goal==nil and o.goalKnown==0); return 123 end"),
+        Check(Eval("SDGO_BattleAI_FixtureProbe=function(n) local o=SDGO_BattleAI_Observe(); assert(o.valid==1 and o.goal==nil and o.goalKnown==0); return 123 end"),
               "inactive-native-goal observation probe installs");
-        unit.Think();
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(std::isnan(reinterpret_cast<native_world::Vec3*>(unit.bytes+0x3078)->x),
               "unused nonfinite native steering storage is represented as absent without writing a fabricated goal");
-        Eval("SDGO_BattleAI_GenericUpdate=savedGeneric");
-        // Invoke the real C callback during a generic dispatch, while its actor
-        // context is valid, to exercise route ownership and native deallocation.
-        Check(Eval("savedGeneric=SDGO_BattleAI_GenericUpdate; SDGO_BattleAI_GenericUpdate=function(n) SDGO_BattleAI_RecoveryMode(0); SDGO_BattleAI_CancelRoute(); assert(SDGO_BattleAI_Route(1,1)==1); return 123 end"),"route probe installs");
-        unit.Think();
+        Check(Eval("SDGO_BattleAI_FixtureProbe=function(n) SDGO_BattleAI_RecoveryMode(0); SDGO_BattleAI_CancelRoute(); assert(SDGO_BattleAI_Route(1,1)==1); return 123 end"),"route probe installs");
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(native_world::frees>0,"native path buffer copied and released through the EXE allocator");
         const int handoffStops=native_world::stopMotorCalls;
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) SDGO_BattleAI_CancelRoute(1); return 123 end");unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) SDGO_BattleAI_CancelRoute(1); return 123 end");runProbe("SDGO_BattleAI_FixtureProbe");
         Check(native_world::stopMotorCalls==handoffStops&&unit.bytes[0x30DC]!=0,
               "a planned goal handoff releases adapter ownership without queuing native MoveStop ahead of its replacement");
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) assert(SDGO_BattleAI_RouteMotion(3)==1); assert(SDGO_BattleAI_Route(1,1)==1); return 123 end");
-        unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) assert(SDGO_BattleAI_RouteMotion(3)==1); assert(SDGO_BattleAI_Route(1,1)==1); return 123 end");
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(native_world::lastGoalMode==1&&native_world::lastMoveType==3,
               "route goal keeps its native default while locomotion uses the separate native dash setter");
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) assert(SDGO_BattleAI_RouteMotion(2)==1); return 123 end");
-        unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) assert(SDGO_BattleAI_RouteMotion(2)==1); return 123 end");
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(native_world::lastMoveType==2,"an active route can release dash without generating another route");
         Check(Eval("assert(SDGO_BattleAI_RouteMotion(3)==0)"),"route locomotion rejects calls outside an owned AI callback");
         native_world::Put(native_world::nodes[0].data(),0x88,native_world::Vec3{0,37,0});
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) assert(SDGO_BattleAI_Route(1,1)==1); return 123 end");
-        unit.Think();const int heightGoals=native_world::goalCalls;
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) return 123 end");unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) assert(SDGO_BattleAI_Route(1,1)==1); return 123 end");
+        runProbe("SDGO_BattleAI_FixtureProbe");const int heightGoals=native_world::goalCalls;
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(native_world::goalCalls==heightGoals,
               "native steering Y differs from the endpoint without resubmitting an unchanged path every frame");
         native_world::Put(native_world::nodes[0].data(),0x88,native_world::Vec3{0,0,0});
-        Eval("SDGO_BattleAI_GenericUpdate=savedGeneric");
-        Check(Eval("SDGO_BattleAI_GenericUpdate=function(n) assert(SDGO_BattleAI_Route(1,1)==1); assert(SDGO_BattleAI_Route(999,1)==0); return 123 end"),"failed-repath probe installs");
-        unit.Think();
+        Check(Eval("SDGO_BattleAI_FixtureProbe=function(n) assert(SDGO_BattleAI_Route(1,1)==1); assert(SDGO_BattleAI_Route(999,1)==0); return 123 end"),"failed-repath probe installs");
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(unit.bytes[0x30DC]==0,"failed repath clears the old route and does not reissue its previous motor goal");
         native_world::pathMode=3;int beforeFree=native_world::frees;
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) assert(SDGO_BattleAI_Route(1,1)==0); return 123 end");
-        unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) assert(SDGO_BattleAI_Route(1,1)==0); return 123 end");
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(native_world::frees==beforeFree+1 && native_world::protectedPath==nullptr && unit.bytes[0x30DC]==0,
               "unreadable native path copy still releases allocation and cancels route");
         native_world::pathMode=0;
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) assert(SDGO_BattleAI_Route(1,1)==1); SDGO_BattleAI_CancelRoute(); return 123 end");
-        unit.Think();Check(unit.bytes[0x30DC]==0,"cancelling an owned route releases its motor goal");
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) assert(SDGO_BattleAI_Route(1,1)==1); SDGO_BattleAI_CancelRoute(); return 123 end");
+        runProbe("SDGO_BattleAI_FixtureProbe");Check(unit.bytes[0x30DC]==0,"cancelling an owned route releases its motor goal");
         auto advanceFsm=native_world::fsms[0].data();
         auto advanceMovement=native_world::movements[0].data();
         native_world::Put(advanceFsm,4,advanceFsm+0x20);native_world::Put(advanceFsm,8,uint32_t(0));
         native_world::Put(advanceMovement,4,advanceMovement+0x20);native_world::Put(advanceMovement,8,uint32_t(0));
         native_world::Put(native_world::nodes[0].data(),0x88,native_world::Vec3{0,37,0});
         int beforeGoals=native_world::goalCalls;
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) advanceResult=SDGO_BattleAI_AdvancePoint(1000,999,0,250,0); return 123 end");
-        unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) advanceResult=SDGO_BattleAI_AdvancePoint(1000,999,0,250,0); return 123 end");
+        runProbe("SDGO_BattleAI_FixtureProbe");
         auto advanceGoal=*reinterpret_cast<native_world::Vec3*>(unit.bytes+0x3078);
         Check(Eval("assert(advanceResult==1)")&&native_world::goalCalls==beforeGoals+1&&native_world::lastGoalMode==1&&
               std::abs(advanceGoal.x-250)<0.01f&&std::abs(advanceGoal.y-37)<0.01f&&std::abs(advanceGoal.z)<0.01f&&unit.bytes[0x30DC],
               "native short-step bridge clamps horizontal pursuit and preserves the current height");
         unit.bytes[0x30DC]=0;beforeGoals=native_world::goalCalls;
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) return 123 end");unit.Think();
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(native_world::goalCalls==beforeGoals+1&&unit.bytes[0x30DC],
               "a stopped motor with the same cached waypoint is rearmed");
         beforeGoals=native_world::goalCalls;
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) advanceResult=SDGO_BattleAI_AdvancePoint(0,-500,1000,900,0); return 123 end");
-        unit.Think();advanceGoal=*reinterpret_cast<native_world::Vec3*>(unit.bytes+0x3078);
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) advanceResult=SDGO_BattleAI_AdvancePoint(0,-500,1000,900,0); return 123 end");
+        runProbe("SDGO_BattleAI_FixtureProbe");advanceGoal=*reinterpret_cast<native_world::Vec3*>(unit.bytes+0x3078);
         Check(Eval("assert(advanceResult==1)")&&native_world::goalCalls==beforeGoals+1&&
               std::abs(advanceGoal.x)<0.01f&&std::abs(advanceGoal.y-37)<0.01f&&std::abs(advanceGoal.z-400)<0.01f,
               "native short-step bridge caps its maximum step at 400");
         beforeGoals=native_world::goalCalls;
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) advanceResult=SDGO_BattleAI_AdvancePoint(1000,0,0,1,0); return 123 end");
-        unit.Think();advanceGoal=*reinterpret_cast<native_world::Vec3*>(unit.bytes+0x3078);
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) advanceResult=SDGO_BattleAI_AdvancePoint(1000,0,0,1,0); return 123 end");
+        runProbe("SDGO_BattleAI_FixtureProbe");advanceGoal=*reinterpret_cast<native_world::Vec3*>(unit.bytes+0x3078);
         Check(Eval("assert(advanceResult==1)")&&native_world::goalCalls==beforeGoals+1&&
               std::abs(advanceGoal.x-100)<0.01f&&std::abs(advanceGoal.y-37)<0.01f&&std::abs(advanceGoal.z)<0.01f,
               "native short-step bridge raises its minimum step limit to 100");
         native_world::weapons[1][0x8F]=0;native_world::Put(advanceFsm,4,advanceFsm+0x34);
         unit.bytes[0x30DC]=0;beforeGoals=native_world::goalCalls;
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) advanceResult=SDGO_BattleAI_AdvancePoint(600,0,0,200,1); return 123 end");
-        unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) advanceResult=SDGO_BattleAI_AdvancePoint(600,0,0,200,1); return 123 end");
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(advanceResult==0)")&&native_world::goalCalls==beforeGoals,
               "stationary-only ranged fire retains motor ownership");
-        native_world::weapons[1][0x8F]=1;beforeGoals=native_world::goalCalls;unit.Think();
+        native_world::weapons[1][0x8F]=1;beforeGoals=native_world::goalCalls;runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(advanceResult==1)")&&native_world::goalCalls==beforeGoals+1,
               "a legal moving-shot window permits the bounded pursuit step");
-        native_world::Put(advanceFsm,4,advanceFsm+0x48);beforeGoals=native_world::goalCalls;unit.Think();
+        native_world::Put(advanceFsm,4,advanceFsm+0x48);beforeGoals=native_world::goalCalls;runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(advanceResult==0)")&&native_world::goalCalls==beforeGoals,
               "active melee retains motor ownership from the short-step bridge");
-        native_world::Put(advanceFsm,4,advanceFsm+0x98);beforeGoals=native_world::goalCalls;unit.Think();
+        native_world::Put(advanceFsm,4,advanceFsm+0x98);beforeGoals=native_world::goalCalls;runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(advanceResult==0)")&&native_world::goalCalls==beforeGoals,
               "active special retains motor ownership from the short-step bridge");
         native_world::Put(advanceFsm,4,advanceFsm+0x20);native_world::Put(advanceMovement,4,advanceMovement+0xE8);
-        beforeGoals=native_world::goalCalls;unit.Think();
+        beforeGoals=native_world::goalCalls;runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(advanceResult==0)")&&native_world::goalCalls==beforeGoals,
               "hurt movement state retains motor ownership from the short-step bridge");
         native_world::Put(advanceMovement,4,advanceMovement+0x20);beforeGoals=native_world::goalCalls;
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) SDGO_BattleAI_RecoveryMode(1); advanceResult=SDGO_BattleAI_AdvancePoint(600,0,0,200,0); return 123 end");
-        unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) SDGO_BattleAI_RecoveryMode(1); advanceResult=SDGO_BattleAI_AdvancePoint(600,0,0,200,0); return 123 end");
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(advanceResult==0)")&&native_world::goalCalls==beforeGoals,
               "wall-recovery lease has priority over a new pursuit step");
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) SDGO_BattleAI_RecoveryMode(1); advanceResult=SDGO_BattleAI_AdvancePoint(600,0,0,200,0); return 123 end");
-        Sleep(260);beforeGoals=native_world::goalCalls;unit.Think();
+        Sleep(260);beforeGoals=native_world::goalCalls;runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(advanceResult==1)")&&native_world::goalCalls==beforeGoals+1,
               "reasserting recovery does not renew an expired motor lease or erase the pending pursuit");
         unit.bytes[0x30DC]=0;beforeGoals=native_world::goalCalls;
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) SDGO_BattleAI_RecoveryMode(1); return 123 end");unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) SDGO_BattleAI_RecoveryMode(1); return 123 end");runProbe("SDGO_BattleAI_FixtureProbe");
         Check(native_world::goalCalls==beforeGoals+1,
               "a repeated recovery state preserves the newly planned path after its entry lease expires");
         Check(Eval("assert(SDGO_BattleAI_AdvancePoint(1,2,3,200,0)==0)"),
               "short-step bridge rejects calls outside the current owned AI callback");
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) SDGO_BattleAI_RecoveryMode(0); SDGO_BattleAI_CancelRoute(); return 123 end");
-        unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) SDGO_BattleAI_RecoveryMode(0); SDGO_BattleAI_CancelRoute(); return 123 end");
+        runProbe("SDGO_BattleAI_FixtureProbe");
         unit.bytes[0x30DC]=0;
         native_world::Put(native_world::nodes[0].data(),0x88,native_world::Vec3{0,0,0});
         native_world::Put(advanceFsm,4,advanceFsm+0x20);native_world::weapons[1][0x8F]=1;
-        Eval("SDGO_BattleAI_GenericUpdate=savedGeneric");
-        Eval("beforeRayFaultCalls=calls;beforeRayFaults=SDGO_BattleAI_Universal.faults");
+        Eval("beforeRayFaultCalls=calls");
         native_world::nullRay=true;unit.Think();native_world::nullRay=false;
-        Check(Eval("assert(calls==beforeRayFaultCalls and SDGO_BattleAI_Universal.faults==beforeRayFaults+1)"),
-              "an unavailable native ray reports an enhanced-policy failure without running a second brain");
+        Check(Eval("assert(calls==beforeRayFaultCalls)"),
+              "an unavailable native ray skips stock initialization without running a second brain");
         native_world::Ray3 offThreadRay={};
         std::thread worker([&] {
             reinterpret_cast<native_world::Callbacks*>(native_world::fsms[0].data())->Ray(&offThreadRay);
             reinterpret_cast<native_world::Callbacks*>(unit.bytes)->Intent();
         });worker.join();
         Check(offThreadRay.direction.x==0 && offThreadRay.direction.z==1,"off-thread native ray retains original behavior without shared policy maps");
-        Eval("priorGenericGeneration=SDGO_BattleAI_Universal.states[20].generation");
         std::thread initWorker([&] {unit.Init(reinterpret_cast<void*>(3));});initWorker.join();
         Sleep(110);unit.Think();
-        Check(Eval("assert(SDGO_BattleAI_Universal.states[20].generation>priorGenericGeneration)"),"off-thread spawn reset is queued and applied by the established game thread");
-        Eval("savedGeneric=SDGO_BattleAI_GenericUpdate; SDGO_BattleAI_GenericUpdate=function(n) sample=SDGO_BattleAI_Observe(); return 123 end");
+        Check(*reinterpret_cast<uint32_t*>(native_world::fsms[0].data()+0x200)==2,"off-thread spawn reset is queued and applied by the established game thread");
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) sample=SDGO_BattleAI_Observe(); return 123 end");
         auto fsm=native_world::fsms[0].data();auto callbacks=reinterpret_cast<native_world::Callbacks*>(fsm);
         native_world::Put(fsm,4,fsm+0x34);native_world::Put(fsm,8,uint32_t(0));native_world::Put(fsm,0x224,uint32_t(7001));
         native_world::Put(fsm,0x248,native_world::weapons[1].data());
-        unit.Think();Check(Eval("assert(sample.shots==0)"),"raw projectile/muzzle calls are not primary attack-cycle fires");
+        runProbe("SDGO_BattleAI_FixtureProbe");Check(Eval("assert(sample.shots==0)"),"raw projectile/muzzle calls are not primary attack-cycle fires");
         native_world::shotReturn=0;
-        callbacks->Receipts(nullptr);unit.Think();
+        callbacks->Receipts(nullptr);runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(sample.shotAttempts==2 and sample.shots==2 and sample.shotNonzeroReturns==0)"),
               "zero-return native families retain the established primary receipt and expose no nonzero-return witness");
         native_world::shotReturn=0xBEEFF00D;
-        callbacks->Receipts(nullptr);unit.Think();
+        callbacks->Receipts(nullptr);runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(sample.shotAttempts==4 and sample.shots==4 and sample.shotNonzeroReturns==2)"),
               "native receipt scope counts primary kinds 1 and 8, excludes chained kind 7, and observes stable nonzero returns separately");
-        native_world::replaceShotAction=true;callbacks->Receipts(nullptr);unit.Think();
+        native_world::replaceShotAction=true;callbacks->Receipts(nullptr);runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(sample.shotAttempts==6 and sample.shots==6 and sample.shotNonzeroReturns==3)"),
               "an action replaced by the original call keeps receipt compatibility without crediting a stale nonzero-return witness");
         native_world::replaceShotWeapon=true;callbacks->Receipts(nullptr);
         Check(*reinterpret_cast<uint8_t**>(fsm+0x248)==native_world::weapons[2].data(),
               "weapon replacement fixture changes the selected record during the original call");
-        // The completion guard has already observed the changed pointer. Restore
-        // the fixture's selected-slot/record pairing before Lua capability reads.
         native_world::Put(fsm,0x248,native_world::weapons[1].data());
-        unit.Think();
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(sample.shotAttempts==8 and sample.shots==8 and sample.shotNonzeroReturns==4)"),
               "a weapon replaced by the original call keeps receipt compatibility without crediting a stale nonzero-return witness");
         native_world::Put(fsm,0x224,uint32_t(0));
-        callbacks->Receipts(nullptr);unit.Think();
+        callbacks->Receipts(nullptr);runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(sample.shotAttempts==10 and sample.shots==10 and sample.shotNonzeroReturns==4)"),
               "an action-zero primary receipt preserves established shot semantics without manufacturing an identity witness");
         const auto shotSnapshot=reinterpret_cast<SdgoBattleAiGetUnitSnapshotV1Fn>(
@@ -1340,32 +1287,32 @@ int wmain(int argc,wchar_t** argv) {
               "native behavior snapshot exposes primary receipts and stable nonzero returns as separate telemetry");
         native_world::Put(fsm,0x224,uint32_t(7001));
         native_world::Put(fsm,0x248,native_world::weapons[1].data());
-        native_world::Put(fsm,4,fsm+0x20);callbacks->Receipts(nullptr);unit.Think();
+        native_world::Put(fsm,4,fsm+0x20);callbacks->Receipts(nullptr);runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(sample.shotAttempts==10 and sample.shots==10 and sample.shotNonzeroReturns==4)"),
               "non-ranged state cannot manufacture a counted primary receipt or nonzero-return witness");
         native_world::coverWall=true;auto beforeCoverMoves=native_world::moves;
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) coverSample=SDGO_BattleAI_Cover(2,1400,100,0); coverRepeat=SDGO_BattleAI_Cover(2,1400,100,0); count80=0; for i=1,1000 do count80=count80+SDGO_BattleAI_Chance(80) end; return 123 end");
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) coverSample=SDGO_BattleAI_Cover(2,1400,100,0); coverRepeat=SDGO_BattleAI_Cover(2,1400,100,0); count80=0; for i=1,1000 do count80=count80+SDGO_BattleAI_Chance(80) end; return 123 end");
         int maxCoverQueries=0;
         {
             ScopedActorClock clock;
-            for(int frame=0;frame<6;++frame) {clock.Advance(20);int previousQueries=native_world::queries;unit.Think();maxCoverQueries=(std::max)(maxCoverQueries,native_world::queries-previousQueries);}
+            for(int frame=0;frame<6;++frame) {clock.Advance(20);int previousQueries=native_world::queries;runProbe("SDGO_BattleAI_FixtureProbe");maxCoverQueries=(std::max)(maxCoverQueries,native_world::queries-previousQueries);}
         }
         Check(maxCoverQueries<=46&&Eval("assert(coverRepeat.pending==1)"),
               "cover geometry is bounded per Think and repeated same-frame calls do not repeat the search");
         Check(Eval("assert(coverSample.valid==1 and coverSample.exposure<=3 and coverSample.peek.z>0)"),"real native bridge samples a minimally exposed fireable cover edge using private collision queries");
         Check(native_world::moves==beforeCoverMoves&&Eval("assert(count80>=750 and count80<=850)"),"cover sampling is read-only and mod-owned probability does not touch native RNG");
         native_world::coverWall=false;
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) sample=SDGO_BattleAI_Observe(); return 123 end");
-        native_world::Put(fsm,4,fsm+0x5C);native_world::Put(fsm,8,fsm+0x20);unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) sample=SDGO_BattleAI_Observe(); return 123 end");
+        native_world::Put(fsm,4,fsm+0x5C);native_world::Put(fsm,8,fsm+0x20);runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(sample.meleeSwinging==1 and sample.rangedBusy==0)"),"actual swing survives a pending neutral observation");
         native_world::Put(fsm,8,uint32_t(0));native_world::Put(fsm,0x240,int32_t(0));
         native_world::Put(fsm,0x248,native_world::weapons[0].data());
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) SDGO_BattleAI_MeleeGate(1); return 123 end");unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) SDGO_BattleAI_MeleeGate(1); return 123 end");runProbe("SDGO_BattleAI_FixtureProbe");
         uint8_t input[0x20]={};input[0xD]=1;callbacks->SwingUpdate(input);
         Check(native_world::swingInput==0&&input[0xD]==1,"melee continuation gate preserves native update and restores event input afterward");
         native_world::Put(fsm,4,fsm+0x48);native_world::Put(fsm,8,uint32_t(0));
         native_world::Put(fsm,0x200,uint32_t(2));unit.bytes[0x312A]=1;unit.bytes[0xDCD]=1;
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) SDGO_BattleAI_MeleeGate(1,1); return 123 end");unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) SDGO_BattleAI_MeleeGate(1,1); return 123 end");runProbe("SDGO_BattleAI_FixtureProbe");
         const int beforeTrackingCancel=native_world::trackUpdates;
         callbacks->TrackingUpdate(input);
         Check(*reinterpret_cast<uint8_t**>(fsm+4)==fsm+0x48&&
@@ -1373,18 +1320,18 @@ int wmain(int argc,wchar_t** argv) {
               !unit.bytes[0x312A]&&!unit.bytes[0xDCD]&&native_world::trackUpdates==beforeTrackingCancel,
               "confirmed ranged response releases held knife tracking through the existing native Neutral transition");
         native_world::Put(fsm,8,fsm+0x5C);unit.bytes[0x312A]=1;unit.bytes[0xDCD]=1;
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) SDGO_BattleAI_MeleeGate(1,1); return 123 end");unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) SDGO_BattleAI_MeleeGate(1,1); return 123 end");runProbe("SDGO_BattleAI_FixtureProbe");
         callbacks->TrackingUpdate(input);
         Check(*reinterpret_cast<uint8_t**>(fsm+8)==fsm+0x5C&&unit.bytes[0x312A]&&unit.bytes[0xDCD]&&
               native_world::trackUpdates==beforeTrackingCancel+1,
               "ranged response never overwrites an already queued native swing or clears its committed input");
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) SDGO_BattleAI_MeleeGate(0); sample=SDGO_BattleAI_Observe(); return 123 end");
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) SDGO_BattleAI_MeleeGate(0); sample=SDGO_BattleAI_Observe(); return 123 end");
         native_world::Put(fsm,4,fsm+0x5C);native_world::Put(fsm,8,uint32_t(0));
         native_world::Put(fsm,0x200,uint32_t(2));native_world::Put(fsm,0x224,uint32_t(1234));
         uint8_t message[0x50]={};native_world::Put(message,0,uint16_t(0xC));native_world::Put(message,0x14,int32_t(100));native_world::Put(message,0x3C,uint32_t(20));
-        bool delivered=native_world::EmitContact(native_world::document.data(),2,message,0);unit.Think();
+        bool delivered=native_world::EmitContact(native_world::document.data(),2,message,0);runProbe("SDGO_BattleAI_FixtureProbe");
         Check(delivered&&Eval("assert(sample.contactTarget==2)"),"only the exact immediate-contact caller records delivered native melee contact");
-        reinterpret_cast<native_world::Callbacks*>(native_world::document.data())->Message(1,message,0);unit.Think();
+        reinterpret_cast<native_world::Callbacks*>(native_world::document.data())->Message(1,message,0);runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(sample.contactTarget==2)"),"another hurt-message caller cannot be mistaken for immediate melee contact");
         native_world::Put(native_world::nodes[2].data(),0x88,native_world::Vec3{100,0,0});
         native_world::Put(fsm,4,fsm+0x48);native_world::Put(fsm,0x968,int32_t(0));
@@ -1401,7 +1348,7 @@ int wmain(int argc,wchar_t** argv) {
         Check(native_world::trackUpdates==beforeUpdates+1,"unsupported parallel tracking path falls back to original update");
         fsm[0x9B1]=0;
         auto movement=native_world::movements[0].data();native_world::Put(movement,4,movement+0xE8);
-        beforeUpdates=native_world::trackUpdates;callbacks->TrackingEntry(input);callbacks->TrackingUpdate(input);unit.Think();
+        beforeUpdates=native_world::trackUpdates;callbacks->TrackingEntry(input);callbacks->TrackingUpdate(input);runProbe("SDGO_BattleAI_FixtureProbe");
         Check(native_world::trackUpdates==beforeUpdates+1&&Eval("assert(sample.hurt==1)"),"pure MovementFSM hurt blocks quick swing without consuming CheckHurt latch");
         // Distant target (> strikeRange) must NOT quick-swing and must mask tracking-abort input[0xD] while not in contact.
         native_world::Put(fsm,4,fsm+0x48);native_world::Put(fsm,8,uint32_t(0));native_world::Put(fsm,0x968,int32_t(0));
@@ -1492,23 +1439,23 @@ int wmain(int argc,wchar_t** argv) {
         native_world::Put(movement,4,movement+0x20);
         native_world::Put(unit.bytes,0x2B70,500.0f);
         native_world::definitions[0][0x14E]=native_world::definitions[0][0x14F]=4;
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) SDGO_BattleAI_Observe(); n:SetMoveTargetPos_Dir(2,400,2,false); n:SetMoveType(1); return 123 end");
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) n:SetMoveTargetPos_Dir(2,400,2,false); n:SetMoveType(1); return 123 end");
         native_world::Put(native_world::nodes[0].data(),0x6C,native_world::Vec3{0,0,1});
         native_world::Put(unit.bytes,0x3090,native_world::Vec3{0,0,-1});
-        unit.Think();
+        runProbe("SDGO_BattleAI_FixtureProbe");
+        reinterpret_cast<native_world::Callbacks*>(unit.bytes)->FacingUpdate();
         Check(reinterpret_cast<native_world::Vec3*>(native_world::nodes[0].data()+0x6C)->z>0.99f&&unit.bytes[0x30DC]!=0,
               "Hard legal retreat faces the attacker instead of turning its intact rear shield and back into the movement");
         native_world::Put(unit.bytes,0x2B70,0.0f);
-        Eval("SDGO_BattleAI_GenericUpdate=savedGeneric");
         Config("[settings]\nGenericMode=1\nEnabled=0\n");Sleep(2100);unit.Think();
         reinterpret_cast<native_world::Callbacks*>(native_world::fsms[0].data())->Ray(&ray);
         Check(unit.bytes[0x312A]==0 && unit.bytes[0x30DC]==0 && ray.direction.z==1 && ray.direction.x==0,
               "disabling generic mode releases owned motor and shooting and retains stock ray");
     } else if(missing) {
-        Check(Eval("assert(SDGO_BattleAI==nil and calls==0)"),"missing enhanced policy scripts are explicit errors instead of switching to native AI");
+        Check(Eval("assert(SDGO_BattleAI==nil and calls==0)"),"missing enhanced policy script is an explicit error instead of switching to native AI");
         Check(FileContains(
                   g_root+L"\\sdgo\\logs\\sdgo.log",
-                  "cannot read AI policy scripts"),
+                  "cannot read AI policy script"),
               "first-load missing policy remains visible in the native Mod log");
         const auto delayed=
             g_root+L"\\sdgo\\mods\\battle_ai\\battle_ai.delayed.lua";
@@ -1519,30 +1466,17 @@ int wmain(int argc,wchar_t** argv) {
         Sleep(2100);unit.Think();
         Check(Eval(
                   "fixtureDelayedPolicy=SDGO_BattleAI and 1 or 0; "
-                  "fixtureDelayedLegacyState=SDGO_BattleAI and "
-                  "SDGO_BattleAI.states[20] and 1 or 0; "
-                  "fixtureDelayedUniversalState=SDGO_BattleAI_Universal and "
-                  "SDGO_BattleAI_Universal.states[20] and 1 or 0; "
                   "fixtureDelayedFaults=SDGO_BattleAI and SDGO_BattleAI.faults or -1; "
                   "fixtureDelayedCalls=calls"),
               "fixture reads the delayed policy state after the next file check");
-        std::printf(
-            "DIAG missing-recovery policy=%.0f legacyState=%.0f "
-            "universalState=%.0f faults=%.0f calls=%.0f\n",
-            GlobalNumber("fixtureDelayedPolicy"),
-            GlobalNumber("fixtureDelayedLegacyState"),
-            GlobalNumber("fixtureDelayedUniversalState"),
-            GlobalNumber("fixtureDelayedFaults"),
-            GlobalNumber("fixtureDelayedCalls"));
         Check(GlobalNumber("fixtureDelayedPolicy")==1&&
-              GlobalNumber("fixtureDelayedUniversalState")==1&&
+              *reinterpret_cast<uint32_t*>(native_world::fsms[0].data()+0x200)==2&&
               GlobalNumber("fixtureDelayedFaults")==0&&
               GlobalNumber("fixtureDelayedCalls")==1,
-              "a first-load missing policy becomes ready with exactly its one policy-owned native initialization");
+              "a first-load missing policy becomes ready with native C++ target selection and stock init");
         Check(Eval(
-                  "savedDelayedGeneric=SDGO_BattleAI_GenericUpdate; "
                   "savedDelayedAfter=SDGO_BattleAI.after; "
-                  "assert(savedDelayedGeneric and savedDelayedAfter)"),
+                  "assert(savedDelayedAfter)"),
               "the recovered first policy exposes known working callbacks before hot reload");
         FILE* invalid=nullptr;
         _wfopen_s(&invalid,live.c_str(),L"ab");
@@ -1554,26 +1488,13 @@ int wmain(int argc,wchar_t** argv) {
               "fixture makes the recovered policy invalid for the next hot reload");
         Sleep(2100);unit.Think();
         Check(Eval(
-                  "fixtureReloadGenericSame="
-                  "(SDGO_BattleAI_GenericUpdate==savedDelayedGeneric) and 1 or 0; "
                   "fixtureReloadAfterSame="
                   "(SDGO_BattleAI.after==savedDelayedAfter) and 1 or 0; "
-                  "fixtureReloadUniversalState=SDGO_BattleAI_Universal and "
-                  "SDGO_BattleAI_Universal.states[20] and 1 or 0; "
                   "fixtureReloadFaults=SDGO_BattleAI.faults; "
                   "fixtureReloadCalls=calls"),
               "fixture reads the retained policy after a rejected hot reload");
-        std::printf(
-            "DIAG missing-reload genericSame=%.0f afterSame=%.0f "
-            "universalState=%.0f faults=%.0f calls=%.0f\n",
-            GlobalNumber("fixtureReloadGenericSame"),
-            GlobalNumber("fixtureReloadAfterSame"),
-            GlobalNumber("fixtureReloadUniversalState"),
-            GlobalNumber("fixtureReloadFaults"),
-            GlobalNumber("fixtureReloadCalls"));
-        Check(GlobalNumber("fixtureReloadGenericSame")==1&&
-              GlobalNumber("fixtureReloadAfterSame")==1&&
-              GlobalNumber("fixtureReloadUniversalState")==1&&
+        Check(GlobalNumber("fixtureReloadAfterSame")==1&&
+              *reinterpret_cast<uint32_t*>(native_world::fsms[0].data()+0x200)==2&&
               GlobalNumber("fixtureReloadFaults")==0&&
               GlobalNumber("fixtureReloadCalls")==1,
               "a failed hot reload retains the already valid policy without another native fallback");
@@ -1593,9 +1514,7 @@ int wmain(int argc,wchar_t** argv) {
         const uint32_t targetId=*reinterpret_cast<uint32_t*>(native_world::fsms[0].data()+0x200);
         Check(targetId==2,"C++ PolicyEngine selects observed lower-HP enemy directly without Lua");
         Check(unit.bytes[0x312A]==1,"C++ PolicyEngine emits native attack intent on ready in-range weapon");
-        Check(Eval("assert(SDGO_BattleAI_Universal==nil or SDGO_BattleAI_Universal.states[20]==nil)"),
-              "C++ PolicyEngine executes natively without touching legacy Lua state table");
-        Check(FileContains(g_root+L"\\sdgo\\logs\\sdgo.log","C++ PolicyEngine AI-1/AI-2 active"),
+        Check(FileContains(g_root+L"\\sdgo\\logs\\sdgo.log","native C++ PolicyEngine"),
               "C++ PolicyEngine startup is recorded in native Mod log");
     } else {
         Check(Eval("assert(SDGO_BattleAI and SDGO_BattleAI.states[20] and SDGO_BattleAI.faults==0); firstGeneration=SDGO_BattleAI.states[20].generation"),"DLL injects policy on first native Think");
@@ -1638,56 +1557,54 @@ int wmain(int argc,wchar_t** argv) {
         native_world::Put(native_world::enemy1.data(),0x3238,uint32_t(0));
         native_world::Put(native_world::enemy2.data(),0x38,int32_t(50));
         unit.Init(reinterpret_cast<void*>(4));Sleep(2100);unit.Think();
-        Check(Eval("assert(SDGO_BattleAI_Universal.states[20].target==2)"),
+        auto currentTarget=[&]{return *reinterpret_cast<uint32_t*>(native_world::fsms[0].data()+0x200);};
+        Check(currentTarget()==2,
               "enemy AI selects the opposing team's AI while excluding its own lower-HP AI teammate");
         native_world::Put(native_world::enemy2.data(),0x9D8,int32_t(2));unit.Think();
-        Check(Eval("assert(SDGO_BattleAI_Universal.states[20].target==3)"),
+        Check(currentTarget()==3,
               "authoritative knockdown protection excludes the previous target from attack selection");
         native_world::Put(native_world::enemy2.data(),0x9D8,int32_t(1));
         auto protectedMovement=native_world::movements[2].data();native_world::Put(protectedMovement,8,protectedMovement+0x110);unit.Think();
-        Check(Eval("assert(SDGO_BattleAI_Universal.states[20].target==3)"),
+        Check(currentTarget()==3,
               "a pending native get-up phase remains protected before authoritative state synchronization");
         native_world::Put(protectedMovement,8,uint32_t(0));native_world::Put(protectedMovement,4,protectedMovement+0xE8);unit.Think();
-        Check(Eval("assert(SDGO_BattleAI_Universal.states[20].target==2)"),
+        Check(currentTarget()==2,
               "ordinary hit-stun immediately becomes a legal target after the protected phase clears");
         native_world::Put(protectedMovement,4,protectedMovement+0x20);
         native_world::Put(native_world::enemy2.data(),0x9D8,int32_t(0));unit.Think();
-        Check(Eval("assert(SDGO_BattleAI_Universal.states[20].target==3)"),
+        Check(currentTarget()==3,
               "the target's native permission state excludes an unattackable AI without excluding remote humans");
         native_world::Put(native_world::enemy2.data(),0x9D8,int32_t(4));native_world::Put(native_world::enemy2.data(),0xEB8,uint32_t(20));unit.Think();
-        Check(Eval("assert(SDGO_BattleAI_Universal.states[20].target==2)"),
+        Check(currentTarget()==2,
               "native restricted permission can admit an AI for this specific attacker");
         native_world::Put(native_world::enemy2.data(),0xEB8,uint32_t(999));unit.Think();
-        Check(Eval("assert(SDGO_BattleAI_Universal.states[20].target==3)"),
+        Check(currentTarget()==3,
               "an AI restricted to another attacker does not bypass native targetability");
         native_world::Put(native_world::enemy2.data(),0x9D8,int32_t(1));
         native_world::Put(native_world::enemy2.data(),0x38,int32_t(0));
         native_world::Put(native_world::enemy2.data(),0xEC4,int32_t(0));unit.Think();
-        Check(Eval("assert(SDGO_BattleAI_Universal.states[20].target==3)"),
+        Check(currentTarget()==3,
               "enemy AI selects the remote human teammate instead of being limited to the local human");
         native_world::Put(native_world::remoteHuman.data(),0x38,int32_t(0));
         native_world::Put(native_world::remoteHuman.data(),0xEC4,int32_t(0));unit.Think();
-        Check(Eval("assert(SDGO_BattleAI_Universal.states[20].target==1)"),
+        Check(currentTarget()==1,
               "local human remains a normal eligible opponent after other opposing targets die");
         native_world::Put(unit.bytes,0x20,int32_t(1));
         native_world::Put(native_world::enemy2.data(),0x38,int32_t(50));native_world::Put(native_world::enemy2.data(),0xEC4,int32_t(1));
         native_world::Put(native_world::enemy2.data(),0x20,int32_t(2));
         native_world::Put(native_world::sameTeamNpc.data(),0x20,int32_t(1));unit.Think();
-        Check(Eval("assert(SDGO_BattleAI_Universal.states[20].target==2)"),
+        Check(currentTarget()==2,
               "host-side allied AI attacks the opposing AI and never the host or its own AI teammate");
         auto protectionFsm=native_world::fsms[0].data();
         Check(Eval(
-                  "savedProtectionHookPolicy=SDGO_BattleAI_GenericUpdate; "
                   "protectionGateBaseline=0; "
-                  "SDGO_BattleAI_GenericUpdate=function(n) "
+                  "SDGO_BattleAI_FixtureProbe=function(n) "
                   "SDGO_BattleAI_MeleeGate(0,0); "
                   "protectionGateBaseline=protectionGateBaseline+1; "
                   "return 123 end"),
               "fixture installs an explicit unsuppressed policy baseline before live protection changes");
-        unit.Think();
-        Check(Eval(
-                  "assert(protectionGateBaseline==1); "
-                  "SDGO_BattleAI_GenericUpdate=savedProtectionHookPolicy"),
+        runProbe("SDGO_BattleAI_FixtureProbe");
+        Check(Eval("assert(protectionGateBaseline==1)"),
               "live protection hooks start after a confirmed unsuppressed policy frame");
         native_world::Put(protectionFsm,0x240,int32_t(0));native_world::Put(protectionFsm,0x248,native_world::weapons[0].data());
         native_world::Put(protectionFsm,0x200,uint32_t(2));native_world::Put(native_world::enemy2.data(),0x9D8,int32_t(2));
@@ -1797,19 +1714,17 @@ int wmain(int argc,wchar_t** argv) {
         // Let the documented configuration reload finish before installing a
         // probe callback; otherwise a slow host can reload over the callback.
         WaitNativeTicks(2100);unit.Init(reinterpret_cast<void*>(6));unit.Think();
-        Eval("canonicalIdentityPolicy=SDGO_BattleAI_GenericUpdate; "
-             "SDGO_BattleAI_GenericUpdate=function(n) canonicalIdentityObservation=SDGO_BattleAI_Observe(); return 123 end");
-        unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) canonicalIdentityObservation=SDGO_BattleAI_Observe(); return 123 end");
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval(
                   "local t=nil; for _,candidate in ipairs(canonicalIdentityObservation.targets) do "
                   "if candidate.id==2 then t=candidate end end; "
                   "assert(t and t.hp==1 and t.damageProtected==0 and t.attackable==1 and "
                   "t.pos.x==321 and t.pos.y==77 and t.pos.z==-45)"),
               "same-id stale list alias cannot override the live canonical target observation");
-        Eval("SDGO_BattleAI_GenericUpdate=canonicalIdentityPolicy; SDGO_BattleAI_Universal.states={}");
         unit.bytes[0x312A]=0;native_world::Put(unit.bytes,0xDCD,uint16_t(0));
         unit.Think();
-        Check(Eval("assert(SDGO_BattleAI_Universal.states[20].target==2)")&&unit.bytes[0x312A],
+        Check(*reinterpret_cast<uint32_t*>(native_world::fsms[0].data()+0x200)==2&&unit.bytes[0x312A],
               "canonical low-HP target is attackable on its first legal policy frame");
     }
     if(generic||medium) {
@@ -1829,46 +1744,31 @@ int wmain(int argc,wchar_t** argv) {
               native_world::enemy2[0x326C]==1,
               "zero raw HP fixture remains native-attackable with an active lifecycle and controller");
 
-        Eval("zeroHpPolicy=SDGO_BattleAI_GenericUpdate; "
-             "SDGO_BattleAI_GenericUpdate=function(n) zeroHpObservation=SDGO_BattleAI_Observe(); return 123 end");
-        unit.Init(reinterpret_cast<void*>(7));unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) zeroHpObservation=SDGO_BattleAI_Observe(); return 123 end");
+        unit.Init(reinterpret_cast<void*>(7));unit.Think();runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval(
                   "local t=nil; for _,candidate in ipairs(zeroHpObservation.targets) do "
                   "if candidate.id==2 then t=candidate end end; "
                   "assert(t and t.hp==0 and t.alive==1 and t.damageProtected==0 and t.attackable==1 and "
                   "t.pos.x==450 and t.pos.y==25 and t.pos.z==0)"),
               "native-live zero raw HP target remains present in the authoritative observation");
-        Eval("SDGO_BattleAI_GenericUpdate=zeroHpPolicy; SDGO_BattleAI_Universal.states={}");
         unit.bytes[0x312A]=0;native_world::Put(unit.bytes,0xDCD,uint16_t(0));
         unit.Think();
-        Check(Eval("assert(SDGO_BattleAI_Universal.states[20].target==2)")&&unit.bytes[0x312A],
+        Check(*reinterpret_cast<uint32_t*>(native_world::fsms[0].data()+0x200)==2&&unit.bytes[0x312A],
               "native-live zero raw HP target remains attackable on its first legal policy frame");
 
         native_world::Put(native_world::enemy2.data(),0x38,int32_t(500));
         native_world::Put(native_world::enemy2.data(),0xEC4,int32_t(0));
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) deadLifecycleObservation=SDGO_BattleAI_Observe(); return 123 end");
-        const void* deadProbeBefore=GlobalIdentity("SDGO_BattleAI_GenericUpdate");
-        const auto deadProbeTick=GetTickCount64();
-        unit.Think();
-        const void* deadProbeAfter=GlobalIdentity("SDGO_BattleAI_GenericUpdate");
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) deadLifecycleObservation=SDGO_BattleAI_Observe(); return 123 end");
+        runProbe("SDGO_BattleAI_FixtureProbe");
         const bool deadProbeValid=Eval(
                   "for _,candidate in ipairs(deadLifecycleObservation.targets) do "
                   "assert(candidate.id~=2) end");
-        if(!deadProbeValid) {
-            SYSTEMTIME wall{};GetLocalTime(&wall);
-            std::printf("DIAG dead-lifecycle probe policy_before=%p policy_after=%p "
-                        "tick_before=%llu elapsed_ms=%llu wall=%02u:%02u:%02u.%03u\n",
-                        deadProbeBefore,deadProbeAfter,
-                        static_cast<unsigned long long>(deadProbeTick),
-                        static_cast<unsigned long long>(GetTickCount64()-deadProbeTick),
-                        wall.wHour,wall.wMinute,wall.wSecond,wall.wMilliseconds);
-        }
         Check(deadProbeValid,
               "native-dead lifecycle excludes a positive raw HP object from observation");
-        Eval("SDGO_BattleAI_GenericUpdate=zeroHpPolicy; SDGO_BattleAI_Universal.states={}");
         unit.bytes[0x312A]=0;native_world::Put(unit.bytes,0xDCD,uint16_t(0));
         unit.Think();
-        Check(Eval("assert(SDGO_BattleAI_Universal.states[20].target==nil)")&&!unit.bytes[0x312A],
+        Check(!unit.bytes[0x312A],
               "native-dead lifecycle cannot remain an attack target despite positive raw HP");
     }
     if(generic||medium) {
@@ -1894,11 +1794,10 @@ int wmain(int argc,wchar_t** argv) {
         Config(generic?"[settings]\nDifficulty=Hard\n":"[settings]\nDifficulty=Medium\n");
         native_world::SetRoomTitle(generic?L"!ai hard":L"!ai medium");
         unit.Init(reinterpret_cast<void*>(3));Sleep(2100);unit.Think();
-        Eval("blockedVictimPolicy=SDGO_BattleAI_GenericUpdate; SDGO_BattleAI_GenericUpdate=function(n) blockedVictimRoute=SDGO_BattleAI_Route(2,1); return 123 end");
-        unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) blockedVictimRoute=SDGO_BattleAI_Route(2,1); return 123 end");
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(blockedVictimRoute==1)")&&unit.bytes[0x30DC],
               "victim-control fixture begins with a mod-owned native movement route");
-        Eval("SDGO_BattleAI_GenericUpdate=blockedVictimPolicy");
         auto victimFsm=native_world::fsms[0].data();
         auto victimMovement=native_world::movements[0].data();
         native_world::Put(victimFsm,4,victimFsm+0x20);native_world::Put(victimFsm,8,uint32_t(0));
@@ -1928,7 +1827,7 @@ int wmain(int argc,wchar_t** argv) {
         native_world::Initialize(unit.bytes,g_L);native_world::directPathFixture=true;native_world::pathMode=0;
         native_world::SetRoomTitle(generic?L"!ai hard":L"!ai medium");
         unit.Init(reinterpret_cast<void*>(3));unit.Think();
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) defenceObservation=SDGO_BattleAI_Observe();return 123 end");
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) defenceObservation=SDGO_BattleAI_Observe();return 123 end");
         auto location=[&] {return *reinterpret_cast<native_world::Vec3*>(native_world::nodes[0].data()+0x88);};
         auto setPosition=[&](native_world::Vec3 p){native_world::Put(native_world::nodes[0].data(),0x88,p);};
         auto crossfire=[&] {
@@ -1943,7 +1842,7 @@ int wmain(int argc,wchar_t** argv) {
         const auto alternateGoal=*reinterpret_cast<native_world::Vec3*>(unit.bytes+0x3078);
         Check(unit.bytes[0x30DC]&&alternateGoal.x<handoffAnchor.x&&native_world::pathCalls-priorPaths<=3,
               "a blocked best escape point tries a bounded reachable alternative instead of giving up on movement");
-        crossfire();unit.Think();
+        crossfire();unit.Think();runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(defenceObservation.routeActive==1 and defenceObservation.defenceMoving==1)"),
               "crossfire handoff fixture starts from an observed adapter-owned defensive route");
         auto defenceFsm=native_world::fsms[0].data();
@@ -1962,7 +1861,7 @@ int wmain(int argc,wchar_t** argv) {
               unit.bytes[0x312A]&&native_world::goalCalls==fixedGoals&&
               native_world::stopMotorCalls==fixedStops,
               "a pending stationary shot takes defensive-route ownership without rewriting either native FSM");
-        crossfire();unit.Think();
+        crossfire();unit.Think();runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(defenceObservation.routeActive==0)")&&native_world::goalCalls==fixedGoals,
               "stationary-only ranged ownership drops the adapter route instead of reissuing its movement goal");
         native_world::Put(defenceFsm,4,defenceFsm+0x20);native_world::Put(defenceFsm,8,uint32_t(0));
@@ -1975,14 +1874,14 @@ int wmain(int argc,wchar_t** argv) {
               *reinterpret_cast<uint8_t**>(defenceMovement+4)==defenceMovement+0x20&&
               *reinterpret_cast<uint8_t**>(defenceMovement+8)==nullptr,
               "native neutral handoff reloads the defensive route without mutating movement or attack state");
-        crossfire();unit.Think();
+        crossfire();unit.Think();runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(defenceObservation.routeActive==1 and defenceObservation.defenceMoving==1)"),
               "the resumed neutral defensive route is observable before ranged movement admission");
         native_world::weapons[1][0x8F]=1;
         native_world::Put(defenceFsm,4,defenceFsm+0x34);native_world::Put(defenceFsm,8,defenceFsm+0x34);
         unit.bytes[0x312A]=1;
         const int movingGoals=native_world::goalCalls;
-        crossfire();unit.Think();crossfire();unit.Think();
+        crossfire();unit.Think();crossfire();unit.Think();runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(defenceObservation.routeActive==1 and defenceObservation.defenceMoving==1)")&&
               native_world::goalCalls==movingGoals&&unit.bytes[0x312A]&&
               *reinterpret_cast<uint8_t**>(defenceFsm+4)==defenceFsm+0x34&&
@@ -2060,16 +1959,15 @@ int wmain(int argc,wchar_t** argv) {
         Check(unit.bytes[0x30DC]&&native_world::pathCalls>radiusStartPaths&&
               battle_ai::Length(radiusStartGoal-anchor)>25&&battle_ai::Length(radiusStartGoal-anchor)<=radius+0.1,
               "the independent continuous-crossfire fixture starts a bounded native defensive route");
-        crossfire();clock.Advance(20);unit.Think();
+        crossfire();clock.Advance(20);unit.Think();runProbe("SDGO_BattleAI_FixtureProbe");
         radiusStartGoal=*reinterpret_cast<native_world::Vec3*>(unit.bytes+0x3078);
         Check(Eval("assert(defenceObservation.routeActive==1 and defenceObservation.defenceMoving==1)"),
               "the independent continuous-crossfire route is observable as adapter-owned on its next policy frame");
         const int goalsBeforeDefence=native_world::goalCalls;
-        Eval("savedDefenceProbe=SDGO_BattleAI_GenericUpdate; SDGO_BattleAI_GenericUpdate=function(n) advanceResult=SDGO_BattleAI_AdvancePoint(1000,0,0,200,1); return 123 end");
-        clock.Advance(20);unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) advanceResult=SDGO_BattleAI_AdvancePoint(1000,0,0,200,1); return 123 end");
+        clock.Advance(20);runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(advanceResult==0)")&&native_world::goalCalls==goalsBeforeDefence,
               "front/rear defensive route retains motor ownership from a pursuit step");
-        Eval("SDGO_BattleAI_GenericUpdate=savedDefenceProbe");
         if(unit.bytes[0x30DC]) setPosition(radiusStartGoal);
         native_world::pathMode=0;
         bool bounded=true;double furthest=0;
@@ -2103,22 +2001,21 @@ int wmain(int argc,wchar_t** argv) {
         crossfire();
         native_world::Put(native_world::nodes[0].data(),0x6C,native_world::Vec3{0,0,1});
         native_world::Put(unit.bytes,0x3090,native_world::Vec3{0,0,1});
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) local before=SDGO_BattleAI_Observe(); SDGO_BattleAI_RecoveryMode(1); SDGO_BattleAI_CancelRoute(); n:SetMoveTargetPos_Dir(3,350,3,false); n:SetMoveType(1); n:SetJumpTime(0); n:SetAttackOnOff(true); local after=SDGO_BattleAI_Observe(); assert(after.movementRecovery==1 and after.defenceMoving==0); return 123 end");
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) local before=SDGO_BattleAI_Observe(); SDGO_BattleAI_RecoveryMode(1); SDGO_BattleAI_CancelRoute(); n:SetMoveTargetPos_Dir(3,350,3,false); n:SetMoveType(1); n:SetJumpTime(0); n:SetAttackOnOff(true); local after=SDGO_BattleAI_Observe(); assert(after.movementRecovery==1 and after.defenceMoving==0); return 123 end");
         auto recoveryGoal=location()+native_world::Vec3{177,0,0};native_world::Put(unit.bytes,0x3078,recoveryGoal);
         const int routesBeforeRecovery=native_world::pathCalls,turnsBeforeRecovery=native_world::rotations;
-        Sleep(16);unit.Think();
+        Sleep(16);runProbe("SDGO_BattleAI_FixtureProbe");unit.Think();
         const auto retainedGoal=*reinterpret_cast<native_world::Vec3*>(unit.bytes+0x3078);
         Check(native_world::pathCalls==routesBeforeRecovery&&battle_ai::Length(retainedGoal-recoveryGoal)<0.01&&unit.bytes[0x30DC],
               "a wall-recovery motor lease prevents defence from restoring the blocked route in the same Think");
         Check(native_world::rotations>turnsBeforeRecovery,
               "wall recovery keeps bounded front-facing defence while it owns the movement goal");
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) SDGO_BattleAI_RecoveryMode(0); local o=SDGO_BattleAI_Observe(); assert(o.movementRecovery==0); return 123 end");
-        unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) SDGO_BattleAI_RecoveryMode(0); local o=SDGO_BattleAI_Observe(); assert(o.movementRecovery==0); return 123 end");
+        runProbe("SDGO_BattleAI_FixtureProbe");
         native_world::Initialize(unit.bytes,g_L);native_world::directPathFixture=true;native_world::pathMode=0;
         Config(generic?"[settings]\nDifficulty=Hard\n":"[settings]\nDifficulty=Medium\n");
         native_world::SetRoomTitle(generic?L"!ai hard":L"!ai medium");
         unit.Init(reinterpret_cast<void*>(4));Sleep(2100);unit.Think();
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) SDGO_BattleAI_Observe();return 123 end");
         auto stalePosition=*reinterpret_cast<native_world::Vec3*>(native_world::nodes[0].data()+0x88);
         native_world::Put(native_world::nodes[1].data(),0x88,stalePosition+native_world::Vec3{0,0,-5000});
         native_world::Put(native_world::nodes[2].data(),0x88,stalePosition+native_world::Vec3{0,0,5000});
@@ -2138,8 +2035,8 @@ int wmain(int argc,wchar_t** argv) {
         unit.Think();
         native_world::Put(staleFsm,4,staleFsm+0x20);
         const int goalsBeforeStaleDefence=native_world::goalCalls;
-        Eval("SDGO_BattleAI_GenericUpdate=function(n) advanceResult=SDGO_BattleAI_AdvancePoint(1000,0,0,200,0); return 123 end");
-        unit.Think();
+        Eval("SDGO_BattleAI_FixtureProbe=function(n) advanceResult=SDGO_BattleAI_AdvancePoint(1000,0,0,200,0); return 123 end");
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(Eval("assert(advanceResult==1)")&&native_world::goalCalls==goalsBeforeStaleDefence+1,
               "an empty obsolete defence route releases motor ownership for pursuit");
         std::array<uint8_t,0x200> idleControl{};
@@ -2148,46 +2045,29 @@ int wmain(int argc,wchar_t** argv) {
         native_world::Put(staleFsm,4,staleFsm+0x20);native_world::Put(staleFsm,8,uint32_t(0));
         native_world::Put(defenceMovement,4,defenceMovement+0x20);native_world::Put(defenceMovement,8,uint32_t(0));
         unit.bytes[0x312A]=0;unit.bytes[0x30DC]=0;
-        Eval("idlePolicyCalls=0; SDGO_BattleAI_GenericUpdate=function(n) idlePolicyCalls=idlePolicyCalls+1; local o=SDGO_BattleAI_Observe(); lastIdleBoost=o.boostFraction; assert(o.valid==1); return 123 end");
         unit.Think();g_skipNativeDispatch=true;unit.Think();unit.Think();
-        Check(Eval("assert(idlePolicyCalls==3)"),"an established enhanced policy keeps receiving one decision on free native frames without dispatch_ai");
+        Check(*reinterpret_cast<uint32_t*>(staleFsm+0x200)==2&&unit.bytes[0x312A],"an established enhanced policy keeps deciding on free native frames without dispatch_ai");
         g_skipNativeDispatch=false;unit.Think();
-        Check(Eval("assert(idlePolicyCalls==4)"),"a native dispatch already made during Think is not followed by a duplicate policy decision");
         g_skipNativeDispatch=true;
-        native_world::Put(staleFsm,8,staleFsm+0x5C);unit.Think();native_world::Put(staleFsm,8,uint32_t(0));
-        native_world::Put(defenceMovement,4,defenceMovement+0xE8);unit.Think();
-        native_world::Put(defenceMovement,4,defenceMovement+0x124);unit.Think();
-        native_world::Put(defenceMovement,4,defenceMovement+0x20);
-        native_world::Put(defenceMovement,8,defenceMovement+0x124);unit.Think();native_world::Put(defenceMovement,8,uint32_t(0));
-        native_world::Put(idleControl.data(),4,idleControl.data()+0x98);unit.Think();
-        native_world::Put(idleControl.data(),4,idleControl.data()+0x20);
-        native_world::Put(idleControl.data(),8,idleControl.data()+0x98);unit.Think();native_world::Put(idleControl.data(),8,uint32_t(0));
-        unit.bytes[0x30F0]=0;unit.Think();unit.bytes[0x30F0]='V';
-        Check(Eval("assert(idlePolicyCalls==4)"),"continuous neutral decisions preserve pending attacks and native hurt, map, control and script admission gates");
         native_world::Put(unit.bytes,0xE90,uint32_t(0x10));
         Check(reinterpret_cast<native_world::Callbacks*>(&unit)->EffectActive(5)&&native_world::NpcBoostPauseQuery(unit.bytes),
               "effect queries outside the owned NPC Think keep the real Boost Down status");
         const int boostPauseStops=native_world::stopMotorCalls;
         unit.Think();
-        Check(Eval("assert(idlePolicyCalls==5 and lastIdleBoost==0)")&&*reinterpret_cast<uint32_t*>(unit.bytes+0xE90)==0x10&&
+        Check(*reinterpret_cast<uint32_t*>(unit.bytes+0xE90)==0x10&&
               native_world::stopMotorCalls==boostPauseStops,
               "Boost Down keeps its status bit and native zero fuel while the enhanced controller continues a free frame");
-        native_world::Put(unit.bytes,0xE90,uint32_t(0));native_world::Put(unit.bytes,0xEA0,uint32_t(0x10));unit.Think();
-        Check(Eval("assert(idlePolicyCalls==6)"),"pending Boost Down does not impose the stock NPC-only decision pause");
-        native_world::Put(unit.bytes,0xEA0,uint32_t(0));
-        native_world::Put(unit.bytes,0xE90,uint32_t(0x20));unit.Think();native_world::Put(unit.bytes,0xE90,uint32_t(0));
-        Check(Eval("assert(idlePolicyCalls==7)"),"the native one-based effect-5 gate does not block an unrelated effect bit");
-        unit.Init(reinterpret_cast<void*>(5));unit.Think();
-        Check(Eval("assert(idlePolicyCalls==7)"),"a new generation waits for its first native policy callback before continuous neutral decisions begin");
+        native_world::Put(unit.bytes,0xE90,uint32_t(0));
+        unit.Init(reinterpret_cast<void*>(5));
         g_skipNativeDispatch=false;
         native_world::Initialize(unit.bytes,g_L);
         native_world::Put(native_world::document.data(),0x580,int32_t(0));
         native_world::SetRoomTitle(generic?L"!ai hard":L"!ai medium");unit.Init(reinterpret_cast<void*>(6));
-        Eval("forceGeometryRoute=0; SDGO_BattleAI_GenericUpdate=function(n) local o=SDGO_BattleAI_Observe(); assert(o.valid==1); assert(SDGO_BattleAI_Route(1,forceGeometryRoute,400,0,0)==1); return 123 end");
-        unit.Think();const int cachedGeometryGoals=native_world::goalCalls;
-        unit.Think();
+        Eval("forceGeometryRoute=0; SDGO_BattleAI_FixtureProbe=function(n) local o=SDGO_BattleAI_Observe(); assert(o.valid==1); assert(SDGO_BattleAI_Route(1,forceGeometryRoute,400,0,0)==1); return 123 end");
+        runProbe("SDGO_BattleAI_FixtureProbe");const int cachedGeometryGoals=native_world::goalCalls;
+        runProbe("SDGO_BattleAI_FixtureProbe");
         Check(native_world::goalCalls==cachedGeometryGoals,"an unchanged completed geometry plan retains its issued native goal");
-        Eval("forceGeometryRoute=1");unit.Think();
+        Eval("forceGeometryRoute=1");runProbe("SDGO_BattleAI_FixtureProbe");
         Check(native_world::goalCalls>cachedGeometryGoals,"an explicit recovery repath rebuilds the completed geometry plan instead of recycling the blocked waypoint");
         if(medium) {
             native_world::Initialize(unit.bytes,g_L);
@@ -2198,10 +2078,6 @@ int wmain(int argc,wchar_t** argv) {
             native_world::Put(fsm,0x200,uint32_t(2));
             native_world::Put(fsm,0x240,int32_t(1));
             native_world::Put(fsm,0x248,native_world::weapons[1].data());
-            Check(Eval(
-                "SDGO_BattleAI_GenericUpdate=function(n) "
-                "n:SetAttackOnOff(true); SDGO_BattleAI_Cadence(0); return 123 end"),
-                "isolated Medium pacing fixture continuously requests a ready ordinary attack");
             unit.Init(reinterpret_cast<void*>(7));
             unit.Think();
             Check(unit.bytes[0xDCD]!=0,

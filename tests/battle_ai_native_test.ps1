@@ -18,18 +18,16 @@ foreach($case in 'enabled','disabled','bad-signature','missing-script','config-i
     } else {
         Copy-Item -LiteralPath (Join-Path $repo 'mods\battle_ai\battle_ai.lua') -Destination (Join-Path $mod 'battle_ai.delayed.lua')
     }
-    Copy-Item -LiteralPath (Join-Path $repo 'mods\battle_ai\universal_ai.lua') -Destination $mod
     if($case -eq 'config-independence') {
         [IO.File]::AppendAllText(
-            (Join-Path $mod 'universal_ai.lua'),
+            (Join-Path $mod 'battle_ai.lua'),
             "`r`nSDGO_BattleAI_ConfigProbe=config`r`n")
     }
-    $policy="[settings]`r`nCppEngine=0`r`n"
-    if($case -eq 'generic' -or $case -eq 'projectile-lead') { $policy="[settings]`r`nCppEngine=0`r`nDifficulty=Hard`r`nSwingCancelChance=100`r`nReactionMs=0`r`nTargetHoldMs=0`r`nBurstMs=0`r`n" }
-    if($case -eq 'config-independence') { $policy="[settings]`r`nCppEngine=0`r`nDifficulty=Hard`r`nLogDecisions=1`r`nTerrainRayAudit=0`r`n" }
-    if($case -eq 'easy') { $policy="[settings]`r`nCppEngine=0`r`nDifficulty=Easy`r`n" }
-    if($case -eq 'medium') { $policy="[settings]`r`nCppEngine=0`r`nDifficulty=Medium`r`nGenericMode=0`r`nReactionMs=3000`r`nDecisionMs=1000`r`nAttackIntervalMs=10000`r`nBurstMs=1`r`nBurstPauseMs=5000`r`nTargetHoldMs=5000`r`nWeaponHoldMs=5000`r`n" }
-    if($case -eq 'cpp-engine') { $policy="[settings]`r`nCppEngine=1`r`nDifficulty=Hard`r`n" }
+    $policy="[settings]`r`n"
+    if($case -eq 'generic' -or $case -eq 'projectile-lead' -or $case -eq 'cpp-engine') { $policy="[settings]`r`nDifficulty=Hard`r`nSwingCancelChance=100`r`nReactionMs=0`r`nTargetHoldMs=0`r`nBurstMs=0`r`n" }
+    if($case -eq 'config-independence') { $policy="[settings]`r`nDifficulty=Hard`r`nLogDecisions=1`r`nTerrainRayAudit=0`r`n" }
+    if($case -eq 'easy') { $policy="[settings]`r`nDifficulty=Easy`r`n" }
+    if($case -eq 'medium') { $policy="[settings]`r`nDifficulty=Medium`r`nGenericMode=0`r`nReactionMs=3000`r`nDecisionMs=1000`r`nAttackIntervalMs=10000`r`nBurstMs=1`r`nBurstPauseMs=5000`r`nTargetHoldMs=5000`r`nWeaponHoldMs=5000`r`n" }
     [IO.File]::WriteAllText((Join-Path $mod 'config.ini'),$policy)
     $cfg="[core]`r`nlog_level=1`r`n[mods]`r`n"
     if($case -eq 'disabled') { $cfg+="battle_ai=0`r`n" }

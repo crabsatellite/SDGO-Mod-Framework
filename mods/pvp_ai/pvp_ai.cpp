@@ -1087,10 +1087,42 @@ namespace
         return true;
     }
 
+    uint8_t* SlotUnit(uint8_t* room, int slot);
+
+    items::TacticalRole ClassifyBotRole(uint8_t* room, int slot)
+    {
+        if (!room || slot < 0 || slot >= kSlots)
+            return items::TacticalRole::Skirmisher;
+        __try {
+            uint8_t* unit = SlotUnit(room, slot);
+            if (!unit)
+                return items::TacticalRole::Skirmisher;
+            bool primaryMelee = false;
+            uint32_t maxRanged = 0;
+            for (int w = 0; w < 3; ++w) {
+                uint8_t* rec = unit + 0x70 + static_cast<size_t>(w) * 0x94;
+                const uint8_t rangeType = rec[0x38];
+                const uint32_t range = *reinterpret_cast<uint32_t*>(rec + 0x40);
+                if (w == 0 && items::IsMeleeRangeType(rangeType))
+                    primaryMelee = true;
+                if (!items::IsMeleeRangeType(rangeType) && range > maxRanged && range < 20000)
+                    maxRanged = range;
+            }
+            if (primaryMelee && maxRanged <= 1100)
+                return items::TacticalRole::Brawler;
+            if (maxRanged >= 2200)
+                return items::TacticalRole::Marksman;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            return items::TacticalRole::Skirmisher;
+        }
+        return items::TacticalRole::Skirmisher;
+    }
+
     bool RegisterItemPilot(uint8_t* room, int slot, uint32_t pilotId, uint8_t team,
                            const battle_ai::ace::Outcome& outcome)
     {
         uint32_t roomIndex = *reinterpret_cast<uint32_t*>(room + kRoomIndex);
+        const items::TacticalRole role = ClassifyBotRole(room, slot);
         EnterCriticalSection(&g_itemsLock);
         RoomItems* state = FindRoomItems(room, roomIndex);
         bool registered = false;
@@ -1101,6 +1133,7 @@ namespace
                               state->generation, pilotId, team};
             registered = g_itemController.BeginMatch(key, g_itemOps);
             if (registered) {
+                g_itemController.SetBotRole(key, role);
                 state->botActive[slot] = true;
                 state->bots[slot] = key;
             }

@@ -7,12 +7,19 @@
 #include <cstring>
 #include <unordered_map>
 
+#include "ace_tactics.h"
+#include "aerial_planner.h"
 #include "boost_policy.h"
 #include "combat_math.h"
+#include "counter_rush.h"
 #include "form_tactics.h"
+#include "macro_routing.h"
 #include "melee_tactics.h"
+#include "mission_tactics.h"
 #include "native_capabilities.h"
+#include "native_projectiles.h"
 #include "pilot_reads.h"
+#include "squad_coordinator.h"
 #include "unit_tactics.h"
 
 namespace battle_ai::policy {
@@ -92,6 +99,10 @@ struct PolicyTarget {
     Vec3 ground{};
     Vec3 velocity{};
     Vec3 forward{};
+    std::uint8_t unitAttribute = 255;
+    bool missionObjective = false;
+    bool cloaked = false;
+    std::uint32_t team = 0;
 };
 
 struct PolicyAlly {
@@ -104,6 +115,10 @@ struct PolicyAlly {
     std::uint64_t rangedAt = 0;
     std::uint32_t contactTarget = 0;
     std::uint64_t contactAt = 0;
+    Vec3 forward{};
+    bool hurt = false;
+    bool isHuman = false;
+    std::uint32_t meleeAttacker = 0;
 };
 
 struct PolicyObservation {
@@ -179,6 +194,13 @@ struct PolicyObservation {
     PolicyTarget obstacle{};
     const PolicyAlly* allies = nullptr;
     std::size_t allyCount = 0;
+
+    std::uint32_t team = 0;
+    std::uint32_t pilotId = 0;
+    Vec3 forward{};
+    bool missionWingman = false;
+    int wingmanSlot = 0;
+    projectiles::IncomingProjectileThreat incomingProjectile{};
 };
 
 struct CoverQueryResult {
@@ -217,6 +239,8 @@ struct PolicyHost {
     bool (*chance)(void*, int) = nullptr;
     CoverQueryResult (*cover)(void*, std::uint32_t, Vec3, int) = nullptr;
     void (*logDecision)(void*, std::uint32_t, const char*) = nullptr;
+    bool (*footOk)(void*, Vec3) = nullptr;
+    aerial::AerialGeometry aerialGeom{};
 };
 
 struct TargetMemoryEntry {
@@ -359,6 +383,14 @@ struct UnitPolicyState {
     tactics::CombatResponse lastResponse = tactics::CombatResponse::HoldRange;
     const char* lastReason = nullptr;
 
+    // AI-3 / AI-4 / AI-5 per-unit state.
+    aerial::FlightState flight{};
+    macro::StrideLoopDetector strideLoop{};
+    macro::SearchCorridor searchCorridor{};
+    std::uint64_t afterControlUntilMs = 0;
+    squad::SquadRole lastSquadRole = squad::SquadRole::None;
+    ace::AcePersona lastAcePersona = ace::AcePersona::None;
+
     std::unordered_map<std::uint32_t, TargetMemoryEntry> memory;
 };
 
@@ -367,11 +399,14 @@ public:
     void Clear() {
         states_.clear();
         pilotReads_.Clear();
+        squad_.Clear();
+        enemyStates_.clear();
         sweepAt_ = 0;
     }
 
     tactics::PilotReads& Reads() noexcept { return pilotReads_; }
     const tactics::PilotReads& Reads() const noexcept { return pilotReads_; }
+    const squad::SquadCoordinator& Squad() const noexcept { return squad_; }
 
     const UnitPolicyState* FindState(std::uint32_t unitId) const noexcept {
         auto it = states_.find(unitId);
@@ -404,6 +439,10 @@ public:
         const auto baseStyle = tactics::ClassifyUnitStyle(o.caps, o.meleeRole);
         const auto style = tactics::ReadyRangeStyle(baseStyle, o.caps);
         s.lastArchetype = style.archetype;
+        s.lastAcePersona = ace::ResolvePersona(o.pilotId);
+
+        const auto sqAsg = ObserveSquadAndTargets(o, s, now);
+        s.lastSquadRole = sqAsg.role;
 
         if (!s.hasTransportCompleted || s.transportCompleted != o.transportCompleted) {
             if (s.hasTransportCompleted) {
@@ -449,7 +488,7 @@ public:
         }
 
         PolicyTarget rememberedCopy{};
-        const PolicyTarget* t = PickTarget(o, s, style, cfg, now, rememberedCopy);
+        const PolicyTarget* t = PickTarget(o, s, style, sqAsg, cfg, now, rememberedCopy);
         bool releasingObstacle = false;
         t = SelectRouteObstacle(o, s, t, host, cfg, now, releasingObstacle);
         if (releasingObstacle) return 123;
@@ -590,10 +629,27 @@ public:
                 if (!o.rangedBusy && host.setAttackTarget) host.setAttackTarget(host.ctx, 0);
                 if (liveEnemy) {
                     s.noOpponentIdle = false;
+                    s.searchCorridor.MarkVisited(o.pos, now);
                     ApplyRouteMotion(o, s, tactics::BoostIntent::Chase, cfg, host, now);
-                    s.exploring = host.exploreMap && host.exploreMap(host.ctx);
-                    s.movementIntent = true;
+                    bool explored = host.exploreMap && host.exploreMap(host.ctx);
+                    if (!explored && host.advancePoint) {
+                        const auto corridor = s.searchCorridor.PickExplorePoint(
+                            o.pos, o.forward,
+                            [&](Vec3 from, Vec3 to) {
+                                const bool foot = !host.footOk || host.footOk(host.ctx, to);
+                                return foot && host.aerialGeom.ClearBody(from, to, false);
+                            },
+                            now);
+                        if (corridor.found) {
+                            explored = host.advancePoint(host.ctx, corridor.point, 260.0f, false);
+                        }
+                    }
+                    s.exploring = explored;
+                    s.movementIntent = explored;
                     s.movementIntentAt = now;
+                } else if (o.missionWingman && TryMissionRegroup(o, s, host)) {
+                    EmitLog(s, cfg, host, "mission wingman V-formation regroup");
+                    return 123;
                 } else {
                     if (s.exploring) {
                         if (host.cancelRoute) host.cancelRoute(host.ctx, false);
@@ -664,6 +720,9 @@ public:
             tactics::ShouldHoldPassingSwing(s.melee, meleeCtx, meleePlan.windupSeconds, now);
 
         const auto evalCtx = BuildWeaponContext(o, *t, style, threat, cfg.difficulty, now);
+        bool maneuverActed = false;
+        const bool batch3Owned = TryBatch3CombatManeuvers(
+            o, s, *t, style, sqAsg, evalCtx, closingSpeed, cfg, host, now, maneuverActed);
 
         // Preserve already-committed native ranged actions without churning slots.
         if (o.rangedBusy && (forced != ForceKind::Melee || !o.moveCancelOpen)) {
@@ -673,18 +732,18 @@ public:
                     if (host.aimTarget) host.aimTarget(host.ctx, keep ? t->id : 0);
                     bool covered = false, peek = false;
                     bool approaching = false;
-                    if (!o.defenceMoving) {
+                    if (!o.defenceMoving && !batch3Owned) {
                         approaching = MeleeApproach(o, s, active, *t, style, meleePlan, cfg, host, now);
                     }
                     const bool meleeOpp = MeleeOpportunity(o, *t, style, meleePlan, holdPassingSwing);
-                    const bool roleOwns = approaching || meleeOpp;
+                    const bool roleOwns = approaching || meleeOpp || batch3Owned;
                     if (!roleOwns && !o.defenceMoving) {
                         covered = CoverStep(o, s, active, *t, cfg, host, now, peek);
                     }
                     if (!roleOwns) {
                         if (covered) {
                             keep = keep && peek;
-                        } else if (!o.defenceMoving && !Flank(o, s, active, *t, cfg, host, now)) {
+                        } else if (!o.defenceMoving && !Flank(o, s, active, *t, sqAsg, cfg, host, now)) {
                             bool pause = false;
                             const bool walked = Orbwalk(o, s, active, *t, cfg, host, now, pause);
                             if (walked) {
@@ -831,7 +890,8 @@ public:
         }
 
         // Melee neutral movement (Bait, WhiffPunish, Probe, Feint, Guard, Chase).
-        const bool roleApproaching = MeleeApproach(o, s, *w, *t, style, meleePlan, cfg, host, now);
+        const bool roleApproaching =
+            !batch3Owned && MeleeApproach(o, s, *w, *t, style, meleePlan, cfg, host, now);
         if (selectionKind == ForceKind::Melee && pendingSlot >= 0) {
             if (host.setAttackOnOff) host.setAttackOnOff(host.ctx, reaction);
             if (host.cadence) host.cadence(host.ctx, cfg.attackIntervalMs);
@@ -839,7 +899,7 @@ public:
             EmitLog(s, cfg, host, "melee opportunity: retain legal bound output while switching");
             return 123;
         }
-        if (roleApproaching) {
+        if (batch3Owned || roleApproaching) {
             if (host.setAttackOnOff) host.setAttackOnOff(host.ctx, reaction);
             if (host.cadence) host.cadence(host.ctx, cfg.attackIntervalMs);
             if (pendingSlot >= 0 && host.requestWeapon) host.requestWeapon(host.ctx, pendingSlot);
@@ -876,7 +936,7 @@ public:
             return 123;
         }
 
-        const bool flanking = Flank(o, s, *w, *t, cfg, host, now);
+        const bool flanking = Flank(o, s, *w, *t, sqAsg, cfg, host, now);
         bool pause = false;
         const bool walked = (!covered && !flanking) && Orbwalk(o, s, *w, *t, cfg, host, now, pause);
         if (pause) reaction = false;
@@ -1259,6 +1319,7 @@ private:
     const PolicyTarget* PickTarget(const PolicyObservation& o,
                                    UnitPolicyState& s,
                                    const tactics::UnitStyle& style,
+                                   const squad::SquadAssignment& sqAsg,
                                    const PolicyConfig& cfg,
                                    std::uint64_t now,
                                    PolicyTarget& rememberedOut) {
@@ -1266,28 +1327,46 @@ private:
         for (std::size_t i = 0; i < o.targetCount; ++i) {
             const auto& t = o.targets[i];
             if (t.id == s.target && IsCandidate(o, t)) current = &t;
-            if (IsCandidate(o, t) && ContactVisible(t)) {
+            if (IsCandidate(o, t) && ContactVisible(t) && !t.cloaked) {
                 s.memory[t.id] = TargetMemoryEntry{t, now};
-            } else if (!t.alive || t.damageProtected) {
+            } else if (!t.alive || t.damageProtected || t.cloaked) {
                 s.memory.erase(t.id);
             }
         }
 
-        const bool currentRange = current && ResponseInRange(o, *current);
+        const bool currentRange = current && !current->cloaked && ResponseInRange(o, *current);
         const PolicyTarget* best = nullptr;
         const PolicyTarget* nearestTarget = nullptr;
         for (std::size_t i = 0; i < o.targetCount; ++i) {
             const auto& t = o.targets[i];
-            if (!IsCandidate(o, t) || !ContactVisible(t)) continue;
+            if (!IsCandidate(o, t) || !ContactVisible(t) || t.cloaked) continue;
             const float d = RoleDistance(style, t);
             const float nd = nearestTarget ? RoleDistance(style, *nearestTarget) : 0.0f;
             if (!nearestTarget || d < nd || (d == nd && t.id < nearestTarget->id)) nearestTarget = &t;
         }
 
+        auto EffectivePriorityHp = [&](const PolicyTarget& cand) -> int {
+            const bool opening = cand.landingStagger || pilotReads_.HasLandingOpening(cand.id, now);
+            int eff = opening ? (cand.hp * 85) / 100 : cand.hp;
+            if (sqAsg.assignedTargetId != 0 && cand.id == sqAsg.assignedTargetId &&
+                (sqAsg.role == squad::SquadRole::Rescue ||
+                 sqAsg.role == squad::SquadRole::PincerLead ||
+                 sqAsg.role == squad::SquadRole::PincerWing)) {
+                eff = (eff * 70) / 100;
+            }
+            const auto aceMod = ace::EvaluateAceModifiers(
+                o.pilotId, static_cast<int>(o.caps.unitAttribute), static_cast<int>(cand.unitAttribute));
+            const float scale = mission::TargetPriorityScale(cand.missionObjective) * aceMod.targetWeightScale;
+            if (scale > 0.01f && std::abs(scale - 1.0f) > 1e-4f) {
+                eff = static_cast<int>(static_cast<float>((std::max)(1, eff)) / scale);
+            }
+            return eff;
+        };
+
         const bool brawler = style.archetype == tactics::Archetype::Brawler;
         for (std::size_t i = 0; i < o.targetCount; ++i) {
             const auto& t = o.targets[i];
-            if (!IsCandidate(o, t) || !ContactVisible(t)) continue;
+            if (!IsCandidate(o, t) || !ContactVisible(t) || t.cloaked) continue;
             const float dist = RoleDistance(style, t);
             const PolicyTarget* ref = brawler ? nearestTarget : (currentRange ? current : nullptr);
             const float refDist = ref ? RoleDistance(style, *ref) : 0.0f;
@@ -1295,11 +1374,8 @@ private:
                 dist > refDist + static_cast<float>(cfg.farTargetSlack) &&
                 dist * 100.0f > refDist * static_cast<float>(cfg.farTargetRatioPercent);
             if (ResponseInRange(o, t) && !tooFar) {
-                const bool tOpening = t.landingStagger || pilotReads_.HasLandingOpening(t.id, now);
-                const bool bestOpening = best && (best->landingStagger || pilotReads_.HasLandingOpening(best->id, now));
-                // Prefer lethal low HP, then landing-opening punishes within range, then nearest.
-                const int effHpT = tOpening ? (t.hp * 85) / 100 : t.hp;
-                const int effHpBest = best ? (bestOpening ? (best->hp * 85) / 100 : best->hp) : 0;
+                const int effHpT = EffectivePriorityHp(t);
+                const int effHpBest = best ? EffectivePriorityHp(*best) : 0;
                 if (!best || effHpT < effHpBest ||
                     (effHpT == effHpBest &&
                      (dist < RoleDistance(style, *best) ||
@@ -1513,6 +1589,7 @@ private:
 
     static bool Flank(const PolicyObservation& o, UnitPolicyState& s,
                       const native::Weapon& w, const PolicyTarget& t,
+                      const squad::SquadAssignment& sqAsg,
                       const PolicyConfig& cfg, const PolicyHost& host,
                       std::uint64_t now) noexcept {
         if (cfg.difficulty < 2) return false;
@@ -1521,7 +1598,10 @@ private:
             s.flanking = false;
         };
         const bool mayMove = !o.rangedBusy || w.movingShot || o.moveCancelOpen;
-        if (w.kind == native::WeaponKind::Melee || !TargetVisible(w, t) || !mayMove || !t.alliedComboActive) {
+        const bool squadOrbit = std::abs(sqAsg.orbitAngleOffset) > 0.05f &&
+                                sqAsg.assignedTargetId == t.id;
+        if (w.kind == native::WeaponKind::Melee || !TargetVisible(w, t) || !mayMove ||
+            (!t.alliedComboActive && !squadOrbit)) {
             release();
             return false;
         }
@@ -1532,7 +1612,17 @@ private:
             return false;
         }
         const float back = (std::min)(350.0f, w.range * 0.25f);
-        const Vec3 p = {t.ground.x - t.forward.x * back, t.ground.y, t.ground.z - t.forward.z * back};
+        Vec3 dir{-t.forward.x, 0.0f, -t.forward.z};
+        if (squadOrbit) {
+            const float c = std::cos(sqAsg.orbitAngleOffset);
+            const float sn = std::sin(sqAsg.orbitAngleOffset);
+            dir = {dir.x * c - dir.z * sn, 0.0f, dir.x * sn + dir.z * c};
+        }
+        const Vec3 p = {
+            t.ground.x + dir.x * back + sqAsg.repulsionOffset.x * 140.0f,
+            t.ground.y,
+            t.ground.z + dir.z * back + sqAsg.repulsionOffset.z * 140.0f,
+        };
         if (DistanceSq(o.pos, p) < 100.0 * 100.0) {
             release();
             return false;
@@ -2404,6 +2494,23 @@ private:
         }
         if (canBreach && o.obstacle.hp > 0 && o.obstacle.attackable && AnyVisible(o.obstacle) &&
             (!t || !AnyInRange(o, *t)) && !o.caps.specialBusy && !o.forcedMoving) {
+            if (host.footOk && host.advancePoint) {
+                const Vec3 toObs = Normalize({o.obstacle.ground.x - o.pos.x, 0.0f, o.obstacle.ground.z - o.pos.z});
+                const Vec3 perp{toObs.z, 0.0f, -toObs.x};
+                const Vec3 leftFlank{o.pos.x + perp.x * 220.0f, o.pos.y, o.pos.z + perp.z * 220.0f};
+                const Vec3 rightFlank{o.pos.x - perp.x * 220.0f, o.pos.y, o.pos.z - perp.z * 220.0f};
+                const bool leftOk = host.footOk(host.ctx, leftFlank) &&
+                                    host.aerialGeom.ClearBody(o.pos, leftFlank, true);
+                const bool rightOk = host.footOk(host.ctx, rightFlank) &&
+                                     host.aerialGeom.ClearBody(o.pos, rightFlank, true);
+                if (macro::ShouldFlankDestroyable(o.obstacle.hp, o.obstacle.maxHp, leftOk || rightOk)) {
+                    const Vec3 flankPt = leftOk ? leftFlank : rightFlank;
+                    if (host.advancePoint(host.ctx, flankPt, 240.0f, true)) {
+                        EmitLog(s, cfg, host, "flank high-hp destroyable obstacle");
+                        return t;
+                    }
+                }
+            }
             const bool held = s.target == o.obstacle.id || o.nativeTarget == o.obstacle.id;
             if (o.meleeTracking && !o.meleeSwinging && !held) {
                 if (host.meleeGate) host.meleeGate(host.ctx, true, true);
@@ -2460,8 +2567,307 @@ private:
         return false;
     }
 
+    squad::SquadAssignment ObserveSquadAndTargets(const PolicyObservation& o,
+                                                  UnitPolicyState& s,
+                                                  std::uint64_t now) {
+        squad::BotSample self{};
+        self.id = o.id;
+        self.team = o.team;
+        self.pos = o.pos;
+        self.facing = o.forward;
+        self.targetId = s.target ? s.target : o.nativeTarget;
+        self.threatId = o.meleeAttacker ? o.meleeAttacker : s.target;
+        self.rescueUrgent = o.hurt || o.meleePressure;
+        self.underMeleeAttack = o.meleePressure;
+        self.canBeAssigned = true;
+        for (const auto& w : o.caps.weapons) {
+            if (!tactics::IsOrdinaryWeapon(w) || w.kind == native::WeaponKind::Melee) continue;
+            if (w.ready) self.hasReadyRanged = true;
+            if (w.isKnockdown) self.hasKnockdownWeapon = true;
+        }
+        self.canEngageDirectLos = self.hasReadyRanged;
+        squad_.ObserveBot(self, now);
+
+        for (std::size_t i = 0; i < o.allyCount; ++i) {
+            const auto& a = o.allies[i];
+            if (!a.isHuman || a.id == 0) continue;
+            squad::BotSample human{};
+            human.id = a.id;
+            human.team = o.team;
+            human.pos = a.pos;
+            human.facing = a.forward;
+            human.targetId = a.selectedTarget;
+            human.threatId = a.meleeAttacker ? a.meleeAttacker : a.selectedTarget;
+            human.rescueUrgent = a.hurt || a.meleeAttacker != 0;
+            human.underMeleeAttack = a.meleeAttacker != 0;
+            human.canBeAssigned = false;
+            squad_.ObserveBot(human, now);
+        }
+
+        std::array<squad::SquadEnemy, squad::kMaxEnemies> enemies{};
+        std::size_t enemyCount = 0;
+        for (std::size_t i = 0; i < o.targetCount; ++i) {
+            const auto& t = o.targets[i];
+            if (!t.alive || !t.enemy) continue;
+            auto& est = enemyStates_[t.id];
+            const bool teleported = est.hasPos && now >= est.seenAt &&
+                (now - est.seenAt) <= 500 &&
+                DistanceSq(t.ground, est.lastPos) > 350.0 * 350.0;
+            if ((t.cloaked && !est.wasCloaked) || (!t.cloaked && est.wasCloaked) || teleported) {
+                if (s.target == t.id) {
+                    s.weave = {};
+                }
+                s.repathAt = 0;
+            }
+            if (t.knockedDown && !est.wasKnockedDown) {
+                bool allyCredit = false;
+                for (std::size_t j = 0; j < o.allyCount; ++j) {
+                    const auto& a = o.allies[j];
+                    if (a.selectedTarget == t.id || a.contactTarget == t.id || a.rangedTarget == t.id) {
+                        allyCredit = true;
+                        break;
+                    }
+                }
+                est.downedByAlly = allyCredit;
+                est.downedAtMs = allyCredit ? now : 0;
+            } else if (!t.knockedDown) {
+                est.downedByAlly = false;
+                est.downedAtMs = 0;
+            }
+            est.hasPos = true;
+            est.lastPos = t.ground;
+            est.seenAt = now;
+            est.wasCloaked = t.cloaked;
+            est.wasKnockedDown = t.knockedDown;
+
+            if (enemyCount < squad::kMaxEnemies) {
+                auto& sqe = enemies[enemyCount++];
+                sqe.id = t.id;
+                sqe.team = t.team != o.team ? t.team : (o.team + 1u);
+                sqe.pos = t.ground;
+                sqe.knockedDown = t.knockedDown;
+                sqe.downedByAlly = est.downedByAlly;
+                sqe.downedAtMs = est.downedAtMs;
+                sqe.alive = true;
+            }
+        }
+        squad_.Recompute(o.team, enemies.data(), enemyCount, now);
+        return squad_.AssignmentFor(o.id);
+    }
+
+    static bool TryMissionRegroup(const PolicyObservation& o, UnitPolicyState& s,
+                                  const PolicyHost& host) noexcept {
+        if (!host.advancePoint) return false;
+        const PolicyAlly* human = nullptr;
+        for (std::size_t i = 0; i < o.allyCount; ++i) {
+            if (o.allies[i].isHuman) {
+                human = &o.allies[i];
+                break;
+            }
+        }
+        if (!human) return false;
+        const Vec3 slotPos = mission::ComputeRegroupSlot(human->pos, human->forward, o.wingmanSlot);
+        if (DistanceSq(o.pos, slotPos) <= 130.0 * 130.0) {
+            if (!s.noOpponentIdle && (o.moving || o.routeActive) && host.moveStop) {
+                host.moveStop(host.ctx);
+            }
+            s.noOpponentIdle = true;
+            s.movementIntent = false;
+            return false;
+        }
+        s.noOpponentIdle = false;
+        if (host.advancePoint(host.ctx, slotPos, 240.0f, false)) {
+            s.movementIntent = true;
+            return true;
+        }
+        return false;
+    }
+
+    static bool TryBatch3CombatManeuvers(const PolicyObservation& o, UnitPolicyState& s,
+                                          const PolicyTarget& t, const tactics::UnitStyle& style,
+                                          const squad::SquadAssignment& /*sqAsg*/,
+                                          const tactics::WeaponEvalContext& evalCtx,
+                                          float closingSpeed, const PolicyConfig& cfg,
+                                          const PolicyHost& host, std::uint64_t now,
+                                          bool& actedOut) noexcept {
+        actedOut = false;
+        if (o.caps.meleeBusy || o.caps.specialBusy || o.defenceMoving || o.hurt || o.forcedMoving) {
+            return false;
+        }
+
+        // 1. Live enemy projectile dodge on Hard when incoming ray enters 75u torso tube.
+        if (cfg.difficulty >= 2 && o.incomingProjectile.threatening) {
+            const auto bd = tactics::EvaluateBoost(
+                s.boost, o.caps.boostFraction, o.grounded, tactics::BoostIntent::UrgentRetreat,
+                now, cfg.difficulty, cfg.boostReservePercent / 100.0f);
+            const int dir = o.incomingProjectile.dodgeRight >= 0 ? kMoveDirRight : kMoveDirLeft;
+            if (DirectMove(o, s, dir, cfg.strafeDistance,
+                           bd.useDash ? kMoveEventDash : kMoveEventMove, false, host, now)) {
+                if (bd.allowJump && now >= s.hopAt && o.canJump && host.setJumpTime) {
+                    host.setJumpTime(host.ctx, static_cast<float>(cfg.jumpMs) / 1000.0f);
+                    s.hopAt = now + static_cast<std::uint64_t>(cfg.jumpCooldownMs);
+                }
+                actedOut = true;
+                EmitLog(s, cfg, host, "incoming projectile dodge");
+                return true;
+            }
+        }
+
+        // 2. Diving-sword defense: perpendicular boost evade against airborne melee dive.
+        const auto dive = aerial::EvaluateDivingSword(
+            s.flight, o.pos, o.forward, t.ground, t.grounded, t.verticalVelocity,
+            evalCtx.targetAlliedCombo || (t.meleeRange > 0.0f && t.meleeTracking), host.aerialGeom, now);
+        if (dive.evadeActive) {
+            if (host.cancelRoute) host.cancelRoute(host.ctx, false);
+            const auto bd = tactics::EvaluateBoost(
+                s.boost, o.caps.boostFraction, o.grounded, tactics::BoostIntent::UrgentRetreat,
+                now, cfg.difficulty, cfg.boostReservePercent / 100.0f);
+            if (host.setMoveType) host.setMoveType(host.ctx, bd.useDash ? kMoveEventDash : kMoveEventMove);
+            if (host.advancePoint && host.advancePoint(host.ctx, dive.evadePos, 240.0f, true)) {
+                actedOut = true;
+                EmitLog(s, cfg, host, "diving sword evade");
+                return true;
+            }
+        }
+
+        // 3. Stride-loop breaker: 1700ms oscillation triggers 1000ms lateral escape.
+        const auto stride = s.strideLoop.Update(o.pos, now, o.forward);
+        if (stride.escaping) {
+            if (host.advancePoint && host.advancePoint(host.ctx, stride.escapePos, 240.0f, true)) {
+                actedOut = true;
+                EmitLog(s, cfg, host, "stride-loop escape");
+                return true;
+            }
+        }
+
+        // 4. After-control peel & counter-rush scoring for Marksman/Skirmisher.
+        auto footingCheck = [&](Vec3 pt) -> bool {
+            return !host.footOk || host.footOk(host.ctx, pt);
+        };
+        const auto afterCtrl = counter_rush::EvaluateAfterControl(
+            {style.archetype, o.pos, t.ground, t.knockedDown, now, s.afterControlUntilMs},
+            footingCheck);
+        s.afterControlUntilMs = afterCtrl.nextActiveUntilMs;
+        if (afterCtrl.active && host.advancePoint &&
+            host.advancePoint(host.ctx, afterCtrl.peelPos, 240.0f, true)) {
+            const auto bd = tactics::EvaluateBoost(
+                s.boost, o.caps.boostFraction, o.grounded, tactics::BoostIntent::Retreat,
+                now, cfg.difficulty, cfg.boostReservePercent / 100.0f);
+            if (host.setMoveType) host.setMoveType(host.ctx, bd.useDash ? kMoveEventDash : kMoveEventMove);
+            actedOut = true;
+            EmitLog(s, cfg, host, "after-control peel");
+            return true;
+        }
+
+        if (style.archetype != tactics::Archetype::Brawler && !t.mapObstacle) {
+            std::array<Vec3, 16> otherEnemies{};
+            std::size_t otherCount = 0;
+            for (std::size_t i = 0; i < o.targetCount && otherCount < otherEnemies.size(); ++i) {
+                if (o.targets[i].alive && o.targets[i].enemy && o.targets[i].id != t.id) {
+                    otherEnemies[otherCount++] = o.targets[i].ground;
+                }
+            }
+            std::array<Vec3, 16> allyPos{};
+            std::size_t allyCount = 0;
+            Vec3 nearestAlly{};
+            bool hasAlly = false;
+            double bestAllyDistSq = 1e30;
+            for (std::size_t i = 0; i < o.allyCount && allyCount < allyPos.size(); ++i) {
+                allyPos[allyCount++] = o.allies[i].pos;
+                const double dSq = DistanceSq(o.pos, o.allies[i].pos);
+                if (!hasAlly || dSq < bestAllyDistSq) {
+                    hasAlly = true;
+                    bestAllyDistSq = dSq;
+                    nearestAlly = o.allies[i].pos;
+                }
+            }
+            counter_rush::CounterRushRequest crReq{};
+            crReq.selfPos = o.pos;
+            crReq.selfForward = o.forward;
+            crReq.threatPos = t.ground;
+            crReq.distance = t.rangedDistance;
+            crReq.closingSpeed = closingSpeed;
+            crReq.threatHasMelee = t.meleeRange > 0.0f || t.meleeTracking || t.meleeApproaching;
+            crReq.hasAlly = hasAlly;
+            crReq.nearestAllyPos = nearestAlly;
+            crReq.otherEnemies = otherEnemies.data();
+            crReq.otherEnemyCount = otherCount;
+            crReq.allies = allyPos.data();
+            crReq.allyCount = allyCount;
+            const auto cr = counter_rush::EvaluateCounterRush(crReq, footingCheck);
+            if (cr.active && host.advancePoint &&
+                host.advancePoint(host.ctx, cr.retreatPos, 240.0f, true)) {
+                const auto bd = tactics::EvaluateBoost(
+                    s.boost, o.caps.boostFraction, o.grounded, tactics::BoostIntent::UrgentRetreat,
+                    now, cfg.difficulty, cfg.boostReservePercent / 100.0f);
+                if (host.setMoveType) host.setMoveType(host.ctx, bd.useDash ? kMoveEventDash : kMoveEventMove);
+                actedOut = true;
+                EmitLog(s, cfg, host, "counter-rush retreat");
+                return true;
+            }
+        }
+
+        // 5. Legal aerial tactical perch, PerchWatch breakout, and ledge climb.
+        if (o.canJump && cfg.difficulty >= 2 && host.aerialGeom.ground != nullptr) {
+            bool wantsBreakout = false;
+            const auto watchPerch = aerial::UpdatePerchWatch(
+                s.flight, t.id, o.pos, t.ground, t.hp, host.aerialGeom, now, wantsBreakout);
+            const auto scanPerch = !s.flight.active && style.archetype == tactics::Archetype::Marksman
+                ? aerial::ScanTacticalPerch(s.flight, o.pos, t.ground, true, host.aerialGeom, now)
+                : aerial::PerchCandidate{};
+
+            Vec3 climbGoal{};
+            bool shouldStepFlight = s.flight.active;
+            if (shouldStepFlight) {
+                climbGoal = s.flight.landing;
+            } else if (wantsBreakout && watchPerch.found) {
+                shouldStepFlight = true;
+                climbGoal = watchPerch.pos;
+            } else if (scanPerch.found && scanPerch.heightGain >= 50.0f) {
+                shouldStepFlight = true;
+                climbGoal = scanPerch.pos;
+            }
+
+            if (shouldStepFlight) {
+                const auto cmd = aerial::StepFlight(
+                    s.flight, o.pos, climbGoal, o.grounded, o.verticalVelocity, host.aerialGeom, now);
+                if (cmd.active && host.advancePoint) {
+                    if (host.setJumpTime) host.setJumpTime(host.ctx, cmd.jumpSeconds);
+                    if (host.setMoveType) host.setMoveType(host.ctx, cmd.dash ? kMoveEventDash : kMoveEventMove);
+                    if (host.advancePoint(host.ctx, cmd.moveGoal, 240.0f, true)) {
+                        actedOut = true;
+                        EmitLog(s, cfg, host, "aerial tactical perch climb");
+                        return true;
+                    }
+                }
+            }
+
+            if ((t.ground.y - o.pos.y) < -aerial::kUnsafeDropY &&
+                !aerial::SafeDescent(o.pos, t.ground, host.aerialGeom) && host.moveStop) {
+                host.moveStop(host.ctx);
+                actedOut = true;
+                EmitLog(s, cfg, host, "safe descent blocked sheer drop");
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    struct TrackedEnemyState {
+        bool hasPos = false;
+        Vec3 lastPos{};
+        std::uint64_t seenAt = 0;
+        bool wasCloaked = false;
+        bool wasKnockedDown = false;
+        bool downedByAlly = false;
+        std::uint64_t downedAtMs = 0;
+    };
+
     std::unordered_map<std::uint32_t, UnitPolicyState> states_;
+    std::unordered_map<std::uint32_t, TrackedEnemyState> enemyStates_;
     tactics::PilotReads pilotReads_;
+    squad::SquadCoordinator squad_;
     std::uint64_t sweepAt_ = 0;
 };
 
