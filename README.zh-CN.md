@@ -86,7 +86,9 @@
 | 功能 | 简介 |
 |---|---|
 | [FPS 上限](docs/fps-limit.zh-CN.md) <!-- catalog: `fps_limit` --> | 提高渲染帧率上限，保留原生游戏速度 |
-| [原生无边框显示](docs/native-display.zh-CN.md) <!-- catalog: `native_display` --> | **Beta** · 宽屏战斗渲染、独立 HUD 缩放与自定义本地界面贴图 |
+| [原生无边框显示](docs/native-display.zh-CN.md) <!-- catalog: `native_display` --> | **Beta** · 宽屏战斗渲染、可选 2×/4× 离屏 MSAA 抗锯齿、独立 HUD 缩放与自定义本地界面贴图 |
+| [战斗飘血真实伤害数值](docs/damage-numbers.zh-CN.md) <!-- catalog: `damage_numbers` --> | 在战斗中实时读取机体真实血量扣除并弹出上浮飘血伤害数值（高额金字突出，可选自伤、友军受击与回血显示） |
+| [战斗三维运动残影特效](docs/motion-echo.zh-CN.md) <!-- catalog: `motion_echo` --> | 在 Trans-Am、MEPE、超级模式、光之翼与仅己方可见隐身状态下抓取即时 3D 动作网格与矩阵绘制渐变运动残影 |
 | [机库管理](docs/hangar-manager.zh-CN.md) <!-- catalog: `hangar_manager` --> | 整理机库、预览并兑换重复机体，支持导入机体。服务器确认后显示同步进度，连接慢时自动补查缺页 |
 | [保管库一键领取](docs/storage-claim.zh-CN.md) <!-- catalog: `storage_claim` --> | 在保管库页内确认一次，按顺序领取当前页签全部分页的物品或礼物 |
 | [自动机库容量](docs/hangar-capacity.zh-CN.md) <!-- catalog: `hangar_capacity` --> | 按账号持有数量与预留空位自动将机库从 `1200` 扩充至最高 `6000` 格，并支持超 1200 分页与换槽（WorldServer） |
@@ -152,7 +154,7 @@
 | [好友列表修复](docs/friend-list-fix.zh-CN.md) <!-- catalog: `friend_list_fix`、`friend_list_client_fix` --> | 保留离线好友、当前名字和军衔，兼容更宽的角色名字段；恢复主页面 USER LIST 的中文菜单及原生聊天界面 |
 | [缺失动画的变形卡死修复](docs/transform-input-fix.zh-CN.md) <!-- catalog: `transform_input_fix` --> | 阿普萨拉斯 III 或已登记导入形态链缺少过渡动画时，恢复原生状态退出，解除移动与攻击锁定 |
 | [军衔回退修复](docs/rank-progression-fix.zh-CN.md) <!-- catalog: `rank_progression_fix` --> | 防止战斗结算降低已有军衔（WorldServer） |
-| [首次登录大厅音乐](docs/lobby-music-fix.zh-CN.md) <!-- catalog: `lobby_music_fix` --> | 恢复首次登录时的大厅音乐 |
+| [大厅、战斗与结算背景音乐](docs/lobby-music-fix.zh-CN.md) <!-- catalog: `lobby_music_fix` --> | 恢复首次登录大厅曲目，并可分别为大厅、战斗与结算指定 `BGM\*.mp3` 或 `random` 随机曲库播放 |
 | [活动扭蛋币种显示](docs/capsule-currency-fix.zh-CN.md) <!-- catalog: `capsule_currency_fix` --> | 9301 号机在列表和购买确认框中显示为 99 代币 |
 | [商城租赁与中文选项修复](docs/shop-labels.zh-CN.md) <!-- catalog: `shop_labels` --> | 显示租赁/永久、实际数量和中文选项名 |
 | [商城图片文字汉化](docs/shop-art-localization.zh-CN.md) <!-- catalog: `shop_art_localization` --> | 汉化受支持涂料图片内的军衔文字 |

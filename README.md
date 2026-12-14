@@ -87,7 +87,9 @@ Everyday frame-rate, display, hangar and claim controls.
 | Feature | Overview |
 |---|---|
 | [FPS cap](docs/fps-limit.md) <!-- catalog: `fps_limit` --> | Raise the rendering ceiling while keeping native gameplay speed |
-| [Native borderless display](docs/native-display.md) <!-- catalog: `native_display` --> | **Beta** · Native widescreen battles, independent HUD sizing, and custom local UI artwork |
+| [Native borderless display](docs/native-display.md) <!-- catalog: `native_display` --> | **Beta** · Native widescreen battles, optional 2×/4× offscreen MSAA, independent HUD sizing, and custom local UI artwork |
+| [Floating damage numbers](docs/damage-numbers.md) <!-- catalog: `damage_numbers` --> | Display floating real HP damage numbers (normal, heavy gold crit, optional self/ally/heal) above units in battle using the native digit atlas |
+| [3D motion afterimages](docs/motion-echo.md) <!-- catalog: `motion_echo` --> | Render live 3D pose-captured afterimages during Trans-Am, MEPE, Hyper Mode, Wings of Light, and local-only stealth states |
 | [Hangar manager](docs/hangar-manager.md) <!-- catalog: `hangar_manager` --> | Sort and exchange duplicate units, including imported units. Track refresh progress after confirmation and recover missing pages on slow connections. |
 | [Storage claim all](docs/storage-claim.md) <!-- catalog: `storage_claim` --> | Claim every item or gift across all pages in the current Storage tab with one confirmation |
 | [Automatic hangar capacity](docs/hangar-capacity.md) <!-- catalog: `hangar_capacity` --> | Dynamically expand hangars from `1200` up to `6000` slots with headroom and cross-1200 paging (WorldServer) |
@@ -154,7 +156,7 @@ Repairs for crashes, freezes, disconnected sessions and incorrect displays in ex
 | [Friend list fix](docs/friend-list-fix.md) <!-- catalog: `friend_list_fix`, `friend_list_client_fix` --> | Keep offline friends, current names and ranks with wider pilot-name columns; Chinese actions in the home USER LIST and the built-in messenger |
 | [Missing-animation transform input fix](docs/transform-input-fix.md) <!-- catalog: `transform_input_fix` --> | Recover the native transform exit for Apsalus III and verified imported chains with missing transition animations |
 | [Battle rank regression fix](docs/rank-progression-fix.md) <!-- catalog: `rank_progression_fix` --> | Stop battle settlement from lowering a pilot's rank (WorldServer) |
-| [First login lobby music](docs/lobby-music-fix.md) <!-- catalog: `lobby_music_fix` --> | Restore the lobby music on first login |
+| [First login lobby music](docs/lobby-music-fix.md) <!-- catalog: `lobby_music_fix` --> | Restore the lobby music on first login and optionally pick custom `.mp3` or `random` BGM tracks for lobby, battle, and result screens |
 | [Activity capsule currency](docs/capsule-currency-fix.md) <!-- catalog: `capsule_currency_fix` --> | Show machine 9301 as 99 coins in the list and purchase confirmation |
 | [Shop rental and Unicode labels](docs/shop-labels.md) <!-- catalog: `shop_labels` --> | Readable rental/permanent labels, numeric quantities and Chinese shop options |
 | [Chinese shop artwork labels](docs/shop-art-localization.md) <!-- catalog: `shop_art_localization` --> | Translate rank text baked into supported paint artwork |

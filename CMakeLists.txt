@@ -441,7 +441,7 @@ if(BUILD_TESTING)
     set_tests_properties(login_showcase_fit login_showcase_selection
                          login_showcase_actual_dll login_showcase_missing_fit PROPERTIES TIMEOUT 30)
 endif()
-sdgo_add_mod(lobby_music_fix DESCRIPTION "first login lobby music restoration"
+sdgo_add_mod(lobby_music_fix DESCRIPTION "lobby, battle, and result music picker"
              SOURCES mods/lobby_music_fix/lobby_music_fix.cpp FILES symbols.fragment.ini)
 if(BUILD_TESTING)
     add_executable(lobby_music_fix_dll_test tests/lobby_music_fix_dll_test.cpp)
@@ -450,7 +450,8 @@ if(BUILD_TESTING)
     add_dependencies(lobby_music_fix_dll_test lobby_music_fix)
     add_test(NAME lobby_music_fix_actual_dll COMMAND lobby_music_fix_dll_test "$<TARGET_FILE:lobby_music_fix>" present)
     add_test(NAME lobby_music_fix_missing_file COMMAND lobby_music_fix_dll_test "$<TARGET_FILE:lobby_music_fix>" missing)
-    set_tests_properties(lobby_music_fix_actual_dll lobby_music_fix_missing_file PROPERTIES TIMEOUT 30)
+    add_test(NAME lobby_music_fix_custom_bgm COMMAND lobby_music_fix_dll_test "$<TARGET_FILE:lobby_music_fix>" custom)
+    set_tests_properties(lobby_music_fix_actual_dll lobby_music_fix_missing_file lobby_music_fix_custom_bgm PROPERTIES TIMEOUT 30)
 endif()
 sdgo_add_mod(waitroom_window_fix DESCRIPTION "native wait-room window initialization guard"
              SOURCES mods/waitroom_window_fix/waitroom_window_fix.cpp FILES symbols.fragment.ini)
@@ -519,8 +520,15 @@ endif()
 sdgo_add_mod(fps_limit DESCRIPTION "native config.xml FPS cap" SOURCES mods/fps_limit/fps_limit.cpp)
 sdgo_add_mod(native_display DESCRIPTION "native borderless display and render size"
              SOURCES mods/native_display/native_display.cpp mods/native_display/sprite_presentation.cpp
-                     mods/native_display/artwork.cpp
+                     mods/native_display/artwork.cpp mods/native_display/offscreen_msaa.cpp
              FILES symbols.fragment.ini LIBS user32 comctl32 ole32 windowscodecs bcrypt)
+if(BUILD_TESTING)
+    add_executable(native_display_msaa_test tests/native_display_msaa_test.cpp mods/native_display/offscreen_msaa.cpp)
+    target_link_libraries(native_display_msaa_test PRIVATE sdgo_api)
+    sdgo_strict(native_display_msaa_test)
+    add_test(NAME native_display_msaa_test COMMAND native_display_msaa_test)
+    set_tests_properties(native_display_msaa_test PROPERTIES TIMEOUT 30)
+endif()
 sdgo_add_mod(announcements DESCRIPTION "scheduled native announcements"
              SOURCES mods/announcements/announcements.cpp FILES symbols.fragment.ini rules.json runtime.ini news-settings.json news.ini LIBS ole32 oleaut32 uuid comctl32 winhttp)
 
@@ -828,6 +836,21 @@ sdgo_add_mod(capsule_multipull_client DESCRIPTION "client 10-pull capsule button
              SOURCES mods/capsule_multipull_client/capsule_multipull_client.cpp
                      mods/capsule_multipull_client/multipull_ui.cpp
              LIBS user32 bcrypt FILES symbols.fragment.ini)
+sdgo_add_mod(damage_numbers DESCRIPTION "floating real HP damage numbers"
+             SOURCES mods/damage_numbers/damage_numbers.cpp
+             FILES symbols.fragment.ini)
+sdgo_add_mod(motion_echo DESCRIPTION "native 3D motion afterimages"
+             SOURCES mods/motion_echo/motion_echo.cpp
+             FILES symbols.fragment.ini)
+if(BUILD_TESTING)
+    add_executable(damage_numbers_test tests/damage_numbers_test.cpp)
+    sdgo_strict(damage_numbers_test)
+    add_test(NAME damage_numbers_test COMMAND damage_numbers_test)
+    add_executable(motion_echo_test tests/motion_echo_test.cpp)
+    sdgo_strict(motion_echo_test)
+    add_test(NAME motion_echo_test COMMAND motion_echo_test)
+    set_tests_properties(damage_numbers_test motion_echo_test PROPERTIES TIMEOUT 30)
+endif()
 
 # Shared capsule resource provider, distributed inside the owner toolkit. The
 # generated player bundle uses one capsule_catalog instance for all machines.

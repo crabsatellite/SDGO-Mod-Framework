@@ -29,6 +29,7 @@ Play battles in a borderless window at your chosen render resolution and HUD sca
 |---|---|---|---|
 | **`无边框分辨率`** (Borderless resolution) | `desktop`, `1080p`, `1440p`, `2160p` | `desktop` | Battle render resolution (see below) |
 | **`战斗 HUD 大小`** (Battle HUD size) | `auto`, `off`, `125%`, `150%` | `auto` | Scales fixed battle HUD elements independently of render resolution |
+| **`战斗画面多重采样抗锯齿（MSAA）`** | `off`, `2x`, `4x` | `off` | Offscreen D3D9 MSAA (`2×` / `4×`) resolved before post-process bloom and `Present` |
 
 - **How resolutions behave:**
   - `desktop`: fills your startup monitor at its native pixel resolution during battle.
@@ -63,3 +64,7 @@ Under **`游戏功能`** -> **`原生无边框显示`** -> **`设置`**, expand 
   - Native `CSprite` draws (`native_display.atlas_render` / `native_display.atlas_bind`), which use normalized `[0..1]` UV coordinates in their vertex buffers, swap the stage-0 texture for that draw and restore the original texture immediately afterward.
   - Fixed battle HUD scaling (`hud_team`, `hud_deathmatch`, `hud_mission`, `hud_grid`, `hud_leader`, `hud_base`, `hud_observer`, `hud_deathmatch_observer`) applies `hudScale` around screen-band anchors (`top-left`, `top-center/right`, `bottom-center`, `center`).
 - **Limits:** Preview encoder accepts PNGs up to `32 MiB` and `4096×4096` px; **`2. 应用到游戏`** enforces `<= 16 MiB` per PNG (`kMaxPngBytes`), `<= 2048` px source edge before `2×`/`3×` scaling (`<= 4096` px uploaded), `kMaxAtlases = 24`, and `kMaxTextureBytes = 96 MiB`.
+
+## Attribution
+
+Offscreen D3D9 MSAA render-target resolution approach inspired by Bilibili creator **[孤独的厨二](https://space.bilibili.com/17327084)** and reimplemented natively on `GOnline-54BE1568`.

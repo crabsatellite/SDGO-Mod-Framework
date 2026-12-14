@@ -29,6 +29,7 @@
 |---|---|---|---|
 | 「无边框分辨率」 | `desktop`、`1080p`、`1440p`、`2160p` | `desktop` | 战斗画面的渲染分辨率（见下文） |
 | 「战斗 HUD 大小」 | `auto`、`off`、`125%`、`150%` | `auto` | 独立缩放固定战斗 HUD，不绑定渲染分辨率 |
+| 「战斗画面多重采样抗锯齿（MSAA）」 | `off`、`2x`、`4x` | `off` | 开启 2× 或 4× 离屏 D3D9 MSAA，在后处理泛光和画面呈现前自动解析还原 |
 
 - **分辨率行为：**
   - `desktop`：按游戏启动所在显示器的实际像素铺满无边框画面。
@@ -63,3 +64,7 @@
   - 原生 `CSprite` 路径（`native_display.atlas_render` / `native_display.atlas_bind`）的顶点缓冲使用归一化 `[0..1]` UV 坐标，因此在绘制当次替换 stage-0 纹理并在绘制结束后立即还原原纹理。
   - 战斗 HUD 缩放挂钩 `hud_team`、`hud_deathmatch`、`hud_mission`、`hud_grid`、`hud_leader`、`hud_base`、`hud_observer`、`hud_deathmatch_observer`，按屏幕固定边缘/角落锚点对 `D3DMATRIX` 施加 `hudScale`。
 - **大小与数量限制：** 本地预览解码支持不超过 `32 MiB`、单边 `4096` 像素的 PNG；**「2. 应用到游戏」**限制每张 PNG 不超过 `16 MiB`（`kMaxPngBytes`）、原图单边不超过 `2048` 像素（放大后不超过 `4096` 像素），驻留上限 `kMaxAtlases = 24`、`kMaxTextureBytes = 96 MiB`。
+
+## 致谢
+
+离屏 D3D9 MSAA 抗锯齿渲染目标接管思路参考 B 站作者 **[孤独的厨二](https://space.bilibili.com/17327084)** 的设计，并基于 `GOnline-54BE1568` 原生渲染流程独立重写。

@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "distribution": "public",
+  "id": "damage_numbers",
+  "title": "战斗飘血真实伤害数值",
+  "category": "gameplay",
+  "hosts": ["client"],
+  "description": "战斗中机体真实 HP 扣除时，在受击机体上方弹出上浮淡出的真实伤害数字，高额伤害金色放大高亮，可选显示自伤、友军受击与回复数值。",
+  "presentation": "configurable",
+  "mechanism": "每帧读取战场各参战机体的真实生命值变化并投影到屏幕坐标，直接复用客户端自带战斗数字贴图图集（txrs\\1535.txr）进行叠加绘制，不修改任何战斗伤害判定或服务端协议。",
+  "settings": [
+    {
+      "id": "scale",
+      "key": "Scale",
+      "label": "数字缩放比例（50–200%）",
+      "type": "integer",
+      "default": 100,
+      "min": 50,
+      "max": 200,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    },
+    {
+      "id": "duration_ms",
+      "key": "DurationMs",
+      "label": "显示时长（毫秒，300–2500）",
+      "type": "integer",
+      "default": 850,
+      "min": 300,
+      "max": 2500,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    },
+    {
+      "id": "show_self_damage",
+      "key": "ShowSelfDamage",
+      "label": "显示自身受到的伤害（红色）",
+      "type": "boolean",
+      "default": true,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    },
+    {
+      "id": "show_ally_damage",
+      "key": "ShowAllyDamage",
+      "label": "显示友军受到的伤害（橙色）",
+      "type": "boolean",
+      "default": false,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    },
+    {
+      "id": "show_heal_numbers",
+      "key": "ShowHealNumbers",
+      "label": "显示生命回复数值（绿色）",
+      "type": "boolean",
+      "default": false,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    },
+    {
+      "id": "combine_rapid_ms",
+      "key": "CombineRapidMs",
+      "label": "极短连击合并窗口（毫秒，0 为不合并，上限 300）",
+      "type": "integer",
+      "default": 0,
+      "min": 0,
+      "max": 300,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    }
+  ]
+}

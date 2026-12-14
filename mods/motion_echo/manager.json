@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "distribution": "public",
+  "id": "motion_echo",
+  "title": "战斗三维运动残影特效",
+  "category": "gameplay",
+  "hosts": ["client"],
+  "description": "在特定机能激活或高机动形态下（Trans-Am、MEPE 残像、明镜止水/超级模式、光之翼以及仅己方可见的死神隐身残影），捕获机体即时骨骼与刚体网格快照并在 3D 场景末尾淡出渲染运动残影。",
+  "presentation": "configurable",
+  "mechanism": "在 3D 战斗场景渲染结束瞬间读取各机体当前激活的被动技能与第二形态标记：命中规则时快照各可见刚体节点与实时世界矩阵并以半透明着色淡出绘制。隐身类残影严格仅限本地本机生成，绝不暴露远端隐身敌机。",
+  "settings": [
+    {
+      "id": "max_ghosts_per_unit",
+      "key": "MaxGhostsPerUnit",
+      "label": "单机最大同时残影数（1–10）",
+      "type": "integer",
+      "default": 5,
+      "min": 1,
+      "max": 10,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    },
+    {
+      "id": "lifetime_ms",
+      "key": "LifetimeMs",
+      "label": "残影存续时长（毫秒，100–800）",
+      "type": "integer",
+      "default": 280,
+      "min": 100,
+      "max": 800,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    },
+    {
+      "id": "interval_ms",
+      "key": "IntervalMs",
+      "label": "残影采样最小间隔（毫秒，16–200）",
+      "type": "integer",
+      "default": 45,
+      "min": 16,
+      "max": 200,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    },
+    {
+      "id": "opacity",
+      "key": "Opacity",
+      "label": "残影初始不透明度（15–95%）",
+      "type": "integer",
+      "default": 55,
+      "min": 15,
+      "max": 95,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    },
+    {
+      "id": "enable_trans_am",
+      "key": "EnableTransAm",
+      "label": "启用 Trans-Am 绯红残影",
+      "type": "boolean",
+      "default": true,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    },
+    {
+      "id": "enable_mepe",
+      "key": "EnableMepe",
+      "label": "启用 F91 / MEPE 淡青残像",
+      "type": "boolean",
+      "default": true,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    },
+    {
+      "id": "enable_hyper_mode",
+      "key": "EnableHyperMode",
+      "label": "启用超级模式 / 明镜止水金色残影",
+      "type": "boolean",
+      "default": true,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    },
+    {
+      "id": "enable_wings_of_light",
+      "key": "EnableWingsOfLight",
+      "label": "启用命运 / 光之翼苍蓝残影",
+      "type": "boolean",
+      "default": true,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    },
+    {
+      "id": "enable_local_stealth",
+      "key": "EnableLocalStealth",
+      "label": "启用隐身残影（仅对本地自己机体生效）",
+      "type": "boolean",
+      "default": true,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    }
+  ]
+}

@@ -44,6 +44,23 @@
       "section": "settings",
       "audience": "user",
       "activation": "restart_required"
+    },
+    {
+      "id": "msaa",
+      "key": "Msaa",
+      "label": "战斗画面多重采样抗锯齿（MSAA）",
+      "type": "choice",
+      "default": "off",
+      "options": ["off", "2x", "4x"],
+      "option_labels": {
+        "off": "off（关闭，沿用游戏默认）",
+        "2x": "2x（2× MSAA 离屏抗锯齿）",
+        "4x": "4x（4× MSAA 离屏抗锯齿）"
+      },
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
     }
   ]
 }
