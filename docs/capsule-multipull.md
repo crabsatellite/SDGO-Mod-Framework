@@ -1,5 +1,7 @@
 # Capsule 10-Pull (`capsule_multipull_client` & `capsule_multipull_server`)
 
+[简体中文](capsule-multipull.zh-CN.md) · [Back to the feature index](../README.md)
+
 Atomic, server-authoritative 10-pull gacha support for **Activity**, **Collection**, **Ordinary GP**, and **Coin** capsule machines.
 
 > UX workflow inspired by community creator **[孤独的厨二](https://space.bilibili.com/17327084)** and reimplemented cleanly for native multiplayer client/server execution.
@@ -19,5 +21,7 @@ Atomic, server-authoritative 10-pull gacha support for **Activity**, **Collectio
 
 ## Configuration
 
-- Server (`mods/capsule_multipull_server/mod.ini`): `Enabled`, `MaxPullCount` (default `10`), `AllowActivity`, `AllowOrdinary`, `AllowCoin`, `MaxDropBoxPending` (default `5000`).
-- Client (`mods/capsule_multipull_client/mod.ini`): `Enabled` (`0`/`1`).
+- **In SDGO Mod Manager (`游戏功能`):**
+  - **WorldServer (`扭蛋一键十连抽 · World 服务端` -> `设置`):** Configure `Enabled`, `AllowActivity`, `AllowOrdinary`, `AllowCoin`, `MaxPullCount` (`1–10`, default `10`), and `MaxDropBoxPending` (`10–20000`, default `5000`).
+  - **Client (`扭蛋一键十连抽 · 客户端` -> `设置`):** Enable or disable `Enabled`.
+- **Underlying config files:** Server (`mods/capsule_multipull_server/mod.ini`) and Client (`mods/capsule_multipull_client/mod.ini`).

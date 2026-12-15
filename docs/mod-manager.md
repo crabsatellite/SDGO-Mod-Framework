@@ -23,7 +23,7 @@ Under **`游戏功能`** (Game features), each card shows its name, a short desc
 
 For client folders, **`导入功能扩展包`** (Import Feature Pack) installs generated runtime ZIP packages (such as unit or operator client packages). Note that the player FRP zip (`SDGO-player-connection.zip`) contains only `config.ini` (no `mod.ini`), so extract it directly into the client game root folder and enable **`客户端网络映射（FRP 联机）`** (Client network routing) under **`游戏功能`** (or follow **`玩家联机同步：安装并跟随服主配置`**), rather than using **`导入功能扩展包`**.
 
-When only client folders are added, the sidebar shows **`游戏功能`** (Game features) and **`内置修复`** (Built-in Fixes). Adding a server folder—or clicking **`我是服主：显示服主工具`** (I am a server owner: show owner tools), which can be collapsed with **`收起`** (Collapse)—reveals the 18 **`服主工具`** (Owner tools) panels and **`后台任务`** (Background tasks):
+When only client folders are added, the sidebar shows **`游戏功能`** (Game features), **`内置修复`** (Built-in Fixes), and **`机体图鉴`** (Unit Encyclopedia; see [unit encyclopedia](encyclopedia.md)). Adding a server folder—or clicking **`我是服主：显示服主工具`** (I am a server owner: show owner tools), which can be collapsed with **`收起`** (Collapse)—reveals the 19 **`服主工具`** (Owner tools) panels and **`后台任务`** (Background tasks):
 
 - **`战斗奖励`** (Battle rewards)
 - **`副官与能力`** (Operators and abilities)
@@ -34,7 +34,7 @@ When only client folders are added, the sidebar shows **`游戏功能`** (Game f
 - **`任务行为`** (Mission behavior)
 - **`原版任务生命次数`** (Original mission life limits; see [mission lives](mission-lives.md))
 - **`收藏扭蛋`** (Collection capsule)
-- **`机库整理与批量回收服务端`** (Hangar sort & exchange server)
+- **`机库整理与批量回收服务端`** (Hangar sort, exchange & blueprint cleanup server)
 - **`机体导入`** (Unit import)
 - **`节日与生日赠礼`** (Holiday and birthday gifts)
 - **`公告与展示规则`** (Announcements and display rules)
@@ -43,6 +43,7 @@ When only client folders are added, the sidebar shows **`游戏功能`** (Game f
 - **`地图与任务导入`** (Map and mission import)
 - **`新手保护`** (Newcomer protection)
 - **`自定义贴纸`** (Custom stickers)
+- **`机师装备管理`** (Pilot equipment management; see [reusable pilot equipment](pilot-equipment.md))
 - **`后台任务`** (Background tasks)
 
 Identify custom content files with the [import route table](content-boundaries.md#choose-the-correct-custom-import-route) by checking the root manifest rather than just the `.zip` extension.

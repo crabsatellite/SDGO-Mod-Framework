@@ -20,7 +20,7 @@ Play battles in a borderless window at your chosen render resolution and HUD sca
 1. Close the game and open **SDGO Mod Manager**.
 2. Select your client under **`当前目录`** (Current Directory) and go to **`游戏功能`** (Game features).
 3. Switch on **`原生无边框显示`** (Native borderless display), then click **`设置`** (Settings).
-4. Choose **`无边框分辨率`** (Borderless resolution) and **`战斗 HUD 大小`** (Battle HUD size).
+4. Choose **`无边框分辨率`** (Borderless resolution), **`战斗 HUD 大小`** (Battle HUD size), and optionally **`战斗画面多重采样抗锯齿（MSAA）`** (Battle MSAA).
 5. Click **`保存设置`** (Save settings), then start the game normally.
 
 ### Settings reference
@@ -64,6 +64,7 @@ Under **`游戏功能`** -> **`原生无边框显示`** -> **`设置`**, expand 
   - Native `CSprite` draws (`native_display.atlas_render` / `native_display.atlas_bind`), which use normalized `[0..1]` UV coordinates in their vertex buffers, swap the stage-0 texture for that draw and restore the original texture immediately afterward.
   - Fixed battle HUD scaling (`hud_team`, `hud_deathmatch`, `hud_mission`, `hud_grid`, `hud_leader`, `hud_base`, `hud_observer`, `hud_deathmatch_observer`) applies `hudScale` around screen-band anchors (`top-left`, `top-center/right`, `bottom-center`, `center`).
 - **Limits:** Preview encoder accepts PNGs up to `32 MiB` and `4096×4096` px; **`2. 应用到游戏`** enforces `<= 16 MiB` per PNG (`kMaxPngBytes`), `<= 2048` px source edge before `2×`/`3×` scaling (`<= 4096` px uploaded), `kMaxAtlases = 24`, and `kMaxTextureBytes = 96 MiB`.
+- **Offscreen D3D9 MSAA (`off`, `2x`, `4x`):** When `2x` or `4x` (`D3DMULTISAMPLE_2_SAMPLES` / `D3DMULTISAMPLE_4_SAMPLES`) is enabled, battle frames render to multisampled offscreen color (`CreateRenderTarget`) and depth-stencil (`CreateDepthStencilSurface`) surfaces, resolve back to the render target via `StretchRect` prior to `postprocess_begin` and `Present`, and release all multisample surfaces cleanly before `IDirect3DDevice9::Reset` or `Release`.
 
 ## Attribution
 

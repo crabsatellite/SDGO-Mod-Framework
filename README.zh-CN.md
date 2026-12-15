@@ -25,7 +25,7 @@
 | [副官与能力管理](docs/operator-assistant.zh-CN.md) | [机库管理](docs/hangar-manager.zh-CN.md) |
 |:---:|:---:|
 | [![副官与能力管理](docs/operator-manager-demo.webp)](docs/operator-assistant.zh-CN.md) | [![机库管理](docs/hangar-manager-demo.webp)](docs/hangar-manager.zh-CN.md) |
-| 配置副官显示、能力、补给掉落与发放方式。 | 在机体管理页整理机库，预览并兑换重复机体。 |
+| 配置副官显示、能力、补给掉落与发放方式。 | 在机体管理页整理机库、预览并兑换重复机体，并在服主面板批量清理重复设计图返还 GB。 |
 
 [玩法扩展](#玩法扩展) · [玩家辅助与界面](#玩家辅助与界面) · [服主管理与内容编辑](#服主管理与内容编辑) · [联机与更新](#联机与更新) · [基础修复](#基础修复) · [开发诊断](#开发诊断)
 
@@ -56,10 +56,10 @@
 | 功能 | 简介 |
 |---|---|
 | [对战 AI](docs/pvp-ai.zh-CN.md) <!-- catalog: `pvp_ai`、`match_ai` --> | 房名写 `!ai` 加入 AI 对手和队友，支持原版计分、坠落判死、扣命及原版出生点复活，可设置补位方式和数量 |
-| [任务 AI 僚机](docs/coop-wingmen.zh-CN.md) <!-- catalog: `coop_ai`、`mission_ai` --> | 任务房名写 `!ai hard` 可选 Hard，AI 按玩家生命额度复活；`!ai3 inf` 开启 AI 无限复活 |
+| [任务 AI 僚机](docs/coop-wingmen.zh-CN.md) <!-- catalog: `coop_ai`、`mission_ai` --> | 任务房名写 `!ai hard` 可选 Hard，AI 按玩家生命额度复活；`!ai3 inf` 开启无限复活，并支持任务目标优先、高体形 Boss 垂直瞄准钳位与空闲 V 字编队护航 |
 | [PvE AI TAB 队友列表](docs/pve-ai-scoreboard.zh-CN.md) <!-- catalog: `pve_ai_scoreboard` --> | 自动把已注册的 AI 队友加入原生 PvE TAB 列表；存活或等待复活时都显示名字、机体、击破、助攻和分数 |
-| [战斗 AI 难度](docs/battle-ai.zh-CN.md) <!-- catalog: `battle_ai`、`battle_ai_server` --> | 在房名中选择 Easy／Medium／Hard 三档对战 AI 难度。地板塌陷时，AI 可尝试用原版推进脱险 |
-| [王牌驾驶员 AI](docs/ace-ai.zh-CN.md) <!-- catalog: `ace_ai`、`ace_ai_server` --> | 对战 AI 与我方任务僚机可按服主配置成为有姓名的王牌驾驶员，难度、HP 与普通攻击倍率由服务端统一决定 |
+| [战斗 AI 难度](docs/battle-ai.zh-CN.md) <!-- catalog: `battle_ai`、`battle_ai_server` --> | 基于原生纯 C++ 战术决策引擎提供 Easy／Medium／Hard 三档难度，支持三职业定位、近战立回与防反、实时投射物闪避、小队救援与包抄、高台攀爬及塌陷地板推进脱险 |
+| [王牌驾驶员 AI](docs/ace-ai.zh-CN.md) <!-- catalog: `ace_ai`、`ace_ai_server` --> | 对战 AI 与我方任务僚机可按服主配置成为有姓名的王牌驾驶员，难度、HP 与普通攻击倍率由服务端统一决定；搭配战斗 AI 时启用 6 种王牌战术人格与属性克制偏好 |
 | [任务行为版本](docs/mission-behavior.zh-CN.md) <!-- catalog: `mission_behavior`、`mission_behavior_server` --> | 统一选择任务 AI 与刷怪使用 OC 原版行为或现有行为，客户端与全部 Battle 频道同步 |
 | [原版任务生命次数](docs/mission-lives.zh-CN.md) <!-- catalog: `mission_lives` --> | 按任务和难度单独修改原版合作任务的每局生命次数 |
 | [AI 机师互动台词（可选）](docs/ai-dialogue.zh-CN.md) <!-- catalog: `ai_dialogue` --> | AI 机师按战况和机体人设说台词、给队友建议；需自填 DeepSeek 密钥，默认关闭 |
@@ -90,13 +90,14 @@
 | [原生无边框显示](docs/native-display.zh-CN.md) <!-- catalog: `native_display` --> | **Beta** · 宽屏战斗渲染、可选 2×/4× 离屏 MSAA 抗锯齿、独立 HUD 缩放与自定义本地界面贴图 |
 | [战斗飘血真实伤害数值](docs/damage-numbers.zh-CN.md) <!-- catalog: `damage_numbers` --> | 在战斗中实时读取机体真实血量扣除并弹出上浮飘血伤害数值（高额金字突出，可选自伤、友军受击与回血显示） |
 | [战斗三维运动残影特效](docs/motion-echo.zh-CN.md) <!-- catalog: `motion_echo` --> | 在 Trans-Am、MEPE、超级模式、光之翼与仅己方可见隐身状态下抓取即时 3D 动作网格与矩阵绘制渐变运动残影 |
-| [机库管理](docs/hangar-manager.zh-CN.md) <!-- catalog: `hangar_manager` --> | 整理机库、预览并兑换重复机体，支持导入机体。服务器确认后显示同步进度，连接慢时自动补查缺页 |
+| [机库管理](docs/hangar-manager.zh-CN.md) <!-- catalog: `hangar_manager` --> | 整理机库、预览并兑换重复机体（支持导入机体，同步进度与缺页补查），并在服主面板批量清理重复／已有机体设计图返还 GB |
 | [保管库一键领取](docs/storage-claim.zh-CN.md) <!-- catalog: `storage_claim` --> | 在保管库页内确认一次，按顺序领取当前页签全部分页的物品或礼物 |
 | [自动机库容量](docs/hangar-capacity.zh-CN.md) <!-- catalog: `hangar_capacity` --> | 按账号持有数量与预留空位自动将机库从 `1200` 扩充至最高 `6000` 格，并支持超 1200 分页与换槽（WorldServer） |
-| [商城汉化与中文检索](docs/shop-localization.zh-CN.md) <!-- catalog: `shop_localization` --> | 汉化名称、说明和预览，支持中文组合检索；Manager 可检查词典与内容文本异常 |
+| [商城汉化与中文检索](docs/shop-localization.zh-CN.md) <!-- catalog: `shop_localization` --> | 汉化名称、说明和预览，支持中文组合检索（商城搜索跳过聊天屏蔽字并在提交后保留关键词）；Manager 可检查词典与内容文本异常 |
 | [原版贴纸名称汉化](docs/sticker-localization.zh-CN.md) <!-- catalog: `sticker_localization` --> | 独立开关汉化原版贴纸名称及全部精确商城分类，保留自定义名称和未知条目 |
 | [原生界面中文汉化](docs/ui-localization.zh-CN.md) <!-- catalog: `ui_localization` --> | 汉化原版泰文／韩文按钮、活动获得说明与较长系统提示，保留简单英语和原版图片；自定义内容随内容包分发 |
 | [机体获得方式](docs/acquisition-sources.zh-CN.md) <!-- catalog: `acquisition_sources` --> | 汇总已应用的扭蛋、商城和副官来源，以及设计图合成与取得方式；各功能可选联动 |
+| [机体图鉴](docs/encyclopedia.zh-CN.md) | 在 SDGO Mod Manager 内只读浏览客户端全部机体、多形态切换、六维雷达图、武装、叠加技能、设计图配方与获取途径 |
 | [长房名](docs/room-titles.zh-CN.md) <!-- catalog: `room_titles`、`room_titles_agent`、`room_titles_server` --> | 普通、AI、队伍及任务房的建房、设置和改名入口支持最长 128 字 |
 | [登录机体展示](docs/login-showcase.zh-CN.md) <!-- catalog: `login_showcase` --> | 选择登录页面展示哪些机体：按等级、全部、最近注册或指定名单，默认 SS/SR/SU |
 
@@ -112,7 +113,7 @@
 | [商城商品管理](docs/shop-catalog.zh-CN.md) <!-- catalog: `shop_catalog` --> | 内置五类可编辑预设；大目录分页与搜索、空闲编号分配及共享记录冲突保护（WorldServer） |
 | [扭蛋机编辑器](docs/capsule-catalog.zh-CN.md) <!-- catalog: `capsule_catalog` --> | 编辑 35 台默认奖池、价格、权重和获取途径。编译时让活动奖励分布更均匀，配套安装两端数据。 |
 | [自定义贴纸导入](docs/sticker-import.zh-CN.md) <!-- catalog: `sticker_catalog` --> | 从透明图片制作纹章，设置首次放置尺寸并应用两端定义；内置可编辑的公开示例 |
-| [机体族导入](docs/unit-import.zh-CN.md) <!-- catalog: `unit_catalog`, `unit_catalog_server` --> | 导入单形态、双形态、三阶段与有向多形态协议包，支持条件换装路线、数据驱动战斗机制（`combat-mechanics.bin`）与[沙盒 Lua 机体自定义脚本](docs/unit-scripts.zh-CN.md)（`unit-scripts.bin`），生成同版服务端形态图与准入规则，组合[自定义技能、图标及配套效果参数](docs/unit-skill-import.zh-CN.md)，检查参数与武器回调资源；随附公开AR成长机、BR爆甲演示预设 |
+| [机体族导入](docs/unit-import.zh-CN.md) <!-- catalog: `unit_catalog`, `unit_catalog_server` --> | 导入单形态、双形态、三阶段与有向多形态协议包，支持条件换装路线、数据驱动战斗机制（`combat-mechanics.bin`，含 `SDGM` v2 蓄力特效／音效与穿盾／穿透）与[沙盒 Lua 机体自定义脚本](docs/unit-scripts.zh-CN.md)（`unit-scripts.bin`），生成同版服务端形态图与准入规则，组合[自定义技能、图标及配套效果参数](docs/unit-skill-import.zh-CN.md)，检查参数与武器回调资源；随附公开AR成长机、BR爆甲演示预设 |
 | [地图与任务导入](docs/map-import.zh-CN.md) <!-- catalog: `map_catalog`, `map_catalog_server` --> | 在 Manager 导入对战地图与分阶段任务，支持行进过场、指挥官提醒、守卫与撤离目标、门板、传送台、掉落及模型地板碰撞（作者请先看[对战地图制作指南](docs/map-pvp-authoring.zh-CN.md)）；附 OPEN 地图与 8 阶段任务源码示例 |
 | [副官与能力管理](docs/operator-assistant.zh-CN.md) <!-- catalog: `operator_catalog`、`operator_catalog_server` --> | 在 Manager 编辑副官外观、能力、补给掉落和商城草稿，导入分享包并发布配套内容 |
 | [AI 机体清单（可选）](docs/ai-catalog.zh-CN.md) <!-- catalog: `ai_catalog` --> | 把服务器可出击的机体加入 AI 机体池 |
@@ -147,7 +148,7 @@
 | [启动崩溃修复](docs/startup-crash-fix.zh-CN.md) <!-- catalog: `startup_crash_fix` --> | 修复缺失机体和 DirectSound 重复清理引发的启动闪退 |
 | [房间窗口初始化保护](docs/waitroom-window-fix.zh-CN.md) <!-- catalog: `waitroom_window_fix` --> | 修复建房成功后客户端偶尔直接退出 |
 | [原生数据与生命周期修复](docs/native-data-guard.zh-CN.md) <!-- catalog: `native_data_guard` --> | 等待初始库存同步后再切页或入房，防止数据缺失和光束伤害越界导致闪退，并保存缺失弹体记录的错误报告 |
-| [机库三维预览加载保护](docs/hangar-preview-guard.zh-CN.md) <!-- catalog: `hangar_preview_guard` --> | 列表及主展示的图形加载失败时安全清理，沿用原生缩略图或空模型分支 |
+| [机库三维预览加载保护](docs/hangar-preview-guard.zh-CN.md) <!-- catalog: `hangar_preview_guard` --> | 列表及主展示的图形加载失败时安全清理、沿用原生缩略图或空模型分支，并在商城翻页后主动触发零引用 OBS 与图形资源回收以缓解 32 位内存增长 |
 | [特殊攻击目标选择保护](docs/special-target-guard.zh-CN.md) <!-- catalog: `special_target_guard` --> | 随机目标数量非法时，使用已有原生失败结果阻止越界读取 |
 | [场景登记生命周期修复](docs/scene-lifecycle-fix.zh-CN.md) <!-- catalog: `scene_lifecycle_fix` --> | 修复场景对象切换区域后偶发的清理闪退 |
 | [多人加载同步修复](docs/loading-sync-fix.zh-CN.md) <!-- catalog: `loading_sync_fix` --> | 修复多人开局时偶发卡在加载画面（BattleServer） |

@@ -20,7 +20,7 @@
 1. 关闭正在运行的游戏，打开 **SDGO Mod Manager**。
 2. 在顶部「当前目录」选择客户端，进入左侧「游戏功能」。
 3. 打开「原生无边框显示」开关，点击卡片上的「设置」。
-4. 选择「无边框分辨率」和「战斗 HUD 大小」。
+4. 选择「无边框分辨率」、「战斗 HUD 大小」，并可按需选择「战斗画面多重采样抗锯齿（MSAA）」。
 5. 点击「保存设置」，然后正常启动游戏。
 
 ### 设置说明
@@ -64,6 +64,7 @@
   - 原生 `CSprite` 路径（`native_display.atlas_render` / `native_display.atlas_bind`）的顶点缓冲使用归一化 `[0..1]` UV 坐标，因此在绘制当次替换 stage-0 纹理并在绘制结束后立即还原原纹理。
   - 战斗 HUD 缩放挂钩 `hud_team`、`hud_deathmatch`、`hud_mission`、`hud_grid`、`hud_leader`、`hud_base`、`hud_observer`、`hud_deathmatch_observer`，按屏幕固定边缘/角落锚点对 `D3DMATRIX` 施加 `hudScale`。
 - **大小与数量限制：** 本地预览解码支持不超过 `32 MiB`、单边 `4096` 像素的 PNG；**「2. 应用到游戏」**限制每张 PNG 不超过 `16 MiB`（`kMaxPngBytes`）、原图单边不超过 `2048` 像素（放大后不超过 `4096` 像素），驻留上限 `kMaxAtlases = 24`、`kMaxTextureBytes = 96 MiB`。
+- **离屏 D3D9 MSAA 抗锯齿（`off`、`2x`、`4x`）：** 开启 `2×` 或 `4×`（`D3DMULTISAMPLE_2_SAMPLES` / `D3DMULTISAMPLE_4_SAMPLES`）时，战斗帧渲染到离屏多重采样颜色目标（`CreateRenderTarget`）与深度模板表面（`CreateDepthStencilSurface`），并在后处理 `postprocess_begin` 与 `Present` 前通过 `StretchRect` 解析回后备缓冲；设备发生 `Reset` 或 `Release` 前自动清理全部离屏表面，防止设备重置失败或显存泄漏。
 
 ## 致谢
 

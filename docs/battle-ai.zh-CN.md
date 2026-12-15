@@ -20,13 +20,13 @@
 | 维度 | Easy | Medium（默认） | Hard |
 |---|---|---|---|
 | **定位** | 原版 AI | 普通高手（机体 Lv12） | 极致高手（机体 EX13） |
-| **攻击节奏** | 原版 AI 脚本节拍 | 连续决策；两次新普通攻击起手默认至少间隔 **600 毫秒** | 原生条件允许时连续发起攻击请求与合法衔接 |
-| **瞄准与选敌** | 原版瞄准 | 精准瞄准、弹道预判、低血量集火 | 精准瞄准、弹道预判、低血量集火，并与队友共享视野 |
-| **走位与防御** | 原版寻路 | 可移动武器地面横移；受压时在 `480` 半径内防背击移位；按真实挥刀/连段范围起手 | 空中横摆、掩体探头、绕后、走 A、近距甩刀、刀枪编织、完整近战连段、盾面朝向；防背击移位半径 `1200` |
-| **自动选形态** | 原版行为 | 开启**「自动选择战斗形态」**时按射程与弹药自动切换 | 开启时自动切换 |
+| **攻击节奏** | 原版 AI 脚本节拍 | 原生 C++ 策略连续决策；两次新普通攻击起手默认至少间隔 **600 毫秒** | 原生条件允许时由 C++ 引擎连续发起攻击请求与合法衔接 |
+| **瞄准与选敌** | 原版瞄准 | 转向重置速度与周期反折弹道预判、落地硬直反打、动态换弹射程收缩、低血量集火 | 同左，并共享队友视野、按王牌属性克制选敌以及高体形任务目标垂直瞄准钳位 |
+| **走位与防御** | 原版寻路 | 三职业定位（`Marksman`/`Skirmisher`/`Brawler`）、滞回气槽管理、实时投射物射线侧闪、`480` 半径防背击移位、格斗游戏式近战立回（试探/诱招/打康/防御）与反突脸拉扯 | 空中横摆、掩体探头、绕后、走 A、盾面朝向、`1200` 半径拉扯、完整连段、近距甩刀与小队协同（含救援真人队友 `Rescue`、包夹 `Pincer` 与起身压制） |
+| **自动选形态** | 原版行为 | 开启**「自动选择战斗形态」**时按冷却、射程与弹药滞回切换 | 开启时自动切换 |
 | **必杀（SP）** | 原版规则 | 被抓或受高压时防御性反控/解围 | 除解围外，对手受控或出刀破绽时主动释放 |
 | **部件与道具** | 原版 NPC 规则 | 不额外加装 | 装备 1 个玩家合法部件（新人类觉醒或格斗术）+ 1 种限次道具（瞬移或海市蜃楼，原生冷却 50/45 秒） |
-| **地形与脱险** | 原版路点 | 地形/实体寻路、避开死亡区、塌陷地板飞向落点、使用地图推进装置 | 同左 |
+| **地形与脱险** | 原版路点 | 地形/实体寻路、分路巡逻与防绕圈探索、避开死亡区、塌陷地板飞向落点、使用地图推进装置 | 同左，外加合法原生 3D 高台攀爬与占高点压制、防空斩闪避及任务空闲 V 字编队回位 |
 
 ## 房名选择难度
 
@@ -121,10 +121,10 @@
 ./tools/install_battle_ai.ps1 -GameDir D:/Servers/BattleServer1 -Side Server -Source ./build/stage/Release/server
 ```
 
-`-FrameworkOnly` 用于更新不含原版 EXE 的 Manager 框架模板；`-PvpCombatOnly` 仅更新客户端的 `battle_ai` 与 `match_ai`。从源码构建与测试需自备官方 Lua 5.0.3（https://www.lua.org/ftp/lua-5.0.3.tar.gz）：
+`-FrameworkOnly` 用于更新不含原版 EXE 的 Manager 框架模板；`-PvpCombatOnly` 仅更新客户端的 `battle_ai` 与 `match_ai`。构建 `battle_ai.dll` 与核心 C++ 策略单测（如 `battle_ai_tactics_offline`、`battle_ai_batch3_offline`、`battle_ai_policy_offline`）已不再需要 Lua 5.0.3；仅当额外运行旧版 Lua 仿真测试目标时才需传入 `-DSDGO_LUA50_SOURCE=...`：
 
 ```powershell
-cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -DSDGO_LUA50_SOURCE=D:/deps/lua-5.0.3
+cmake -S . -B build -G "Visual Studio 17 2022" -A Win32
 cmake --build build --config Release --parallel 2
 ./tests/battle_ai_test.ps1 -GameExe D:/Games/SDGO/GOnline.exe -ServerExe D:/Servers/BattleServer1/BattleServer.exe -AgentExe D:/Servers/AgentServer1/AgentServer.exe
 ./tests/battle_ai_install_test.ps1 -GameExe D:/Games/SDGO/GOnline.exe -ServerExe D:/Servers/BattleServer1/BattleServer.exe

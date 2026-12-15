@@ -1,5 +1,7 @@
 # 扭蛋一键十连抽（`capsule_multipull_client` & `capsule_multipull_server`）
 
+[English](capsule-multipull.md) · [返回功能目录](../README.zh-CN.md)
+
 面向真联机环境的服务端权威原子十连抽系统，支持**活动扭蛋**、**收藏扭蛋**、**普通 GP 扭蛋**与**普通代币扭蛋**。
 
 > 交互体验参考 B 站作者 **[孤独的厨二](https://space.bilibili.com/17327084)** 的设计，并按 `SDGO-Mod-Framework` 联机鉴权通道与单事务原生约束独立重写。
@@ -18,5 +20,7 @@
 
 ## 配置说明
 
-- 服务端（`mods/capsule_multipull_server/mod.ini`）：`Enabled`、`MaxPullCount`（默认 `10`）、`AllowActivity`、`AllowOrdinary`、`AllowCoin`、`MaxDropBoxPending`（默认 `5000`）。
-- 客户端（`mods/capsule_multipull_client/mod.ini`）：`Enabled`（`0`/`1`）。
+- **在 SDGO Mod Manager（「游戏功能」）中配置：**
+  - **World 服务端（「扭蛋一键十连抽 · World 服务端」→「设置」）：** 可调整总开关（`Enabled`）、是否允许活动／收藏十连（`AllowActivity`）、普通 GP 十连（`AllowOrdinary`）、普通代币十连（`AllowCoin`）、单次连续抽取上限（`MaxPullCount`，`1–10`，默认 `10`）以及保管库待领条数上限（`MaxDropBoxPending`，`10–20000`，默认 `5000`）。
+  - **客户端（「扭蛋一键十连抽 · 客户端」→「设置」）：** 开启或关闭 `Enabled`。
+- **底层配置文件：** 服务端 `mods/capsule_multipull_server/mod.ini` 与客户端 `mods/capsule_multipull_client/mod.ini`。

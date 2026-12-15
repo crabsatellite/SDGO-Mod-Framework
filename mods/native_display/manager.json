@@ -5,9 +5,9 @@
   "title": "原生无边框显示",
   "category": "gameplay",
   "hosts": ["client"],
-  "description": "为战斗选择渲染分辨率和 HUD 大小。画面可等比适配窗口，也可在本地应用匹配游戏图集的 PNG。",
+  "description": "为战斗选择渲染分辨率、HUD 大小与可选 2×/4× 离屏 MSAA 抗锯齿；画面可等比适配窗口，也可在本地应用匹配游戏图集的 PNG。",
   "presentation": "configurable",
-  "mechanism": "复用客户端渲染和输入映射。战斗 HUD 独立缩放，本地图集保留原版裁剪范围、布局和点击区域。",
+  "mechanism": "复用客户端渲染和输入映射。战斗 HUD 独立缩放，可选 2×/4× 离屏 D3D9 MSAA 抗锯齿并在后处理和呈现前通过 StretchRect 解析，设备 Reset/Release 前自动释放；本地图集保留原版裁剪范围、布局和点击区域。",
   "settings": [
     {
       "id": "resolution",

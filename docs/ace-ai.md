@@ -27,6 +27,7 @@ Install matching components from the same framework release and restart both the
 
 - **Pilot names everywhere:** When the server selects an Ace, its overhead nameplate and `TAB` roster entry show the pilot's name instead of the unit name from battle entry onward, preserving native fonts, team colors, and identity across deaths, respawns, and unit/form changes.
 - **Fixed battle-chat notices:** At match start, PvP displays at most one fixed notice per actual display team color that has an Ace (`红队出现了王牌驾驶员！` / `蓝队出现了王牌驾驶员！`); co-op missions display `我方出现了王牌驾驶员！` for friendly Aces only. Notices use the game's existing battle chat and do **not** require the AI pilot dialogue service or any API key.
+- **Tactical Ace personalities (with [Battle AI](battle-ai.md)):** When `battle_ai` (`0.6.0+`) is active on Medium or Hard, server-rolled Aces (`kAcePilotBit`) also adopt one of six deterministic tactical personalities (`Counter`, `Crossfire`, `Flank`, `Intercept`, `Duelist`, `Sniper`) and rock-paper-scissors attribute target preference rather than acting as pure stat buffs.
 
 ## Server-owner settings (`王牌驾驶员 · 对战服务端`)
 

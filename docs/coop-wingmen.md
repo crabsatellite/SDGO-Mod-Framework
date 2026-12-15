@@ -39,7 +39,7 @@ Put a command in the co-op mission room title; changes apply starting from the n
   - `lv2`: Brave, Blu Duel, Aile Strike, Vigna Ghina, Gundam (MC), Hyaku Shiki.
   - `lv3`: Mobile armors (Val-Walo, Big-Zam, Psycho Gundam, Apsalus II).
   - `lv4` / `lv5`: Strike Freedom, Zeta (awakened), Crossbone X3, Sandrock, Infinite Justice, Seravee, Master Gundam, Deathscythe Hell (EW), Heavy Arms (EW), Neue Ziel.
-- **Targeting, melee & warps:** Mission enemies normally target humans only; `mission_ai` lets enemies switch to a closer wingman (including melee-only enemy scripts). When a stage warps players to a new area, living wingmen move with them. With [Battle AI](battle-ai.md) enabled, locally controlled wingmen can also use map propulsion pads and re-plan around toggled obstacles.
+- **Targeting, melee & warps:** Mission enemies normally target humans only; `mission_ai` lets enemies switch to a closer wingman (including melee-only enemy scripts). When a stage warps players to a new area, living wingmen move with them. With [Battle AI](battle-ai.md) enabled, locally controlled wingmen can also use map propulsion pads, re-plan around toggled obstacles, prioritize mission objective targets, clamp vertical aim points against tall bosses/cores, and hold an idle V-formation escort around human teammates between waves.
 
 ### Long titles and combined commands
 

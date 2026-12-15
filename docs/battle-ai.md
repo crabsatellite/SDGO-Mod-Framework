@@ -20,13 +20,13 @@ Requires matching `pvp_ai` (server) and `match_ai` (client) components from the 
 | Feature | Easy | Medium (default) | Hard |
 |---|---|---|---|
 | **Role** | Original stock AI | Skilled player (unit Lv12) | Expert player (unit EX13) |
-| **Attack pacing** | Stock AI script cadence | Continuous decisions; **600 ms** minimum between fresh ordinary attack starts by default | Continuous requests whenever native rules allow |
-| **Aim & target focus** | Stock AI aim | Accurate aim, projectile lead, and low-HP target focus | Same accurate aim and low-HP focus, plus shared teammate sight |
-| **Movement & defense** | Stock pathing | Ground strafing with move-and-fire guns; defensive repositioning (radius `480`) facing threats; respects true melee strike/combo bounds | Air strafing, peeking, flanking, orbwalking, close-range swing cancels, weapon weaving, full melee combo completion, shield posture; repositioning radius `1200` |
-| **Auto form selection** | Stock behavior | Switches forms for range/ammo automatically (when **`自动选择战斗形态`** is on) | Same automatic form selection |
+| **Attack pacing** | Stock AI script cadence | Continuous C++ policy decisions; **600 ms** minimum between fresh ordinary attack starts by default | Continuous C++ requests whenever native rules allow |
+| **Aim & target focus** | Stock AI aim | Turn-reset & strafe-reversal lead prediction, landing-stagger punishes, dynamic reload-range contraction, and low-HP focus | Same lead prediction, stagger punishes, and low-HP focus, plus shared teammate sight, RPS Ace affinities, and co-op objective / tall-boss aim clamping |
+| **Movement & defense** | Stock pathing | 3-archetype spacing (`Marksman`/`Skirmisher`/`Brawler`), hysteretic boost control, live projectile sidestep dodge, `480`-radius anti-backstab drift, melee neutral (`Bait`/`WhiffPunish`/`Probe`/`Feint`/`Guard`), and counter-rush peel | Full melee combo & air strafe/flank/orbwalk/shield posture, `1200`-radius repositioning, squad `Rescue`/`Pincer`/`CoverRecovery` coordination (including human teammate peel), and close-range swing cancels |
+| **Auto form selection** | Stock behavior | Cooldown-aware form & weapon switching for range/ammo (when **`自动选择战斗形态`** is on) | Same cooldown-aware automatic form selection |
 | **Specials (SP)** | Stock rules | Defensive use to escape grabs or clear heavy pressure | Defensive use plus offensive specials on confirmed stunned/melee openings |
 | **Parts & battle items** | Stock NPC rules | None added | One legal player part (New-type awakening or martial arts) + one limited item (Teleport or Mirage, 50/45 s native cooldown) |
-| **Map awareness** | Stock nodes | Terrain/obstacle routing, DeathZone avoidance, fall recovery, and map propulsion pads | Same terrain routing, fall recovery, and propulsion pads |
+| **Map awareness** | Stock nodes | Terrain/obstacle routing, anti-loop macro patrol, `DeathZone` avoidance, fall recovery, and map propulsion pads | Same terrain routing and fall recovery, plus legal native 3D aerial climbing, perch siege, diving-sword defense, and idle co-op V-formation escort |
 
 ## Room-title usage
 
@@ -121,10 +121,10 @@ Supported executables: client `GOnline-54BE1568-00C97000`, server `BattleServer-
 ./tools/install_battle_ai.ps1 -GameDir D:/Servers/BattleServer1 -Side Server -Source ./build/stage/Release/server
 ```
 
-Installer flags: `-FrameworkOnly` updates a framework template without a game executable; `-PvpCombatOnly` limits client updates to `battle_ai` and `match_ai`. Building and running native tests requires official Lua 5.0.3 sources (`-DSDGO_LUA50_SOURCE=...`):
+Installer flags: `-FrameworkOnly` updates a framework template without a game executable; `-PvpCombatOnly` limits client updates to `battle_ai` and `match_ai`. Building `battle_ai.dll` and core C++ policy tests (`battle_ai_tactics_offline`, `battle_ai_batch3_offline`, `battle_ai_policy_offline`, etc.) no longer requires Lua 5.0.3; `-DSDGO_LUA50_SOURCE=...` is only needed if you also want the optional legacy Lua test targets:
 
 ```powershell
-cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -DSDGO_LUA50_SOURCE=D:/deps/lua-5.0.3
+cmake -S . -B build -G "Visual Studio 17 2022" -A Win32
 cmake --build build --config Release --parallel 2
 ./tests/battle_ai_test.ps1 -GameExe D:/Games/SDGO/GOnline.exe -ServerExe D:/Servers/BattleServer1/BattleServer.exe -AgentExe D:/Servers/AgentServer1/AgentServer.exe
 ./tests/battle_ai_install_test.ps1 -GameExe D:/Games/SDGO/GOnline.exe -ServerExe D:/Servers/BattleServer1/BattleServer.exe
