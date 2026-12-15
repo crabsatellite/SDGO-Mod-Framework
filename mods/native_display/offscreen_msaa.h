@@ -64,6 +64,7 @@ private:
     bool dirty_ = false;
     bool unsupported_ = false;
     bool failedLogged_ = false;
+    bool resolveFailedLogged_ = false;
     uint64_t resolveCount_ = 0;
 };
 

@@ -73,8 +73,8 @@ bool TryReplayReceipt(PilotSession& session,
     const std::wstring sql =
         L"SELECT AccountNumber, Command, CONVERT(varchar(max), Reply, 2) "
         L"FROM dbo.sdgo_mod_pilot_Receipt WITH(UPDLOCK, HOLDLOCK) "
-        L"WHERE Token=" +
-        HexLiteral(token.data(), token.size()) + L";";
+        L"WHERE AccountNumber=" +
+        Num(actor) + L" AND Token=" + HexLiteral(token.data(), token.size()) + L";";
     if (!session.Query(sql, &rs)) return false;
     if (rs.empty() || rs[0].empty()) return true;
 
@@ -257,6 +257,14 @@ std::int32_t HandleEquip(std::uint32_t actor,
     OleDbTransaction tx(session.TransactionInterface());
     if (!tx.Begin()) return static_cast<std::int32_t>(WireStatus::database_unavailable);
 
+    if (!session.Execute(
+            L"SET NOCOUNT ON; SET XACT_ABORT ON; DECLARE @plk int; "
+            L"EXEC @plk = sys.sp_getapplock @Resource=N'sdgo.pilot_equipment.account." +
+            Num(actor) + L"',@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=5000; "
+            L"IF @plk < 0 RAISERROR('Pilot account lock busy', 16, 1);")) {
+        return static_cast<std::int32_t>(WireStatus::database_unavailable);
+    }
+
     bool replayed = false;
     if (!TryReplayReceipt(session, req.request_id, actor, kCommandEquip,
                           reply_payload, reply_capacity, reply_bytes, &replayed)) {
@@ -317,7 +325,7 @@ std::int32_t HandleEquip(std::uint32_t actor,
         L"    DELETE FROM dbo.sdgo_mod_pilot_Assignment\n"
         L"    WHERE AccountNumber=" +
         Num(actor) + L" AND PilotId=" + Num(req.pilot_id) + L" AND UserUnitNumber=@prevUid;\n"
-        L"    UPDATE dbo.tbl_UserUnits SET SkillPartID=0\n"
+        L"    UPDATE dbo.tbl_UserUnits WITH(UPDLOCK, HOLDLOCK) SET SkillPartID=0\n"
         L"    WHERE UserUnitNumber=@prevUid AND AccountNumber=" +
         Num(actor) + L";\n"
         L"  END;\n"
@@ -394,6 +402,14 @@ std::int32_t HandleUnequip(std::uint32_t actor,
 
     OleDbTransaction tx(session.TransactionInterface());
     if (!tx.Begin()) return static_cast<std::int32_t>(WireStatus::database_unavailable);
+
+    if (!session.Execute(
+            L"SET NOCOUNT ON; SET XACT_ABORT ON; DECLARE @plk int; "
+            L"EXEC @plk = sys.sp_getapplock @Resource=N'sdgo.pilot_equipment.account." +
+            Num(actor) + L"',@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=5000; "
+            L"IF @plk < 0 RAISERROR('Pilot account lock busy', 16, 1);")) {
+        return static_cast<std::int32_t>(WireStatus::database_unavailable);
+    }
 
     bool replayed = false;
     if (!TryReplayReceipt(session, req.request_id, actor, kCommandUnequip,

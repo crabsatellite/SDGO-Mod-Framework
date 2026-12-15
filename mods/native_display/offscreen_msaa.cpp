@@ -64,7 +64,11 @@ void ModLogBridge(int level, const char* fmt, ...) noexcept {
     g_api->Log(g_mod, level, "%s", buffer);
 }
 
-OffscreenMsaaController g_msaa(MsaaMode::Off, &ModLogBridge);
+OffscreenMsaaController& Msaa() noexcept {
+    // Intentionally immortal: COM surface Release() must never execute during DLL_PROCESS_DETACH.
+    static auto* instance = new OffscreenMsaaController(MsaaMode::Off, &ModLogBridge);
+    return *instance;
+}
 constexpr DWORD kDefaultMxcsr = 0x1F80u;
 
 using ClearFn = void(__thiscall*)(void*, char, uint32_t, char);
@@ -91,37 +95,33 @@ IDirect3DSurface9* ReadBackBufferFromRenderer(void* renderer) noexcept {
 void __fastcall HookClear(void* renderer, void*, char clearColor, uint32_t colorValue, char clearDepth) {
     if (clearColor != 0 || clearDepth != 0) {
         if (auto* device = ReadDeviceFromRenderer(renderer)) {
-            g_msaa.OnBeforeClear(device, ReadBackBufferFromRenderer(renderer));
+            Msaa().OnBeforeClear(device, ReadBackBufferFromRenderer(renderer));
         }
     }
     g_origClear(renderer, clearColor, colorValue, clearDepth);
 }
 
 void __fastcall HookPostProcessBegin(void* postProcess, void*) {
-    if (auto* device = g_msaa.Device()) {
-        g_msaa.ResolveAndRestore(device);
+    if (auto* device = Msaa().Device()) {
+        Msaa().ResolveAndRestore(device);
     }
     g_origPostProcessBegin(postProcess);
 }
 
 uint32_t __fastcall HookReset(void* renderer, void*) {
-    if (auto* device = ReadDeviceFromRenderer(renderer)) {
-        g_msaa.ReleaseForResetOrDestroy(device);
-    }
+    Msaa().ReleaseForResetOrDestroy(ReadDeviceFromRenderer(renderer));
     return g_origReset(renderer);
 }
 
 void __fastcall HookRelease(void* renderer, void*) {
-    if (auto* device = ReadDeviceFromRenderer(renderer)) {
-        g_msaa.ReleaseForResetOrDestroy(device);
-    }
+    Msaa().ReleaseForResetOrDestroy(ReadDeviceFromRenderer(renderer));
     g_origRelease(renderer);
 }
 
 void __stdcall HandlePresentSite(void* renderer) {
     const DWORD lastError = GetLastError();
     if (auto* device = ReadDeviceFromRenderer(renderer)) {
-        g_msaa.ResolveAndRestore(device);
+        Msaa().ResolveAndRestore(device);
     }
     SetLastError(lastError);
 }
@@ -199,6 +199,9 @@ void OffscreenMsaaController::ReleaseSurfacesOnly() noexcept {
     depthFormat_ = D3DFMT_UNKNOWN;
     bound_ = false;
     dirty_ = false;
+    unsupported_ = false;
+    failedLogged_ = false;
+    resolveFailedLogged_ = false;
 }
 
 bool OffscreenMsaaController::EnsureSurfaces(IDirect3DDevice9* device,
@@ -360,6 +363,10 @@ void OffscreenMsaaController::ResolveAndRestore(IDirect3DDevice9* device) noexce
             msaaColor_, nullptr, nativeColor_, nullptr, D3DTEXF_NONE);
         if (SUCCEEDED(hr)) {
             ++resolveCount_;
+        } else if (!resolveFailedLogged_ && log_) {
+            resolveFailedLogged_ = true;
+            log_(SDGO_LOG_ERROR, "native display MSAA StretchRect resolve failed hr=0x%08X",
+                 static_cast<unsigned>(hr));
         }
         device->SetRenderTarget(0, nativeColor_);
         if (nativeDepth_) {
@@ -368,11 +375,13 @@ void OffscreenMsaaController::ResolveAndRestore(IDirect3DDevice9* device) noexce
         if (hasVp) {
             device->SetViewport(&vp);
         }
+        device->SetRenderState(D3DRS_MULTISAMPLEANTIALIAS, FALSE);
     } else if (currentlyMsaa) {
         device->SetRenderTarget(0, nativeColor_);
         if (nativeDepth_) {
             device->SetDepthStencilSurface(nativeDepth_);
         }
+        device->SetRenderState(D3DRS_MULTISAMPLEANTIALIAS, FALSE);
     }
     bound_ = false;
     dirty_ = false;
@@ -384,6 +393,7 @@ void OffscreenMsaaController::ReleaseForResetOrDestroy(IDirect3DDevice9* device)
         if (nativeDepth_) {
             device->SetDepthStencilSurface(nativeDepth_);
         }
+        device->SetRenderState(D3DRS_MULTISAMPLEANTIALIAS, FALSE);
     }
     ReleaseSurfacesOnly();
 }
@@ -402,12 +412,28 @@ bool InstallOffscreenMsaa(const SdgoApi* api, SdgoMod* mod, const char* msaaValu
         return true;
     }
     if (api->size < offsetof(SdgoApi, HookSite) + sizeof(api->HookSite) ||
-        !api->HookSite || !api->HookCode) {
+        !api->Symbol || !api->HookSite || !api->HookCode) {
         return false;
+    }
+    static constexpr const char* kRequiredSymbols[] = {
+        "native_display.device_clear",
+        "native_display.device_present_site",
+        "native_display.device_release",
+        "native_display.device_reset",
+        "native_display.postprocess_begin",
+    };
+    for (const char* sym : kRequiredSymbols) {
+        if (!api->Symbol(mod, sym)) {
+            if (api->Log) {
+                api->Log(mod, SDGO_LOG_ERROR,
+                         "native display offscreen MSAA missing required symbol '%s'", sym);
+            }
+            return false;
+        }
     }
     g_api = api;
     g_mod = mod;
-    g_msaa.Configure(mode, &ModLogBridge);
+    Msaa().Configure(mode, &ModLogBridge);
 
     if (!api->HookCode(mod, "native_display.device_clear",
                        reinterpret_cast<void*>(&HookClear),

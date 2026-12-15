@@ -38,6 +38,7 @@ BEGIN
    RETURN;
  END;
 
+ DECLARE @FailReason nvarchar(200)=NULL;
  DECLARE @Own bit=CASE WHEN @@TRANCOUNT=0 THEN 1 ELSE 0 END;
  IF @Own=1 BEGIN TRANSACTION;
  ELSE SAVE TRANSACTION SDGO_BlueprintCleanup;
@@ -45,10 +46,10 @@ BEGIN
  BEGIN TRY
    DECLARE @Lock int,@Resource nvarchar(255)=N'SDGO.Hangar.Blueprint.'+CONVERT(nvarchar(20),@AccountNumber);
    EXEC @Lock=sys.sp_getapplock @Resource=@Resource,@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=5000;
-   IF @Lock<0 RAISERROR('Blueprint inventory busy',16,1);
+   IF @Lock<0 BEGIN SET @FailReason=N'Blueprint inventory busy'; GOTO BlueprintFail; END;
 
    IF NOT EXISTS(SELECT 1 FROM dbo.tbl_Users WITH(UPDLOCK,HOLDLOCK) WHERE AccountNumber=@AccountNumber)
-     RAISERROR('Unknown account owner',16,1);
+   BEGIN SET @FailReason=N'Unknown account owner'; GOTO BlueprintFail; END;
 
    IF @DryRun=0
    BEGIN
@@ -108,7 +109,7 @@ BEGIN
      OR (@Mode='both' AND (OwnedTarget=1 OR CopyRank>@KeepCopies));
 
    IF EXISTS(SELECT 1 FROM #SelectedBlueprints WHERE RepayPoint<0)
-     RAISERROR('Negative blueprint refund refused',16,1);
+   BEGIN SET @FailReason=N'Negative blueprint refund refused'; GOTO BlueprintFail; END;
 
    DECLARE @ActualCount int,@ActualGB bigint;
    SELECT @ActualCount=COUNT(*),@ActualGB=ISNULL(SUM(RepayPoint),0) FROM #SelectedBlueprints;
@@ -126,18 +127,19 @@ BEGIN
    END;
 
    IF @ActualCount<>@ExpectedCount OR @ActualGB<>@ExpectedGB OR @ActualCount<=0
-     RAISERROR('Blueprint inventory changed since preview',16,1);
+   BEGIN SET @FailReason=N'Blueprint inventory changed since preview'; GOTO BlueprintFail; END;
 
    IF @ActualGB>0 AND NOT EXISTS(
      SELECT 1 FROM __BILLING_DB__.dbo.tbls_AccountPocket WITH(UPDLOCK,HOLDLOCK)
      WHERE f_idx=@AccountNumber AND f_GP<=2147483647-@ActualGB
    )
-     RAISERROR('GB wallet unavailable or overflow',16,1);
+   BEGIN SET @FailReason=N'GB wallet unavailable or overflow'; GOTO BlueprintFail; END;
 
-   SELECT UserMixTreeItemNumber,MixTreeItemID
+   SELECT B.UserMixTreeItemNumber,B.MixTreeItemID
      INTO #UnselectedBefore
-     FROM #AllBlueprints
-     WHERE UserMixTreeItemNumber NOT IN (SELECT UserMixTreeItemNumber FROM #SelectedBlueprints);
+     FROM dbo.tbl_UserMixTreeItems B WITH(UPDLOCK,HOLDLOCK)
+     WHERE B.AccountNumber=@AccountNumber
+       AND B.UserMixTreeItemNumber NOT IN (SELECT UserMixTreeItemNumber FROM #SelectedBlueprints);
 
    DECLARE @Ses int=@@SPID;
    DECLARE @App nvarchar(128)=LEFT(ISNULL(APP_NAME(),N''),128);
@@ -164,18 +166,22 @@ BEGIN
      EXEC dbo.sp_DeleteUserMixTreeItem @AccountNumber,@Uid,0,
        @Out1 OUTPUT,@Out2 OUTPUT,@OutRepay OUTPUT,@Out4 OUTPUT,@Ret OUTPUT;
      IF @Ret<>0 OR ISNULL(@OutRepay,0)<>@ExpectedRowRepay
-       RAISERROR('Native blueprint delete rejected batch',16,1);
+     BEGIN
+       SET @FailReason=N'Native blueprint delete rejected batch';
+       BREAK;
+     END;
      FETCH NEXT FROM SelectedBps INTO @Uid,@MixId,@ExpectedRowRepay;
    END;
    CLOSE SelectedBps;
    DEALLOCATE SelectedBps;
+   IF @FailReason IS NOT NULL GOTO BlueprintFail;
 
    IF EXISTS(
      SELECT 1 FROM dbo.tbl_UserMixTreeItems B JOIN #SelectedBlueprints S
        ON S.UserMixTreeItemNumber=B.UserMixTreeItemNumber
      WHERE B.AccountNumber=@AccountNumber
    )
-     RAISERROR('Selected blueprint remained after delete',16,1);
+   BEGIN SET @FailReason=N'Selected blueprint remained after delete'; GOTO BlueprintFail; END;
 
    IF EXISTS(
      SELECT UserMixTreeItemNumber,MixTreeItemID FROM #UnselectedBefore
@@ -186,14 +192,14 @@ BEGIN
      EXCEPT
      SELECT UserMixTreeItemNumber,MixTreeItemID FROM #UnselectedBefore
    )
-     RAISERROR('Unselected blueprints changed unexpectedly',16,1);
+   BEGIN SET @FailReason=N'Unselected blueprints changed unexpectedly'; GOTO BlueprintFail; END;
 
    IF @ActualGB>0
    BEGIN
      UPDATE __BILLING_DB__.dbo.tbls_AccountPocket WITH(UPDLOCK,HOLDLOCK)
        SET f_GP=f_GP+CONVERT(int,@ActualGB)
        WHERE f_idx=@AccountNumber AND f_GP<=2147483647-@ActualGB;
-     IF @@ROWCOUNT<>1 RAISERROR('GB wallet credit failed',16,1);
+     IF @@ROWCOUNT<>1 BEGIN SET @FailReason=N'GB wallet credit failed'; GOTO BlueprintFail; END;
    END;
 
    UPDATE dbo.sdgo_mod_HangarBlueprintJob
@@ -205,14 +211,50 @@ BEGIN
    SET @ResultCode=0;
    SET @ErrorMessage=N'';
    IF @Own=1 COMMIT TRANSACTION;
+   RETURN;
+
+ BlueprintFail:
+   IF @Own=1 AND XACT_STATE()<>0 ROLLBACK TRANSACTION;
+   ELSE IF @Own=0 AND XACT_STATE()=1 ROLLBACK TRANSACTION SDGO_BlueprintCleanup;
+   IF @DryRun=0 AND XACT_STATE()<>-1
+   BEGIN
+     IF @Own=1 BEGIN TRANSACTION;
+     IF EXISTS(SELECT 1 FROM dbo.sdgo_mod_HangarBlueprintJob WHERE AccountNumber=@AccountNumber AND RequestId=@RequestId AND State<>'done')
+       UPDATE dbo.sdgo_mod_HangarBlueprintJob
+         SET State='failed',LastError=@FailReason,CompletedUtc=SYSUTCDATETIME()
+         WHERE AccountNumber=@AccountNumber AND RequestId=@RequestId;
+     ELSE IF NOT EXISTS(SELECT 1 FROM dbo.sdgo_mod_HangarBlueprintJob WHERE AccountNumber=@AccountNumber AND RequestId=@RequestId)
+       INSERT dbo.sdgo_mod_HangarBlueprintJob(AccountNumber,RequestId,Mode,State,LastError,CompletedUtc)
+       VALUES(@AccountNumber,@RequestId,@Mode,'failed',@FailReason,SYSUTCDATETIME());
+     IF @Own=1 AND @@TRANCOUNT>0 COMMIT TRANSACTION;
+   END;
+   SET @DeletedCount=0;
+   SET @GrantedGB=0;
+   SET @ResultCode=3;
+   SET @ErrorMessage=ISNULL(@FailReason,N'Blueprint cleanup failed');
+   RETURN;
  END TRY
  BEGIN CATCH
    DECLARE @Err nvarchar(200)=LEFT(ERROR_MESSAGE(),200);
-   IF XACT_STATE()<>0 ROLLBACK TRANSACTION;
-   IF @DryRun=0 AND EXISTS(SELECT 1 FROM dbo.sdgo_mod_HangarBlueprintJob WHERE AccountNumber=@AccountNumber AND RequestId=@RequestId AND State<>'done')
-     UPDATE dbo.sdgo_mod_HangarBlueprintJob
-       SET State='failed',LastError=@Err,CompletedUtc=SYSUTCDATETIME()
-       WHERE AccountNumber=@AccountNumber AND RequestId=@RequestId;
+   IF @Own=1 AND XACT_STATE()<>0 ROLLBACK TRANSACTION;
+   ELSE IF @Own=0 AND XACT_STATE()=1 ROLLBACK TRANSACTION SDGO_BlueprintCleanup;
+   IF @Own=0 AND XACT_STATE()=-1
+   BEGIN
+     RAISERROR(@Err,16,1);
+     RETURN;
+   END;
+   IF @DryRun=0 AND XACT_STATE()<>-1
+   BEGIN
+     IF @Own=1 BEGIN TRANSACTION;
+     IF EXISTS(SELECT 1 FROM dbo.sdgo_mod_HangarBlueprintJob WHERE AccountNumber=@AccountNumber AND RequestId=@RequestId AND State<>'done')
+       UPDATE dbo.sdgo_mod_HangarBlueprintJob
+         SET State='failed',LastError=@Err,CompletedUtc=SYSUTCDATETIME()
+         WHERE AccountNumber=@AccountNumber AND RequestId=@RequestId;
+     ELSE IF NOT EXISTS(SELECT 1 FROM dbo.sdgo_mod_HangarBlueprintJob WHERE AccountNumber=@AccountNumber AND RequestId=@RequestId)
+       INSERT dbo.sdgo_mod_HangarBlueprintJob(AccountNumber,RequestId,Mode,State,LastError,CompletedUtc)
+       VALUES(@AccountNumber,@RequestId,@Mode,'failed',@Err,SYSUTCDATETIME());
+     IF @Own=1 AND @@TRANCOUNT>0 COMMIT TRANSACTION;
+   END;
    SET @DeletedCount=0;
    SET @GrantedGB=0;
    SET @ResultCode=3;

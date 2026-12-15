@@ -388,13 +388,27 @@ bool BeginMultipull(const ActiveDialogTarget& target, std::uint8_t count) noexce
     std::array<std::uint8_t, kDrawRequestBytes> payload{};
     std::uint32_t bytes = 0;
     if (!wire::EncodeDrawRequest(req, payload.data(), payload.size(), &bytes)) return false;
-    if (!g_ext_send(kCommandDraw, payload.data(), bytes, &OnDrawReply, nullptr)) return false;
+
+    const auto prevRequestId = g_pending_request_id;
+    const auto prevTarget = g_last_draw_target;
+    const std::uint8_t prevCount = g_last_draw_count;
+    const bool prevBusy = g_draw_busy;
+    const bool prevArmed = g_armed;
 
     g_pending_request_id = req.request_id;
     g_last_draw_target = target;
     g_last_draw_count = count;
     g_draw_busy = true;
     g_armed = false;
+    if (!g_ext_send(kCommandDraw, payload.data(), bytes, &OnDrawReply, nullptr)) {
+        g_pending_request_id = prevRequestId;
+        g_last_draw_target = prevTarget;
+        g_last_draw_count = prevCount;
+        g_draw_busy = prevBusy;
+        g_armed = prevArmed;
+        return false;
+    }
+
     if (g_buy_ui.ValidLive()) {
         g_buy_ui.ApplyArmedPreview(count, WalletFor(target.currency_type), false, true);
     }
@@ -479,9 +493,12 @@ std::uint32_t HandleBuyDialogEvent(
         }
         // Any click on native buttons clears armed 10-pull state first.
         g_armed = false;
+        const bool isCancel = (control == g_buy_ui.cancel_button());
         const auto ret = original(dialog, event, name_ptr, control);
-        // For Ordinary/Coin dialog, radio / arrow clicks update the active machine & price.
-        if (!is_activity && control != g_buy_ui.cancel_button() && control != g_buy_ui.buy_button()) {
+        if (isCancel) {
+            g_buy_ui.Detach();
+        } else if (!is_activity && control != g_buy_ui.buy_button()) {
+            // For Ordinary/Coin dialog, radio / arrow clicks update the active machine & price.
             const ActiveDialogTarget updated = ReadDialogTarget(dialog, false);
             if (updated.valid) {
                 g_buy_ui.SetTarget(updated);
@@ -528,7 +545,9 @@ void __cdecl OnCarrierTick(void*) {
     if (g_ext_state && g_ext_state() == 0) {
         g_cap_probed = false;
         g_cap_pending = false;
+        g_draw_busy = false;
         g_armed = false;
+        g_results_ui.SetBusy(false);
         g_results_ui.Detach();
         g_buy_ui.Detach();
     }

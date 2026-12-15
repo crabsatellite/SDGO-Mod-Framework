@@ -2561,6 +2561,18 @@ if(BUILD_TESTING)
     target_link_libraries(unit_combat_mechanics_test PRIVATE sdgo_api)
     sdgo_strict(unit_combat_mechanics_test)
     add_test(NAME unit_combat_mechanics_test COMMAND unit_combat_mechanics_test)
+    add_test(NAME blueprint_cleanup_offline COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover
+        -s "${CMAKE_CURRENT_SOURCE_DIR}/tests" -p "test_blueprint_cleanup.py" -v)
+    set_tests_properties(blueprint_cleanup_offline PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" TIMEOUT 60)
+    add_test(NAME encyclopedia_manager_offline COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover
+        -s "${CMAKE_CURRENT_SOURCE_DIR}/tests" -p "test_encyclopedia_manager.py" -v)
+    set_tests_properties(encyclopedia_manager_offline PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" TIMEOUT 60)
+    add_test(NAME pilot_equipment_sql_offline COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover
+        -s "${CMAKE_CURRENT_SOURCE_DIR}/tests" -p "test_pilot_equipment_sql.py" -v)
+    set_tests_properties(pilot_equipment_sql_offline PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" TIMEOUT 60)
+    add_test(NAME unit_combat_mechanics_codec_offline COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover
+        -s "${CMAKE_CURRENT_SOURCE_DIR}/tests" -p "test_unit_combat_mechanics_codec.py" -v)
+    set_tests_properties(unit_combat_mechanics_codec_offline PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" TIMEOUT 60)
     add_executable(unit_scripts_test tests/unit_scripts_test.cpp)
     target_link_libraries(unit_scripts_test PRIVATE sdgo_unit_scripts)
     sdgo_strict(unit_scripts_test)

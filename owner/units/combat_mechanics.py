@@ -37,8 +37,17 @@ def _encode_ascii_field(value: object, size: int, field: str, *, is_path: bool) 
     return raw + b"\x00" * (size - len(raw))
 
 
-def _decode_ascii_field(raw: bytes) -> str:
-    return raw.split(b"\x00", 1)[0].decode("ascii")
+def _decode_ascii_field(raw: bytes, field: str = "field", *, is_path: bool = False) -> str:
+    trimmed = raw.split(b"\x00", 1)[0]
+    try:
+        text = trimmed.decode("ascii")
+    except UnicodeDecodeError as error:
+        raise ValueError(f"combat mechanics {field} contains non-ASCII bytes") from error
+    if any(b < 0x20 or b > 0x7E for b in trimmed):
+        raise ValueError(f"combat mechanics {field} contains unsupported characters")
+    if is_path and text and (text.startswith(("/", "\\")) or ":" in text or ".." in text):
+        raise ValueError(f"combat mechanics {field} must be a safe relative path")
+    return text
 
 
 def encode(
@@ -275,11 +284,11 @@ def decode(raw: bytes, expected_catalog_hash: int = 0) -> dict:
             "charged_beam_pierce_percent": pp,
             "charged_pierce_shield": bool(ps),
             "charge_effect_scale": scale,
-            "mount_node_name": _decode_ascii_field(mnode),
-            "charging_effect_path": _decode_ascii_field(cfx),
-            "ready_effect_path": _decode_ascii_field(rfx),
-            "charge_sound_path": _decode_ascii_field(csfx),
-            "ready_sound_path": _decode_ascii_field(rsfx),
+            "mount_node_name": _decode_ascii_field(mnode, "mount_node_name", is_path=False),
+            "charging_effect_path": _decode_ascii_field(cfx, "charging_effect_path", is_path=True),
+            "ready_effect_path": _decode_ascii_field(rfx, "ready_effect_path", is_path=True),
+            "charge_sound_path": _decode_ascii_field(csfx, "charge_sound_path", is_path=True),
+            "ready_sound_path": _decode_ascii_field(rsfx, "ready_sound_path", is_path=True),
         }
         for (u, s, bw, cw, h, b, pp, ps, _res, scale, mnode, cfx, rfx, csfx, rsfx)
         in take(HOLD_CHARGE_STRUCT, hold_count)
@@ -299,7 +308,7 @@ def decode(raw: bytes, expected_catalog_hash: int = 0) -> dict:
             "unit_id": u,
             "max_capacity": cap,
             "beam_damage_factor": factor,
-            "cloak_node_name": raw_name.split(b"\x00", 1)[0].decode("ascii"),
+            "cloak_node_name": _decode_ascii_field(raw_name, "cloak_node_name", is_path=False),
         }
         for (u, cap, factor, raw_name) in take(ABC_MANTLE_STRUCT, abc_count)
     ]

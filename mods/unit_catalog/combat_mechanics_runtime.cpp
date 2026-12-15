@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <set>
 #include <string>
@@ -213,6 +214,19 @@ thread_local ActiveHitPierceContext tl_hitPierce{};
 
 std::unordered_map<const SkillWeaponScaleRule*, const void*> g_scaleBaseWeapons;
 std::unordered_map<const void*, ChargeVisualRuntime> g_chargeVisuals;
+std::unordered_map<const void*, std::uint64_t> g_forgetGeneration;
+std::uint64_t g_nextForgetGeneration = 1;
+
+struct ScopedHitPierceContext {
+    ActiveHitPierceContext prev;
+    explicit ScopedHitPierceContext(const ActiveHitPierceContext& next) noexcept
+        : prev(tl_hitPierce) {
+        tl_hitPierce = next;
+    }
+    ~ScopedHitPierceContext() noexcept {
+        tl_hitPierce = prev;
+    }
+};
 
 template <typename T>
 T ReadAt(const void* base, std::uintptr_t offset) {
@@ -415,31 +429,47 @@ void ApplyChargeVisualDecision(const void* unit, std::uint32_t slotIndex,
     }
 
     ChargeVisualRuntime prev{};
+    void* oldEffectToDestroy = nullptr;
     bool hadPrev = false;
+    std::uint64_t entryGen = 0;
+
     AcquireSRWLockExclusive(&g_stateLock);
+    {
+        auto genIt = g_forgetGeneration.find(unit);
+        entryGen = (genIt != g_forgetGeneration.end()) ? genIt->second : 0;
+    }
     auto it = g_chargeVisuals.find(unit);
     if (it != g_chargeVisuals.end()) {
         prev = it->second;
-        if (decision.visualStage == ChargeVisualStage::None) {
-            g_chargeVisuals.erase(it);
-        }
         hadPrev = true;
+        if (decision.visualStage == ChargeVisualStage::None) {
+            oldEffectToDestroy = it->second.effectObj;
+            it->second.effectObj = nullptr;
+            g_chargeVisuals.erase(it);
+        } else if (decision.visualStageChanged) {
+            oldEffectToDestroy = it->second.effectObj;
+            it->second.effectObj = nullptr;
+            prev.effectObj = nullptr;
+        }
     }
     ReleaseSRWLockExclusive(&g_stateLock);
 
     if (decision.stopChargeSounds && hadPrev) {
         StopSoundPlayId(prev.chargePlayId);
         StopSoundPlayId(prev.readyPlayId);
+        prev.chargePlayId = 0;
+        prev.readyPlayId = 0;
     }
     if (decision.visualStage == ChargeVisualStage::None) {
-        if (hadPrev) DestroyMountedEffect(prev.effectObj);
+        DestroyMountedEffect(oldEffectToDestroy);
         return;
     }
 
     if (decision.visualStageChanged) {
-        if (hadPrev) DestroyMountedEffect(prev.effectObj);
+        DestroyMountedEffect(oldEffectToDestroy);
         if (decision.visualStage == ChargeVisualStage::Ready) {
             StopSoundPlayId(prev.chargePlayId);
+            prev.chargePlayId = 0;
         }
     }
 
@@ -452,6 +482,7 @@ void ApplyChargeVisualDecision(const void* unit, std::uint32_t slotIndex,
         prev.readyPlayId = PlaySoundPath(rule->readySoundPath);
     }
 
+    void* newEffect = nullptr;
     if (decision.visualStageChanged) {
         void* modelPtr = nullptr;
         __try {
@@ -463,15 +494,40 @@ void ApplyChargeVisualDecision(const void* unit, std::uint32_t slotIndex,
             ? rule->readyEffectPath
             : rule->chargingEffectPath;
         if (modelPtr && fxPath && fxPath[0] != '\0' && rule->mountNodeName[0] != '\0') {
-            prev.effectObj = SpawnMountedEffect(modelPtr, fxPath, rule->mountNodeName, rule->chargeEffectScale);
+            newEffect = SpawnMountedEffect(modelPtr, fxPath, rule->mountNodeName, rule->chargeEffectScale);
+            prev.effectObj = newEffect;
             prev.modelPtr = modelPtr;
             prev.slotIndex = slotIndex;
         }
     }
 
+    void* displacedEffect = nullptr;
+    bool forgotten = false;
     AcquireSRWLockExclusive(&g_stateLock);
-    g_chargeVisuals[unit] = prev;
+    {
+        auto genIt = g_forgetGeneration.find(unit);
+        const std::uint64_t currentGen = (genIt != g_forgetGeneration.end()) ? genIt->second : 0;
+        if (currentGen != entryGen) {
+            forgotten = true;
+        } else {
+            auto curIt = g_chargeVisuals.find(unit);
+            if (decision.visualStageChanged && curIt != g_chargeVisuals.end() &&
+                curIt->second.effectObj && curIt->second.effectObj != prev.effectObj) {
+                displacedEffect = curIt->second.effectObj;
+            }
+            g_chargeVisuals[unit] = prev;
+        }
+    }
     ReleaseSRWLockExclusive(&g_stateLock);
+
+    if (displacedEffect) {
+        DestroyMountedEffect(displacedEffect);
+    }
+    if (forgotten) {
+        DestroyMountedEffect(newEffect);
+        StopSoundPlayId(prev.chargePlayId);
+        StopSoundPlayId(prev.readyPlayId);
+    }
 }
 
 bool TryReadPosition(const void* actor, float outPos[3]) {
@@ -821,24 +877,47 @@ ActiveHitPierceContext ResolveHitPierceContext(std::uint32_t attackerUnitId, std
 
 std::uint32_t GetUnitId(const void* unit);
 
+bool TryReadAttackerWeaponFromWeaponDef(const void* fsm, const void* weaponDef,
+                                          std::uint32_t& outUnitId, std::uint32_t& outWeaponId) noexcept {
+    if (!fsm || !weaponDef) return false;
+    __try {
+        const auto* attackerUnit = ReadAt<const void*>(fsm, kFsmUnitOffset);
+        outUnitId = GetUnitId(attackerUnit);
+        outWeaponId = ReadAt<std::uint32_t>(weaponDef, 0);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        outUnitId = 0;
+        outWeaponId = 0;
+        return false;
+    }
+}
+
+bool TryReadAttackerWeaponFromFsm(const void* fsm,
+                                  std::uint32_t& outUnitId, std::uint32_t& outWeaponId) noexcept {
+    if (!fsm) return false;
+    __try {
+        const auto* attackerUnit = ReadAt<const void*>(fsm, kFsmUnitOffset);
+        const auto* weaponDef = ReadAt<const void*>(fsm, kFsmWeaponPtrOffset);
+        outUnitId = GetUnitId(attackerUnit);
+        outWeaponId = weaponDef ? ReadAt<std::uint32_t>(weaponDef, 0) : 0;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        outUnitId = 0;
+        outWeaponId = 0;
+        return false;
+    }
+}
+
 int __fastcall QueryHitDamageDetour(void* fsm, void* /*edx*/, const void* weaponDef, void* targetUnit,
                                     char a3, std::uint32_t a4, std::uint32_t a5, float a6) {
     ActiveHitPierceContext ctx{};
-    if (fsm && weaponDef) {
-        __try {
-            const auto* attackerUnit = ReadAt<const void*>(fsm, kFsmUnitOffset);
-            const std::uint32_t unitId = GetUnitId(attackerUnit);
-            const std::uint32_t weaponId = ReadAt<std::uint32_t>(weaponDef, 0);
-            ctx = ResolveHitPierceContext(unitId, weaponId);
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            ctx = {};
-        }
+    std::uint32_t unitId = 0;
+    std::uint32_t weaponId = 0;
+    if (TryReadAttackerWeaponFromWeaponDef(fsm, weaponDef, unitId, weaponId)) {
+        ctx = ResolveHitPierceContext(unitId, weaponId);
     }
-    const ActiveHitPierceContext prev = tl_hitPierce;
-    if (ctx.active) tl_hitPierce = ctx;
-    const int dmg = g_queryHitDamageOrig(fsm, weaponDef, targetUnit, a3, a4, a5, a6);
-    tl_hitPierce = prev;
-    return dmg;
+    ScopedHitPierceContext pierceGuard(ctx);
+    return g_queryHitDamageOrig(fsm, weaponDef, targetUnit, a3, a4, a5, a6);
 }
 
 std::uint8_t __fastcall IsShieldHitDetour(void* fsmOrCaller, void* /*edx*/, void* targetUnit, std::uint8_t hitType) {
@@ -851,21 +930,13 @@ std::uint8_t __fastcall IsShieldHitDetour(void* fsmOrCaller, void* /*edx*/, void
 void __fastcall ApplyBeamTargetHitDetour(void* fsm, void* /*edx*/, void* targetUnit, void* a2,
                                          std::uint32_t a3, std::uint32_t a4, std::uint32_t a5, std::uint32_t a6) {
     ActiveHitPierceContext ctx{};
-    if (fsm) {
-        __try {
-            const auto* attackerUnit = ReadAt<const void*>(fsm, kFsmUnitOffset);
-            const auto* weaponDef = ReadAt<const void*>(fsm, kFsmWeaponPtrOffset);
-            const std::uint32_t unitId = GetUnitId(attackerUnit);
-            const std::uint32_t weaponId = weaponDef ? ReadAt<std::uint32_t>(weaponDef, 0) : 0;
-            ctx = ResolveHitPierceContext(unitId, weaponId);
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            ctx = {};
-        }
+    std::uint32_t unitId = 0;
+    std::uint32_t weaponId = 0;
+    if (TryReadAttackerWeaponFromFsm(fsm, unitId, weaponId)) {
+        ctx = ResolveHitPierceContext(unitId, weaponId);
     }
-    const ActiveHitPierceContext prev = tl_hitPierce;
-    if (ctx.active) tl_hitPierce = ctx;
+    ScopedHitPierceContext pierceGuard(ctx);
     g_applyBeamHitOrig(fsm, targetUnit, a2, a3, a4, a5, a6);
-    tl_hitPierce = prev;
 }
 
 void __fastcall FormSendDetour(void* move, void* /*edx*/, void* action) {
@@ -1471,6 +1542,7 @@ HoldTickDecision StepHoldCharge(
             decision.visualStage = ChargeVisualStage::Ready;
             decision.playReadySound = true;
         }
+        decision.visualStage = state.visualStage;
         decision.maskInput = true;
         return decision;
     }
@@ -1778,8 +1850,10 @@ std::uint32_t ApplyMantleHitClient(
         state.nodesHidden = true;
     }
     const double factor = std::clamp(static_cast<double>(rule->beamDamageFactor), 0.0, 10.0);
-    const auto scaledAbsorbed = static_cast<std::uint32_t>(std::llround(static_cast<double>(absorbed) * factor));
-    return scaledAbsorbed + (damage - absorbed);
+    const std::uint64_t scaledAbsorbed64 = static_cast<std::uint64_t>(
+        (std::max<long long>)(0ll, std::llround(static_cast<double>(absorbed) * factor)));
+    const std::uint64_t total64 = scaledAbsorbed64 + static_cast<std::uint64_t>(damage - absorbed);
+    return static_cast<std::uint32_t>((std::min<std::uint64_t>)(total64, (std::numeric_limits<std::uint32_t>::max)()));
 }
 
 bool IsFormTransitionBlocked(const void* unit, std::uint32_t currentUnitId, std::uint32_t targetUnitId) {
@@ -1916,8 +1990,19 @@ void Tick() {
 
 void Forget(const void* unit) {
     if (!unit) return;
-    CleanupUnitChargeVisuals(unit);
+    ChargeVisualRuntime detached{};
+    bool hadVisual = false;
     AcquireSRWLockExclusive(&g_stateLock);
+    if (g_forgetGeneration.size() >= 1024 && g_observedUnits.empty()) {
+        g_forgetGeneration.clear();
+    }
+    g_forgetGeneration[unit] = ++g_nextForgetGeneration;
+    auto vit = g_chargeVisuals.find(unit);
+    if (vit != g_chargeVisuals.end()) {
+        detached = vit->second;
+        g_chargeVisuals.erase(vit);
+        hadVisual = true;
+    }
     g_observedUnits.erase(static_cast<std::uint8_t*>(const_cast<void*>(unit)));
     g_hpLockStates.erase(unit);
     g_lastAutoReturnMs.erase(unit);
@@ -1935,6 +2020,9 @@ void Forget(const void* unit) {
         }
     }
     ReleaseSRWLockExclusive(&g_stateLock);
+    if (hadVisual) {
+        CleanupChargeVisualState(detached);
+    }
 }
 
 } // namespace sdgo::combat_mechanics_client

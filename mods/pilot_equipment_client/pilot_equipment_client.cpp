@@ -209,11 +209,13 @@ SkillRisingEdgeTracker g_edgeTracker;
 void* g_lastDocument = nullptr;
 std::array<CachedTexture, kMaxCachedTextures> g_textures{};
 std::size_t g_textureCount = 0;
+IDirect3DDevice9* g_textureDevice = nullptr;
 
 struct DetailUiState {
     void* service = nullptr;
     void* root = nullptr;
     std::uint64_t unit_uid = 0;
+    std::uint64_t pending_list_unit_uid = 0;
     bool attached = false;
     bool modal_open = false;
     std::uint16_t modal_page = 1;
@@ -406,6 +408,7 @@ void UpdateDetailWidgets() noexcept {
             } else if (!g_serverEnabled) {
                 badge = L"机师: 服务端未启用";
             } else {
+                g_detail.current_pilot_id = 0;
                 for (const auto& p : g_ownedCatalog) {
                     if (p.assigned_unit_uid == g_detail.unit_uid) {
                         g_detail.current_pilot_id = p.pilot_id;
@@ -527,6 +530,9 @@ void __cdecl OnListReply(void* user,
     }
 
     if (isModal) {
+        if (g_detail.pending_list_unit_uid != g_detail.unit_uid) {
+            return;
+        }
         g_detail.modal_page = rep.page;
         g_detail.total_pages = rep.total_pages;
         g_detail.total_owned = rep.total_owned;
@@ -584,6 +590,7 @@ void RequestListPage(std::uint16_t page, bool isModalFetch) {
         return;
     }
     g_rpcInFlight = true;
+    g_detail.pending_list_unit_uid = req.target_unit_uid;
     if (!g_extSend(kCommandListState, buf.data(), written, &OnListReply,
                    isModalFetch ? reinterpret_cast<void*>(1) : nullptr)) {
         g_rpcInFlight = false;
@@ -622,9 +629,11 @@ void __cdecl OnEquipReply(void*,
         g_queueUnitSync(rep.moved_from_unit_uid);
     }
 
-    g_detail.current_pilot_id = rep.pilot_id;
-    g_detail.status_text =
-        rep.moved_from_unit_uid ? L"已从原机体调换并装备至当前机体" : L"机师装备成功";
+    if (rep.unit_uid != 0 && rep.unit_uid == g_detail.unit_uid) {
+        g_detail.current_pilot_id = rep.pilot_id;
+        g_detail.status_text =
+            rep.moved_from_unit_uid ? L"已从原机体调换并装备至当前机体" : L"机师装备成功";
+    }
     {
         std::lock_guard<std::mutex> lock(g_mediaMutex);
         g_fetchingPilots.clear();
@@ -664,8 +673,10 @@ void __cdecl OnUnequipReply(void*,
     if (g_queueUnitSync && rep.unit_uid) {
         g_queueUnitSync(rep.unit_uid);
     }
-    g_detail.current_pilot_id = 0;
-    g_detail.status_text = L"已卸下机师（所有权保留）";
+    if (rep.unit_uid != 0 && rep.unit_uid == g_detail.unit_uid) {
+        g_detail.current_pilot_id = 0;
+        g_detail.status_text = L"已卸下机师（所有权保留）";
+    }
     {
         std::lock_guard<std::mutex> lock(g_mediaMutex);
         g_fetchingPilots.clear();
@@ -886,11 +897,15 @@ void PlayVoicePathRaw(const Msvc9Wstring* wpath) noexcept {
 }
 
 void TriggerAwakeningFeedback(const PilotMediaInfo& info) {
-    if (g_playVoice && !info.voice_path.empty()) {
+    if (g_playVoice && !info.voice_path.empty() &&
+        wire::ValidSafeAssetPath(reinterpret_cast<const char16_t*>(info.voice_path.data()),
+                                 info.voice_path.size(), u".wav")) {
         const auto wpath = ViewW(info.voice_path);
         PlayVoicePathRaw(&wpath);
     }
-    if (g_showCutin && !info.cutin_path.empty()) {
+    if (g_showCutin && !info.cutin_path.empty() &&
+        wire::ValidSafeAssetPath(reinterpret_cast<const char16_t*>(info.cutin_path.data()),
+                                 info.cutin_path.size(), u".txr")) {
         g_cutinBanner.Trigger(GetTickCount64(), info.pilot_id, info.native_skill_id,
                               info.cutin_style, info.cutin_path);
     }
@@ -987,8 +1002,26 @@ bool TryConstructAndLoadTexture(const std::wstring& path,
     }
 }
 
-IDirect3DTexture9* ResolveCutinTexture(const std::wstring& path) {
-    if (path.empty()) return nullptr;
+void ClearCachedTextures() noexcept {
+    for (std::size_t i = 0; i < g_textureCount; ++i) {
+        if (g_textures[i].obj && g_texDelete) {
+            g_texDelete(g_textures[i].obj, 1);
+        }
+        g_textures[i] = {};
+    }
+    g_textureCount = 0;
+    g_textureDevice = nullptr;
+}
+
+IDirect3DTexture9* ResolveCutinTexture(IDirect3DDevice9* device, const std::wstring& path) {
+    if (!device || path.empty()) return nullptr;
+    if (!wire::ValidSafeAssetPath(reinterpret_cast<const char16_t*>(path.data()), path.size(), u".txr")) {
+        return nullptr;
+    }
+    if (g_textureDevice != device) {
+        ClearCachedTextures();
+        g_textureDevice = device;
+    }
     for (std::size_t i = 0; i < g_textureCount; ++i) {
         if (g_textures[i].path == path) {
             return g_textures[i].failed ? nullptr : g_textures[i].tex;
@@ -1047,10 +1080,12 @@ void DrawCutinQuad(IDirect3DDevice9* device,
     device->SetFVF(kOverlayFvf);
     device->SetTexture(0, tex);
     device->SetRenderState(D3DRS_LIGHTING, FALSE);
+    device->SetRenderState(D3DRS_FOGENABLE, FALSE);
     device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
     device->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
     device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
     device->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+    device->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
     device->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
     device->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
     device->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
@@ -1113,7 +1148,7 @@ void __stdcall RenderPilotCutinBanner() {
             SetLastError(lastError);
             return;
         }
-        IDirect3DTexture9* tex = ResolveCutinTexture(g_cutinBanner.texture_path());
+        IDirect3DTexture9* tex = ResolveCutinTexture(device, g_cutinBanner.texture_path());
         if (!tex) {
             SetLastError(lastError);
             return;
@@ -1244,15 +1279,15 @@ SDGO_MOD_ENTRY {
         return 0;
     }
 
-    if (!BindExports()) {
-        Log(SDGO_LOG_ERROR,
-            "pilot_equipment_client: friend_unit_gift_client >= 0.1.15 and skill_lifecycle_fix >= 0.1.0 are required");
-        return 0;
-    }
-
     if (!api->HookSite(mod, "pilot_equipment.battle_hud_cutin_site",
                        reinterpret_cast<void*>(&BattleHudCutinSite), &g_hudCutinOrig)) {
         Log(SDGO_LOG_ERROR, "pilot_equipment_client: failed to hook battle_hud_cutin_site");
+        return 0;
+    }
+
+    if (!BindExports()) {
+        Log(SDGO_LOG_ERROR,
+            "pilot_equipment_client: friend_unit_gift_client >= 0.1.15 and skill_lifecycle_fix >= 0.1.0 are required");
         return 0;
     }
 

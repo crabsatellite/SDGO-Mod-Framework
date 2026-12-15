@@ -11,7 +11,7 @@ import re
 from ... import storage
 from ...database import connect
 
-VERSION = '1.4.0'
+VERSION = '1.4.1'
 RECIPIENT = 'SDGOHangar'
 PREFIX = '!sdgo-sort-v1 '
 GUARD = 'sdgo_mod_InventoryDeleteGuard'

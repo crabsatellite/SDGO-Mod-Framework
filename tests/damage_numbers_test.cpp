@@ -100,6 +100,13 @@ int main() {
     combiner.Update({{50, 8800, 10000, 2, 0, true, false, 1, 2, 3}}, 5090, combineCfg);
     Check(combiner.Popups().size() == 1 && combiner.Popups()[0].amount == 1200, "combineRapidMs merges hits cleanly");
 
+    // Lethal blow setting hurtState == 6 on frame where hp drops to 0 must still emit final popup.
+    DamageTracker lethalTracker;
+    lethalTracker.Update({{99, 800, 10000, 2, 0, true, false, 1, 2, 3}}, 6000, cfg);
+    Check(lethalTracker.Update({{99, 0, 10000, 2, 6, true, false, 1, 2, 3}}, 6030, cfg) == 1 &&
+          lethalTracker.Popups().size() == 1 && lethalTracker.Popups()[0].amount == 800,
+          "lethal hit with same-frame hurtState==6 emits final damage");
+
     std::printf("%s %u damage_numbers checks\n", g_failures ? "FAIL" : "PASS", g_checks);
     return g_failures ? 1 : 0;
 }

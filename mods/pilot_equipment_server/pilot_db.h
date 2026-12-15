@@ -153,7 +153,7 @@ public:
             if (FAILED(next)) return false;
             if (rows.Get()) {
                 TextRows decoded;
-                if (!ReadRows<512>(rows.Get(), &decoded)) return false;
+                if (!ReadRows<4096>(rows.Get(), &decoded)) return false;
                 output->push_back(std::move(decoded));
             }
         }

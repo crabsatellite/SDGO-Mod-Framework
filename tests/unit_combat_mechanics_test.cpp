@@ -1,3 +1,6 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
@@ -343,6 +346,17 @@ void TestWave3ServerGates() {
     assert(!unit_catalog_server::EvaluateServerHpFormLockTransition(
         hpLock, lockedThisLife, true, 0, 10000, 10000, 15004, 15005));
     assert(!lockedThisLife);
+
+    // High beam_damage_factor saturates cleanly at UINT32_MAX rather than overflowing.
+    AbcMantleRule hugeFactor{};
+    hugeFactor.unitId = 15099;
+    hugeFactor.maxCapacity = 1000000000u;
+    hugeFactor.beamDamageFactor = 10.0f;
+    MantleClientState hugeState{};
+    hugeState.remainingCapacity = 1000000000u;
+    assert(ApplyMantleHitClient(hugeState, &hugeFactor, 10000, 10000, true, true, 900000000u, 0) == 0xFFFFFFFFu);
+    auto srvSat = unit_catalog_server::ComputeServerAbcMantleHullDamage(&hugeFactor, 1000000000u, true, 900000000u, 0);
+    assert(srvSat.finalHullDamage == 0xFFFFFFFFu);
 }
 
 } // namespace

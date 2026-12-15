@@ -328,7 +328,7 @@ bool BindSearchHooks(
             reinterpret_cast<void*>(&ResourceToString),
             reinterpret_cast<void**>(&g_resourceToString)))
         return false;
-    if (editClear && g_submitClearReturn &&
+    if (!editClear || !g_submitClearReturn ||
         !api->HookCode(
             mod, "shop_localization.search.edit_clear",
             reinterpret_cast<void*>(&EditClear),

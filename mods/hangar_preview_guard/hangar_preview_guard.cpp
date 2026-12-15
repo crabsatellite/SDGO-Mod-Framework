@@ -55,6 +55,7 @@ ShopRenderFn original_shop_render=nullptr;GcObsFn gc_obs=nullptr;GcGraphicsFn gc
 constexpr LONG kMaxShopRenderScopes=8;
 ShopRenderScope g_shopRenderScopes[kMaxShopRenderScopes]={};
 volatile LONG g_shopRenderScopeCount=0;
+SRWLOCK g_shopRenderScopeLock=SRWLOCK_INIT;
 CloseFn close_source=nullptr;
 EnterFn enter_view_renderer=nullptr;LeaveFn leave_view_renderer=nullptr;
 LeaveFn leave_renderer=nullptr;void* row_set_return=nullptr;
@@ -128,7 +129,8 @@ void RunShopZeroRefGc() {
     } __except(EXCEPTION_EXECUTE_HANDLER) {}
 }
 void InvokeShopRenderList(void* self) {
-    const LONG count=InterlockedCompareExchange(&g_shopRenderScopeCount,0,0);
+    LONG count=InterlockedCompareExchange(&g_shopRenderScopeCount,0,0);
+    if(count>kMaxShopRenderScopes)count=kMaxShopRenderScopes;
     for(LONG i=0;i<count;++i) {
         if(g_shopRenderScopes[i].before)g_shopRenderScopes[i].before(self);
     }
@@ -461,12 +463,16 @@ extern "C" __declspec(dllexport) int __cdecl SdgoHangarPreviewGuardGetStatusV2(S
 extern "C" __declspec(dllexport) int __cdecl SdgoPreviewGuardRegisterShopRenderScopeV1(
     ShopRenderScopeFn before, ShopRenderScopeFn after) {
     if((!before&&!after)||!original_shop_render)return 0;
-    const LONG slot=InterlockedIncrement(&g_shopRenderScopeCount)-1;
+    AcquireSRWLockExclusive(&g_shopRenderScopeLock);
+    const LONG slot=g_shopRenderScopeCount;
     if(slot<0||slot>=kMaxShopRenderScopes) {
-        InterlockedDecrement(&g_shopRenderScopeCount);
+        ReleaseSRWLockExclusive(&g_shopRenderScopeLock);
         return 0;
     }
     g_shopRenderScopes[slot]={before,after};
+    MemoryBarrier();
+    InterlockedExchange(&g_shopRenderScopeCount,slot+1);
+    ReleaseSRWLockExclusive(&g_shopRenderScopeLock);
     return 1;
 }
 
@@ -499,10 +505,12 @@ SDGO_MOD_ENTRY {
        !Site("preview_guard.model_result",reinterpret_cast<void*>(&ModelResultGate),&model_result_site)||
        !Site("preview_guard.row_result",reinterpret_cast<void*>(&RowResultGate),&row_result_site)||
        !Site("preview_guard.row_definition",reinterpret_cast<void*>(&RowDefinitionGate),&row_definition_site))return 0;
-    if(Bind(gc_obs,"preview_guard.gc_obs")&&Bind(gc_graphics,"preview_guard.gc_graphics")&&
-       api->Symbol(mod,"preview_guard.shop_render_list")) {
-        if(!api->HookCode(mod,"preview_guard.shop_render_list",reinterpret_cast<void*>(&ShopRenderList),
-                          reinterpret_cast<void**>(&original_shop_render)))return 0;
+    if(!Bind(gc_obs,"preview_guard.gc_obs")||!Bind(gc_graphics,"preview_guard.gc_graphics")||
+       !api->Symbol(mod,"preview_guard.shop_render_list")||
+       !api->HookCode(mod,"preview_guard.shop_render_list",reinterpret_cast<void*>(&ShopRenderList),
+                      reinterpret_cast<void**>(&original_shop_render))) {
+        api->Log(mod,SDGO_LOG_ERROR,"missing shop preview GC symbol or hook");
+        return 0;
     }
     api->Log(mod,SDGO_LOG_INFO,"scoped preview failures release their native candidate; shop page flips sweep zero-reference preview resources");
     return 1;

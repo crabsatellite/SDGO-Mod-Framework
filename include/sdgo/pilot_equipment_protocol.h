@@ -147,14 +147,40 @@ inline bool ValidAction(ActionResult action) noexcept {
            static_cast<std::uint8_t>(ActionResult::db_error);
 }
 
+inline bool ValidSafeAssetPath(const char16_t* data,
+                                std::size_t len,
+                                const char16_t* requiredExt) noexcept {
+    if (len == 0) return true;
+    if (!data || len > kMaxAssetPathCodeUnits) return false;
+    for (std::size_t i = 0; i < len; ++i) {
+        const char16_t ch = data[i];
+        if (ch < 0x0020u || ch > 0x007Eu || ch == u':') return false;
+        if (i == 0 && (ch == u'/' || ch == u'\\')) return false;
+        if (ch == u'.' && i + 1 < len && data[i + 1] == u'.') return false;
+    }
+    if (data[0] == u' ' || data[len - 1] == u' ') return false;
+    if (!requiredExt) return true;
+    std::size_t extLen = 0;
+    while (requiredExt[extLen] != 0) ++extLen;
+    if (len <= extLen) return false;
+    for (std::size_t i = 0; i < extLen; ++i) {
+        char16_t a = data[len - extLen + i];
+        char16_t b = requiredExt[i];
+        if (a >= u'A' && a <= u'Z') a = static_cast<char16_t>(a - u'A' + u'a');
+        if (b >= u'A' && b <= u'Z') b = static_cast<char16_t>(b - u'A' + u'a');
+        if (a != b) return false;
+    }
+    return true;
+}
+
 inline bool ValidPilotEntry(const PilotEntry& e) noexcept {
     return e.pilot_id > 0 && e.native_skill_id > 0 &&
            e.name_code_units <= kMaxNameCodeUnits &&
            e.voice_code_units <= kMaxAssetPathCodeUnits &&
            e.cutin_code_units <= kMaxAssetPathCodeUnits &&
            ValidUtf16(e.name.data(), e.name_code_units) &&
-           ValidUtf16(e.voice_path.data(), e.voice_code_units) &&
-           ValidUtf16(e.cutin_path.data(), e.cutin_code_units);
+           ValidSafeAssetPath(e.voice_path.data(), e.voice_code_units, u".wav") &&
+           ValidSafeAssetPath(e.cutin_path.data(), e.cutin_code_units, u".txr");
 }
 
 inline bool EncodeListStateRequest(const ListStateRequest& req,

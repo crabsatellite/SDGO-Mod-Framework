@@ -39,6 +39,7 @@ volatile LONG g_hpThresholdDeactivations = 0;
 constexpr LONG kMaxPostTickListeners = 8;
 PostTickFn g_postTickListeners[kMaxPostTickListeners] = {};
 volatile LONG g_postTickListenerCount = 0;
+SRWLOCK g_postTickListenerLock = SRWLOCK_INIT;
 
 template <class T>
 T Read(const void* pointer, std::size_t offset = 0)
@@ -151,7 +152,8 @@ void __fastcall HookCheckCondition(
     SetLastError(error);
     if (decision == GuardDecision::Forward)
         g_originalCheckCondition(skill, unit, applyEffects, showVfx, forceCheck);
-    const LONG listenerCount = InterlockedCompareExchange(&g_postTickListenerCount, 0, 0);
+    LONG listenerCount = InterlockedCompareExchange(&g_postTickListenerCount, 0, 0);
+    if (listenerCount > kMaxPostTickListeners) listenerCount = kMaxPostTickListeners;
     for (LONG i = 0; i < listenerCount; ++i) {
         if (auto listener = g_postTickListeners[i]) {
             listener(skill, unit, applyEffects, showVfx, forceCheck);
@@ -166,12 +168,16 @@ extern "C" __declspec(dllexport) int __cdecl SdgoSkillLifecycleRegisterPostTickV
 {
     if (!listener || !g_originalCheckCondition)
         return 0;
-    const LONG slot = InterlockedIncrement(&g_postTickListenerCount) - 1;
+    AcquireSRWLockExclusive(&g_postTickListenerLock);
+    const LONG slot = g_postTickListenerCount;
     if (slot < 0 || slot >= kMaxPostTickListeners) {
-        InterlockedDecrement(&g_postTickListenerCount);
+        ReleaseSRWLockExclusive(&g_postTickListenerLock);
         return 0;
     }
     g_postTickListeners[slot] = listener;
+    MemoryBarrier();
+    InterlockedExchange(&g_postTickListenerCount, slot + 1);
+    ReleaseSRWLockExclusive(&g_postTickListenerLock);
     return 1;
 }
 

@@ -833,7 +833,7 @@ SDGO_OPERATOR_LINE_SITE(OperatorLineSpecialStart,0,OperatorLineFromFsm,4)
 SDGO_OPERATOR_LINE_SITE(OperatorLineSpecialHit,1,OperatorLineFromFsm,4)
 SDGO_OPERATOR_LINE_SITE(OperatorLineSpecialEnd,2,OperatorLineFromFsm,4)
 #undef SDGO_OPERATOR_LINE_SITE
-void InstallOperatorLineSites(const SdgoApi* api,SdgoMod* mod) {
+bool InstallOperatorLineSites(const SdgoApi* api,SdgoMod* mod) {
     static const char* const names[kOperatorLineSites]={"combat.operator_line_special_start",
         "combat.operator_line_special_hit","combat.operator_line_special_end"};
     static void* const detours[kOperatorLineSites]={reinterpret_cast<void*>(&OperatorLineSpecialStart),
@@ -842,10 +842,14 @@ void InstallOperatorLineSites(const SdgoApi* api,SdgoMod* mod) {
     int installed=0;
     for(int i=0;i<kOperatorLineSites;++i) {
         g_operatorLineSkip[i]=base+kOperatorLineSkip[i];
-        if(api->HookSite(mod,names[i],detours[i],&g_operatorLineOriginal[i]))++installed;
-        else api->Log(mod,SDGO_LOG_WARN,"%s unavailable: AI pilots may still trigger that adjutant line",names[i]);
+        if(api->HookSite(mod,names[i],detours[i],&g_operatorLineOriginal[i])) ++installed;
+        else {
+            api->Log(mod,SDGO_LOG_ERROR,"%s hook failed: adjutant lines cannot be separated safely",names[i]);
+            return false;
+        }
     }
     api->Log(mod,SDGO_LOG_INFO,"adjutant lines separated from AI pilots at %d of %d sites",installed,kOperatorLineSites);
+    return true;
 }
 bool HurtState(uint8_t* unit) {
     uint8_t* movement=nullptr;
@@ -4095,9 +4099,9 @@ int __cdecl Dispatch(const char* name,uint8_t* unit) {
     const char* prior=g_nativeCallback;
     g_nativeCallback=name;
     int result=0;
-    if(unit==g_current && !g_nativeFallback && g_runtime.enabled && EffectiveDifficulty(unit)>=1 && Owned(unit)) {
+    if(unit==g_current && !g_nativeFallback && !g_preparationFault && g_policyReady && g_runtime.enabled && EffectiveDifficulty(unit)>=1 && Owned(unit)) {
         auto& policy=ActorFor(unit);policy.policySerial=policy.thinkSerial;policy.lastPolicyAt=GetTickCount64();
-        result=g_preparationFault ? 123 : RunCppPolicyTick(unit);
+        result=RunCppPolicyTick(unit);
     } else {
         result=g_dispatch(name,unit);
     }
@@ -4969,7 +4973,7 @@ int CurrentRoomDifficulty() {
     } __except(EXCEPTION_EXECUTE_HANDLER) {return -1;}
     return battle_ai::RoomDifficulty(std::wstring_view(title,length));
 }
-std::string ConfigChunk(RuntimeSettings& next,int roomDifficulty) {
+void LoadNativePolicyConfig(RuntimeSettings& next,battle_ai::policy::PolicyConfig& cppCfg,int roomDifficulty) {
     wchar_t difficulty[32]={};
     GetPrivateProfileStringW(L"settings",L"Difficulty",L"",difficulty,32,g_config.c_str());
     if(*difficulty) {
@@ -4979,8 +4983,7 @@ std::string ConfigChunk(RuntimeSettings& next,int roomDifficulty) {
         else {next.difficulty=1;g_api->Log(g_mod,SDGO_LOG_WARN,"invalid Difficulty; using Medium");}
     }
     if(roomDifficulty>=0&&roomDifficulty<=2) next.difficulty=roomDifficulty;
-    std::string code = "local config = { Difficulty="+std::to_string(next.difficulty)+",\n";
-    battle_ai::policy::PolicyConfig cppCfg{};
+    cppCfg={};
     cppCfg.difficulty=next.difficulty;
     for (const auto& o : kOptions) {
         wchar_t buf[64] = {}, *end = nullptr;
@@ -4993,15 +4996,12 @@ std::string ConfigChunk(RuntimeSettings& next,int roomDifficulty) {
         }
         std::string key;
         for (const wchar_t* p = o.name; *p; ++p) key.push_back(static_cast<char>(*p));
-        // Load the superset once. Per-unit admission below and in Lua uses
-        // EffectiveDifficulty, so an Easy room can keep ordinary bots native
-        // while only its Ace receives Medium behavior, and a Medium Ace can
-        // receive the complete Hard policy without changing its teammates.
+        // Native C++ PolicyEngine runs unconditionally for Medium/Hard; per-unit
+        // EffectiveDifficulty decides whether a unit uses Medium/Hard or stock Easy.
         if(key=="GenericMode") value=1;
         if(key=="DecisionMs"||key=="ReactionMs"||key=="TargetHoldMs"||key=="WeaponHoldMs"||
            key=="AttackIntervalMs"||key=="BurstMs"||key=="BurstPauseMs"||key=="TacticCooldownMs") value=0;
         if(key=="AimAssist"||key=="ProjectileLead") value=1;
-        code += key + "=" + std::to_string(value) + ",\n";
         if(key=="Enabled") next.enabled=value!=0;
         if(key=="AutoTransform") { next.autoTransform=value!=0; cppCfg.autoTransform=value!=0; }
         if(key=="GenericMode") next.generic=value!=0;
@@ -5040,79 +5040,36 @@ std::string ConfigChunk(RuntimeSettings& next,int roomDifficulty) {
         if(key=="OrbwalkMs") cppCfg.orbwalkMs=static_cast<int>(value);
         if(key=="FlankMs") cppCfg.flankMs=static_cast<int>(value);
     }
-    g_policyConfig=cppCfg;
-    return code + "}\n";
 }
 void Prepare() {
-    lua_State* L = g_lua.state(nullptr);
-    if (!L) return;
     ULONGLONG now = GetTickCount64();
-    if (L == g_loaded && now < g_checkAt) return;
+    if (g_policyReady && now < g_checkAt) return;
     g_checkAt = now + 2000;
-    FILETIME st = Stamp(g_script), ct = Stamp(g_config);
+    FILETIME ct = Stamp(g_config);
     int roomDifficulty=CurrentRoomDifficulty();
-    if (L == g_loaded && roomDifficulty==g_appliedRoomDifficulty && Same(st,g_scriptTime) && Same(ct,g_configTime)) {
-        Run(L, "if SDGO_BattleAI_Refresh then SDGO_BattleAI_Refresh() end");
+    if (g_policyReady && roomDifficulty==g_appliedRoomDifficulty && Same(ct,g_configTime)) {
         return;
     }
-    // Remember a failed attempt too: no compile/error spam each frame. An edit retries.
-    if(L!=g_loaded) g_policyReady=false;
-    g_loaded = L; g_scriptTime = st; g_configTime = ct;
-    std::string script;
-    if (!Read(g_script, script)) {
-        g_api->Log(g_mod, SDGO_LOG_ERROR, "cannot read AI policy script"); return;
-    }
-    Register(L,"SDGO_BattleAI_Now",Now);
-    Register(L,"SDGO_BattleAI_Difficulty",Difficulty);
-    Register(L,"SDGO_BattleAI_Log",Log);
-    Register(L,"SDGO_BattleAI_Fault",PolicyFault);
-    Register(L,"SDGO_BattleAI_Authority",Authority);
-    Register(L,"SDGO_BattleAI_Generation",Generation);
-    Register(L,"SDGO_BattleAI_Observe",Observe);
-    Register(L,"SDGO_BattleAI_Native",NativeFallback);
-    Register(L,"SDGO_BattleAI_AimTarget",AimTarget);
-    Register(L,"SDGO_BattleAI_Cadence",Cadence);
-    Register(L,"SDGO_BattleAI_RecoveryMode",RecoveryMode);
-    Register(L,"SDGO_BattleAI_Route",Route);
-    Register(L,"SDGO_BattleAI_RouteMotion",RouteMotion);
-    Register(L,"SDGO_BattleAI_EnableNavigationJump",EnableNavigationJump);
-    Register(L,"SDGO_BattleAI_FallEscape",FallEscape);
-    Register(L,"SDGO_BattleAI_ExploreMap",ExploreMap);
-    Register(L,"SDGO_BattleAI_AdvancePoint",AdvancePoint);
-    Register(L,"SDGO_BattleAI_SafeDirection",SafeDirection);
-    Register(L,"SDGO_BattleAI_SafeStep",SafeStep);
-    Register(L,"SDGO_BattleAI_DirectIntent",DirectIntent);
-    Register(L,"SDGO_BattleAI_CancelRoute",CancelRoute);
-    Register(L,"SDGO_BattleAI_Chance",Chance);
-    Register(L,"SDGO_BattleAI_Cover",Cover);
-    Register(L,"SDGO_BattleAI_MeleeGate",MeleeGate);
-    Register(L,"SDGO_BattleAI_ProfileLease",ProfileLease);
-    Register(L,"SDGO_BattleAI_ProfilePreviousSlot",ProfilePreviousSlot);
-    Register(L,"SDGO_BattleAI_BoundSlot",BoundSlot);
-    Register(L,"SDGO_BattleAI_ReleaseHeldIntent",ReleaseHeldIntent);
-    Register(L,"SDGO_BattleAI_RequestWeapon",RequestWeapon);
-    Register(L,"SDGO_BattleAI_RequestTransform",RequestTransform);
     RuntimeSettings next;
     next.generic=true;
-    const std::string configCode = ConfigChunk(next,roomDifficulty);
+    battle_ai::policy::PolicyConfig cppCfg{};
+    LoadNativePolicyConfig(next,cppCfg,roomDifficulty);
     const RuntimeSettings previous=g_runtime;
     const bool difficultyChanged=next.difficulty!=previous.difficulty;
     g_runtime=next;
-    if (Run(L, configCode + script)) {
-        g_policyReady=true;
-        if(difficultyChanged) {
-            g_policyEngine.Clear();
-            g_projectileTracker.Clear();
-            g_scoutTable.Clear();
-        }
-        g_shapeBounds.SetAudit(next.geometryBoundsAudit);
-        g_appliedRoomDifficulty=roomDifficulty;
-        g_quickSwingPercent=next.quickSwing;
-        g_api->Log(g_mod, SDGO_LOG_INFO, "policies loaded (config.ini); difficulty %d, generic %d",
-                   next.difficulty,next.generic?1:0);
-    } else {
-        g_runtime=previous;
+    g_policyConfig=cppCfg;
+    g_policyReady=true;
+    g_configTime=ct;
+    if(difficultyChanged) {
+        g_policyEngine.Clear();
+        g_projectileTracker.Clear();
+        g_scoutTable.Clear();
     }
+    g_shapeBounds.SetAudit(next.geometryBoundsAudit);
+    g_appliedRoomDifficulty=roomDifficulty;
+    g_quickSwingPercent=next.quickSwing;
+    g_api->Log(g_mod, SDGO_LOG_INFO, "policies loaded (config.ini); difficulty %d, generic %d",
+               next.difficulty,next.generic?1:0);
 }
 void GuardedPrepare() {
     __try { Prepare(); }
@@ -5184,7 +5141,12 @@ bool __fastcall ThinkImpl(uint8_t* unit, void*) {
     if(actor!=g_actors.end())ReconcileTransportRoute(unit,actor->second);
     if(actor!=g_actors.end()&&actor->second.specialSlotLease>=0&&
        (!g_runtime.enabled||EffectiveDifficulty(unit)<1||g_preparationFault)&&Owned(unit)) {
-        g_dispatch("SDGO_BattleAI_ProfileRelease",unit);
+        const int prevSlot=actor->second.specialSlotLease;
+        actor->second.specialSlotLease=-1;
+        __try {
+            ReleaseHeldIntentUnsafe(unit);
+            if(prevSlot>=0&&prevSlot<3) RequestNativeWeapon(unit,prevSlot);
+        } __except(EXCEPTION_EXECUTE_HANDLER) {}
     }
     if(actor!=g_actors.end()) {
         if(actor->second.sideCue&&!WantsGeneric(unit)) ClearStartup(unit,actor->second,true);
@@ -5532,8 +5494,6 @@ SDGO_MOD_ENTRY {
     std::wstring dir = api->ModDirectory(mod);
     g_script = dir + L"\\battle_ai.lua"; g_config = dir + L"\\config.ini";
     g_plainProjectileEntry=api->Symbol(mod,"combat.projectile_update");
-    std::string check;
-    if (!Read(g_script,check)) api->Log(mod,SDGO_LOG_ERROR,"missing AI policy script");
     if (!api->HookCode(mod,"npc.think",reinterpret_cast<void*>(&Think),reinterpret_cast<void**>(&g_think)) ||
         !api->HookCode(mod,"npc.init_ai",reinterpret_cast<void*>(&Init),reinterpret_cast<void**>(&g_init)) ||
         !AttachPhaseHideHook(api,mod) ||
@@ -5559,7 +5519,7 @@ SDGO_MOD_ENTRY {
         !api->HookCode(mod,"combat.projectile_update",reinterpret_cast<void*>(&ProjectileUpdate),reinterpret_cast<void**>(&g_projectile)) ||
         !api->HookSite(mod,"combat.special_melee_completion_gate",reinterpret_cast<void*>(&SpecialCompletionGate),
                        &g_specialCompletionGateOriginal)) return 0;
-    InstallOperatorLineSites(api,mod);
+    if (!InstallOperatorLineSites(api,mod)) return 0;
     api->Log(mod,SDGO_LOG_INFO,"ready: capability-driven local battle bots (native C++ PolicyEngine); native projectiles and collisions");
     return 1;
 }

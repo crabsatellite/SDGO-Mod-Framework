@@ -110,6 +110,33 @@ class CombatMechanicsCodecTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             combat_mechanics.decode(bytes(tampered), 0x12345678)
 
+        # decode() rejects non-ASCII or traversal paths loudly via ValueError (never raw UnicodeDecodeError)
+        bad_payload = bytearray(raw[combat_mechanics.HEADER_STRUCT.size:])
+        # Overwrite mount_node_name (offset 36 in HOLD_CHARGE_STRUCT) with invalid non-ASCII byte
+        bad_payload[36] = 0x80
+        rehashed = combat_mechanics.HEADER_STRUCT.pack(
+            combat_mechanics.FORMAT_MAGIC,
+            combat_mechanics.FORMAT_VERSION,
+            0x12345678,
+            1, 1, 2, 1, 1,
+            combat_mechanics.hash_bytes(bytes(bad_payload)),
+        ) + bytes(bad_payload)
+        with self.assertRaises(ValueError):
+            combat_mechanics.decode(rehashed, 0x12345678)
+
+        bad_path_payload = bytearray(raw[combat_mechanics.HEADER_STRUCT.size:])
+        # Overwrite charging_effect_path (offset 36 + 32 = 68 in HOLD_CHARGE_STRUCT) with "../evil.zfx"
+        bad_path_payload[68 : 68 + 12] = b"../evil.zfx\x00"
+        rehashed2 = combat_mechanics.HEADER_STRUCT.pack(
+            combat_mechanics.FORMAT_MAGIC,
+            combat_mechanics.FORMAT_VERSION,
+            0x12345678,
+            1, 1, 2, 1, 1,
+            combat_mechanics.hash_bytes(bytes(bad_path_payload)),
+        ) + bytes(bad_path_payload)
+        with self.assertRaises(ValueError):
+            combat_mechanics.decode(rehashed2, 0x12345678)
+
 
 if __name__ == "__main__":
     unittest.main()

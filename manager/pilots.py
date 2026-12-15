@@ -20,6 +20,7 @@ _REQUIRED_TABLES = (
 _REQUIRED_TRIGGERS = (
     "sdgo_mod_PilotKeepEquipped",
     "sdgo_mod_PilotDetachOnUnitDelete",
+    "sdgo_mod_PilotDetachOnUnitTransfer",
 )
 
 
@@ -77,10 +78,20 @@ def validate_catalog_entry(body: dict) -> dict:
         raise ValueError("机师名称不能为空且不能超过 40 个字")
     voice = str(body.get("awaken_voice_path", "")).strip()
     cutin = str(body.get("cutin_texture_path", "")).strip()
-    if len(voice) > 120:
-        raise ValueError("觉醒语音路径不能超过 120 个字符")
-    if len(cutin) > 120:
-        raise ValueError("切入贴图路径不能超过 120 个字符")
+    for label, path_val, required_ext in (
+        ("觉醒语音路径", voice, ".wav"),
+        ("切入贴图路径", cutin, ".txr"),
+    ):
+        if not path_val:
+            continue
+        if len(path_val) > 48:
+            raise ValueError(f"{label}不能超过 48 个字符")
+        if any(ord(ch) < 0x20 or ord(ch) > 0x7E for ch in path_val):
+            raise ValueError(f"{label}仅支持 ASCII 相对路径")
+        if path_val.startswith(("/", "\\")) or ":" in path_val or ".." in path_val:
+            raise ValueError(f"{label}必须为客户端内安全相对路径")
+        if not path_val.lower().endswith(required_ext):
+            raise ValueError(f"{label}必须为 {required_ext} 文件")
     enabled = bool(body.get("enabled", True))
     return {
         "pilot_id": pilot_id,
@@ -158,40 +169,76 @@ def install_schema(conn) -> dict:
 
 def upsert_catalog(conn, entry: dict) -> dict:
     cur = conn.cursor()
-    cur.execute("SELECT 1 FROM dbo.sdgo_mod_pilot_Catalog WHERE PilotId = ?", entry["pilot_id"])
-    exists = cur.fetchone() is not None
-    if exists:
-        cur.execute(
-            """
-            UPDATE dbo.sdgo_mod_pilot_Catalog
-            SET Name = ?, NativeSkillId = ?, AwakenVoicePath = ?, CutinTexturePath = ?,
-                CutinStyle = ?, Enabled = ?, UpdatedAt = SYSUTCDATETIME()
-            WHERE PilotId = ?
-            """,
-            entry["name"],
-            entry["native_skill_id"],
-            entry["awaken_voice_path"],
-            entry["cutin_texture_path"],
-            entry["cutin_style"],
-            1 if entry["enabled"] else 0,
-            entry["pilot_id"],
-        )
-    else:
-        cur.execute(
-            """
-            INSERT dbo.sdgo_mod_pilot_Catalog(
-                PilotId, Name, NativeSkillId, AwakenVoicePath, CutinTexturePath, CutinStyle, Enabled
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            entry["pilot_id"],
-            entry["name"],
-            entry["native_skill_id"],
-            entry["awaken_voice_path"],
-            entry["cutin_texture_path"],
-            entry["cutin_style"],
-            1 if entry["enabled"] else 0,
-        )
-    conn.commit()
+    cur.execute("SELECT NativeSkillId FROM dbo.sdgo_mod_pilot_Catalog WHERE PilotId = ?", entry["pilot_id"])
+    row = cur.fetchone()
+    exists = row is not None
+    try:
+        if exists:
+            prev_skill_id = int(row[0])
+            cur.execute(
+                """
+                UPDATE dbo.sdgo_mod_pilot_Catalog
+                SET Name = ?, NativeSkillId = ?, AwakenVoicePath = ?, CutinTexturePath = ?,
+                    CutinStyle = ?, Enabled = ?, UpdatedAt = SYSUTCDATETIME()
+                WHERE PilotId = ?
+                """,
+                entry["name"],
+                entry["native_skill_id"],
+                entry["awaken_voice_path"],
+                entry["cutin_texture_path"],
+                entry["cutin_style"],
+                1 if entry["enabled"] else 0,
+                entry["pilot_id"],
+            )
+            if not entry["enabled"]:
+                cur.execute(f"SET CONTEXT_INFO {_CONTEXT_HEX}")
+                cur.execute(
+                    """
+                    UPDATE u SET SkillPartID = 0
+                    FROM dbo.tbl_UserUnits u
+                    JOIN dbo.sdgo_mod_pilot_Assignment a ON a.UserUnitNumber = u.UserUnitNumber
+                    WHERE a.PilotId = ?
+                    """,
+                    entry["pilot_id"],
+                )
+                cur.execute("DELETE FROM dbo.sdgo_mod_pilot_Assignment WHERE PilotId = ?", entry["pilot_id"])
+                cur.execute("SET CONTEXT_INFO 0x00")
+            elif prev_skill_id != entry["native_skill_id"]:
+                cur.execute(f"SET CONTEXT_INFO {_CONTEXT_HEX}")
+                cur.execute(
+                    """
+                    UPDATE u SET SkillPartID = ?
+                    FROM dbo.tbl_UserUnits u
+                    JOIN dbo.sdgo_mod_pilot_Assignment a ON a.UserUnitNumber = u.UserUnitNumber
+                    WHERE a.PilotId = ?
+                    """,
+                    entry["native_skill_id"],
+                    entry["pilot_id"],
+                )
+                cur.execute("SET CONTEXT_INFO 0x00")
+        else:
+            cur.execute(
+                """
+                INSERT dbo.sdgo_mod_pilot_Catalog(
+                    PilotId, Name, NativeSkillId, AwakenVoicePath, CutinTexturePath, CutinStyle, Enabled
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                entry["pilot_id"],
+                entry["name"],
+                entry["native_skill_id"],
+                entry["awaken_voice_path"],
+                entry["cutin_texture_path"],
+                entry["cutin_style"],
+                1 if entry["enabled"] else 0,
+            )
+        conn.commit()
+    except Exception:
+        try:
+            cur.execute("SET CONTEXT_INFO 0x00")
+        except Exception:
+            pass
+        conn.rollback()
+        raise
     return inspect_status(conn)
 
 
@@ -199,7 +246,7 @@ def delete_catalog(conn, pilot_id: int, *, force: bool = False) -> dict:
     if pilot_id <= 0:
         raise ValueError("机师编号必须为正整数")
     cur = conn.cursor()
-    cur.execute("SELECT COUNT(*) FROM dbo.sdgo_mod_pilot_Assignment WHERE PilotId = ?", pilot_id)
+    cur.execute("SELECT COUNT(*) FROM dbo.sdgo_mod_pilot_Assignment WITH(UPDLOCK, HOLDLOCK) WHERE PilotId = ?", pilot_id)
     assigned = int(cur.fetchone()[0] or 0)
     if assigned > 0 and not force:
         raise ValueError("该机师仍有玩家机体正在装备中，请先解除装配或使用强制删除")

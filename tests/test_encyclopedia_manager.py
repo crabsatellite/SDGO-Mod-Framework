@@ -177,6 +177,37 @@ class EncyclopediaTests(unittest.TestCase):
             self.assertEqual(portrait.mime, "image/png")
             self.assertTrue(portrait.data.startswith(b"\x89PNG"))
 
+            # Unknown explicit ?host= fails loudly instead of silently switching clients
+            with self.assertRaises(ValueError):
+                enc.request("GET", "/api/index?host=nonexistent", {}, {})
+
+            # Portrait cache is invalidated when client catalog mtime changes
+            enc._cache["ignored"] = ((0,), None)
+            new_png = io.BytesIO()
+            Image.new("RGBA", (32, 32), (0, 0, 255, 255)).save(new_png, format="PNG")
+            zdx2, zpk2, _ = build_archive(
+                {
+                    "gdrs/0093.gdt": bytes(radar_raw),
+                    "gdrs/0237.gdt": _encrypt_gdt([u1, u2], UNIT_SIZE),
+                    "gdrs/0067.gdt": _encrypt_gdt([w1, w2, w4], WEAPON_SIZE),
+                    "gdrs/0007.gdt": _encrypt_gdt([sk1_en], 1132),
+                    "gdrs/0253.gdt": _encrypt_gdt([sk1_zh, sk2_zh], 1132),
+                    "gdrs/0029.gdt": _encrypt_gdt([bytes(bp_row)], 1197),
+                    "gdrs/0220.gdt": _encrypt_gdt([bytes(idx_row)], 614),
+                    "txrs/test_icon.txr": b"ZOATEX1\0\0\0\0\0" + new_png.getvalue(),
+                },
+                lambda _name: True,
+            )
+            (client / "GPackData.zdx").write_bytes(zdx2)
+            (client / "GPackData.zpk").write_bytes(zpk2)
+            key_resolved = str(client.resolve())
+            with enc._cache_lock:
+                # Force a distinct mtime signature even within coarse filesystem timestamp resolution
+                old_sig, old_snap = enc._cache[key_resolved]
+                enc._cache[key_resolved] = ((old_sig[0] - 1,) + old_sig[1:], old_snap)
+            portrait2 = enc.request("GET", "/api/portrait/10001?host=c1", {}, {})
+            self.assertNotEqual(portrait2.data, portrait.data)
+
 
 if __name__ == "__main__":
     unittest.main()

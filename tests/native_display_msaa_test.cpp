@@ -312,6 +312,7 @@ int main() {
     ctrl.ResolveAndRestore(&device);
     Check(device.StretchCount() == 1 && device.CurrentRt() == &nativeColor && device.CurrentDs() == &nativeDepth,
           "post-process resolve restores native backbuffer and depth");
+    Check(device.MsaaEnableState() == FALSE, "D3DRS_MULTISAMPLEANTIALIAS disabled after resolve");
     Check(device.LastStretchDst() == &nativeColor, "StretchRect resolves into native backbuffer");
     ctrl.ResolveAndRestore(&device);
     Check(device.StretchCount() == 1, "subsequent Present after resolve is a no-op");
@@ -323,6 +324,12 @@ int main() {
           "ReleaseForResetOrDestroy restores native surfaces");
     Check(nativeColor.LiveRefs() == 1 && nativeDepth.LiveRefs() == 1,
           "all retained surface COM refs released");
+
+    // Null-device reset still releases retained COM refs and clears bound state.
+    ctrl.OnBeforeClear(&device, &nativeColor);
+    ctrl.ReleaseForResetOrDestroy(nullptr);
+    Check(!ctrl.IsBound() && nativeColor.LiveRefs() == 1 && nativeDepth.LiveRefs() == 1,
+          "null-device reset releases all retained surface COM refs");
 
     // Adapter without 4x support marks unsupported cleanly without fake surface creation.
     MockD3D9 no4x;

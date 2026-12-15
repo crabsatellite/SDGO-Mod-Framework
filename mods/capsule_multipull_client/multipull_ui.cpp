@@ -671,7 +671,7 @@ bool ResultsPanelUi::Show(const UiBindings& ui, const DrawReply& reply, bool can
         }
     }
     ui.SetControlText(again_btn_, L"再来十连");
-    ui.SetControlState(again_btn_, can_repeat, can_repeat);
+    can_repeat_ = can_repeat;
     ApplyState(true);
     return true;
 }
@@ -680,7 +680,8 @@ void ResultsPanelUi::SetBusy(bool busy) noexcept {
     if (!ui_ || !visible_) return;
     if (again_btn_) {
         ui_->SetControlText(again_btn_, busy ? L"抽取中..." : L"再来十连");
-        ui_->SetControlState(again_btn_, true, !busy);
+        const auto repState = ComputeRepeatButtonControlState(visible_, can_repeat_, busy);
+        ui_->SetControlState(again_btn_, repState.visible, repState.enabled);
     }
     if (close_btn_) ui_->SetControlState(close_btn_, true, !busy);
 }
@@ -706,6 +707,7 @@ void ResultsPanelUi::Detach() noexcept {
     again_btn_ = nullptr;
     close_btn_ = nullptr;
     visible_ = false;
+    can_repeat_ = false;
 }
 
 bool ResultsPanelUi::Visible() const noexcept {
@@ -727,7 +729,8 @@ void ResultsPanelUi::ApplyState(bool visible) noexcept {
     ui_->SetControlState(summary_, visible, false);
     ui_->SetControlState(status_, visible, false);
     for (void* row : rows_) ui_->SetControlState(row, visible, false);
-    ui_->SetControlState(again_btn_, visible, visible);
+    const auto repState = ComputeRepeatButtonControlState(visible, can_repeat_, false);
+    ui_->SetControlState(again_btn_, repState.visible, repState.enabled);
     ui_->SetControlState(close_btn_, visible, visible);
 }
 

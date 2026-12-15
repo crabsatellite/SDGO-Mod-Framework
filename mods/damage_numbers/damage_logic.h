@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <limits>
 #include <unordered_map>
 #include <vector>
 
@@ -188,12 +189,16 @@ public:
             if (it != prev_.end()) {
                 const PrevState& old = it->second;
                 // Only emit when transitioning from a valid live pre-hit state, and guard
-                // against respawn/form-swap maxHp re-initialization jumps.
-                const bool validPair = old.alive && old.hp > 0 &&
-                    old.hurtState != 6 && s.hurtState != 6 && s.maxHp > 0 && s.maxHp == old.maxHp;
+                // against respawn/form-swap maxHp re-initialization jumps. Allow hurtState==6
+                // on the lethal frame when HP drops cleanly from >0 to 0.
+                const bool lethalDrop = (old.alive && old.hp > 0 && s.hp == 0 && s.maxHp > 0 && s.maxHp == old.maxHp);
+                const bool validPair = old.alive && old.hp > 0 && old.hurtState != 6 &&
+                    (s.hurtState != 6 || lethalDrop) && s.maxHp > 0 && s.maxHp == old.maxHp;
                 if (validPair && s.hp < old.hp) {
-                    const int32_t dmg = old.hp - s.hp;
-                    if (dmg > 0 && dmg <= old.maxHp * 2) {
+                    const int64_t diff64 = static_cast<int64_t>(old.hp) - static_cast<int64_t>(s.hp);
+                    const int32_t dmg = static_cast<int32_t>(std::clamp<int64_t>(
+                        diff64, 0, static_cast<int64_t>((std::numeric_limits<int32_t>::max)())));
+                    if (dmg > 0 && diff64 <= static_cast<int64_t>(old.maxHp) * 2) {
                         PopupKind kind = PopupKind::EnemyNormal;
                         bool allowed = true;
                         if (s.isLocal) {
@@ -211,8 +216,10 @@ public:
                         }
                     }
                 } else if (cfg.showHealNumbers && validPair && s.alive && s.hp > old.hp) {
-                    const int32_t heal = s.hp - old.hp;
-                    if (heal > 0 && heal < s.maxHp) {
+                    const int64_t heal64 = static_cast<int64_t>(s.hp) - static_cast<int64_t>(old.hp);
+                    const int32_t heal = static_cast<int32_t>(std::clamp<int64_t>(
+                        heal64, 0, static_cast<int64_t>((std::numeric_limits<int32_t>::max)())));
+                    if (heal > 0 && heal64 < static_cast<int64_t>(s.maxHp)) {
                         EmitOrMerge(s, heal, PopupKind::Heal, nowMs, cfg);
                         ++emitted;
                     }
@@ -243,7 +250,9 @@ private:
             for (auto it = popups_.rbegin(); it != popups_.rend(); ++it) {
                 if (it->targetId == s.objectId && it->kind == kind &&
                     nowMs >= it->createdMs && (nowMs - it->createdMs) <= mergeWindow) {
-                    it->amount += amount;
+                    const int64_t merged = static_cast<int64_t>(it->amount) + static_cast<int64_t>(amount);
+                    it->amount = static_cast<int32_t>(std::clamp<int64_t>(
+                        merged, 1, static_cast<int64_t>((std::numeric_limits<int32_t>::max)())));
                     it->worldX = s.x;
                     it->worldY = s.y;
                     it->worldZ = s.z;

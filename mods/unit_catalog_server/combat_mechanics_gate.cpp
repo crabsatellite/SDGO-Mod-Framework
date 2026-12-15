@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -600,8 +601,11 @@ AbcMantleDamageDecision ComputeServerAbcMantleHullDamage(
     out.newRemainingCapacity = remainingCapacity - absorbed;
     out.mantleBrokenOnHit = (out.newRemainingCapacity == 0);
     const double factor = std::clamp(static_cast<double>(rule->beamDamageFactor), 0.0, 10.0);
-    const auto scaledAbsorbed = static_cast<std::uint32_t>(std::llround(static_cast<double>(absorbed) * factor));
-    out.finalHullDamage = scaledAbsorbed + (postShieldHullDamage - absorbed);
+    const std::uint64_t scaledAbsorbed64 = static_cast<std::uint64_t>(
+        (std::max<long long>)(0ll, std::llround(static_cast<double>(absorbed) * factor)));
+    const std::uint64_t total64 = scaledAbsorbed64 + static_cast<std::uint64_t>(postShieldHullDamage - absorbed);
+    out.finalHullDamage = static_cast<std::uint32_t>(
+        (std::min<std::uint64_t>)(total64, (std::numeric_limits<std::uint32_t>::max)()));
     return out;
 }
 

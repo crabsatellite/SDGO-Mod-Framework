@@ -49,7 +49,7 @@ jobs:
       - name: New-account policy
         run: ctest --test-dir build -C Release --output-on-failure -R "^new_account_policy$"
       - name: AI and staging regressions
-        run: ctest --test-dir build -C Release --output-on-failure -R "(_ai_offline|rank_progression_fix_offline|mod_staging_offline)$"
+        run: ctest --test-dir build -C Release --output-on-failure -R "(^battle_ai_.*_offline$|_ai_offline|rank_progression_fix_offline|mod_staging_offline)$"
       - name: Native GameTest offline contracts
         run: ctest --test-dir build -C Release --output-on-failure -R "^game_test_.*_offline$"
       - name: Daily reward policy and runtime
@@ -64,6 +64,8 @@ jobs:
         run: ctest --test-dir build -C Release --output-on-failure -R "^hangar_capacity_.*offline$"
       - name: Full room title feature
         run: ctest --test-dir build -C Release --output-on-failure -R "(room_(metadata|titles)|title_rules)"
+      - name: Batch 1-6 native and manager offline contracts
+        run: ctest --test-dir build -C Release --output-on-failure -R "^(mission_script_timer|mission_cutscene_fix_actual_dll|skill_lifecycle_fix_actual_dll|waitroom_random_map_policy|hangar_preview_guard_actual_dll|native_display_msaa_test|damage_numbers_test|motion_echo_test|capsule_multipull_protocol_offline|pilot_equipment_offline|unit_combat_mechanics_test|blueprint_cleanup_offline|encyclopedia_manager_offline|pilot_equipment_sql_offline|unit_combat_mechanics_codec_offline)$"
       - name: FRP runtime and installer
         shell: powershell
         run: |

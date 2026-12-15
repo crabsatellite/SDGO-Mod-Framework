@@ -1,4 +1,7 @@
 #include <array>
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <cassert>
 #include <cstdint>
 #include <string>
@@ -53,7 +56,15 @@ void TestListStateRoundTrip() {
         e.cutin_code_units = static_cast<std::uint8_t>(kMaxAssetPathCodeUnits);
         e.name.fill(u'P');
         e.voice_path.fill(u'v');
+        e.voice_path[kMaxAssetPathCodeUnits - 4] = u'.';
+        e.voice_path[kMaxAssetPathCodeUnits - 3] = u'w';
+        e.voice_path[kMaxAssetPathCodeUnits - 2] = u'a';
+        e.voice_path[kMaxAssetPathCodeUnits - 1] = u'v';
         e.cutin_path.fill(u'c');
+        e.cutin_path[kMaxAssetPathCodeUnits - 4] = u'.';
+        e.cutin_path[kMaxAssetPathCodeUnits - 3] = u't';
+        e.cutin_path[kMaxAssetPathCodeUnits - 2] = u'x';
+        e.cutin_path[kMaxAssetPathCodeUnits - 1] = u'r';
     }
 
     std::array<std::uint8_t, kMaxListStateReplyBytes> repBuf{};
@@ -158,6 +169,35 @@ void TestUiLogic() {
     assert(f2.active && f2.alpha < 0.6f && f2.alpha > 0.4f);
     auto f3 = banner.Evaluate(3350);
     assert(!f3.active && !banner.active());
+
+    // Asset path traversal & extension hardening checks
+    auto setU16 = [](auto& arr, std::u16string_view s) -> std::uint8_t {
+        arr.fill(0);
+        for (std::size_t i = 0; i < s.size() && i < arr.size(); ++i) arr[i] = s[i];
+        return static_cast<std::uint8_t>(s.size());
+    };
+    PilotEntry pe{};
+    pe.pilot_id = 1;
+    pe.native_skill_id = 70001;
+    pe.name_code_units = setU16(pe.name, u"Amuro");
+    pe.voice_code_units = setU16(pe.voice_path, u"sound\\amuro.WAV");
+    pe.cutin_code_units = setU16(pe.cutin_path, u"txrs\\amuro.txr");
+    assert(ValidPilotEntry(pe));
+
+    pe.voice_code_units = setU16(pe.voice_path, u"..\\evil.wav");
+    assert(!ValidPilotEntry(pe));
+    pe.voice_code_units = setU16(pe.voice_path, u"C:\\evil.wav");
+    assert(!ValidPilotEntry(pe));
+    pe.voice_code_units = setU16(pe.voice_path, u"\\\\host\\a.wav");
+    assert(!ValidPilotEntry(pe));
+    pe.voice_code_units = setU16(pe.voice_path, u"sound\\bad.dll");
+    assert(!ValidPilotEntry(pe));
+    pe.voice_code_units = setU16(pe.voice_path, u"sound\\ok.wav");
+    pe.cutin_code_units = setU16(pe.cutin_path, u"txrs\\bad.exe");
+    assert(!ValidPilotEntry(pe));
+    pe.voice_code_units = 0;
+    pe.cutin_code_units = 0;
+    assert(ValidPilotEntry(pe));
 }
 
 } // namespace

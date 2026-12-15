@@ -36,6 +36,8 @@ class PilotEquipmentOfflineTests(unittest.TestCase):
             "dbo.sdgo_mod_pilot_Receipt",
             "dbo.sdgo_mod_PilotKeepEquipped",
             "dbo.sdgo_mod_PilotDetachOnUnitDelete",
+            "dbo.sdgo_mod_PilotDetachOnUnitTransfer",
+            "PRIMARY KEY (AccountNumber, Token)",
             "0x5344474F50494C4F544F5031",
         ):
             self.assertIn(expected, sql)
@@ -57,6 +59,12 @@ class PilotEquipmentOfflineTests(unittest.TestCase):
             {"pilot_id": 1, "name": "", "native_skill_id": 1},
             {"pilot_id": 1, "name": "x", "native_skill_id": 0},
             {"pilot_id": 1, "name": "x", "native_skill_id": 1, "cutin_style": 300},
+            {"pilot_id": 1, "name": "x", "native_skill_id": 1, "awaken_voice_path": "../evil.wav"},
+            {"pilot_id": 1, "name": "x", "native_skill_id": 1, "awaken_voice_path": "C:\\evil.wav"},
+            {"pilot_id": 1, "name": "x", "native_skill_id": 1, "awaken_voice_path": "sound\\bad.dll"},
+            {"pilot_id": 1, "name": "x", "native_skill_id": 1, "awaken_voice_path": "a" * 49 + ".wav"},
+            {"pilot_id": 1, "name": "x", "native_skill_id": 1, "cutin_texture_path": "\\\\host\\c.txr"},
+            {"pilot_id": 1, "name": "x", "native_skill_id": 1, "cutin_texture_path": "txrs\\bad.exe"},
         ):
             with self.assertRaises(ValueError):
                 validate_catalog_entry(bad)
@@ -170,6 +178,43 @@ def run_live_sql_suite(ini_path: str) -> None:
         delete_catalog(db_conn, 2, force=True)
         cur.execute("SELECT SkillPartID FROM dbo.tbl_UserUnits WHERE UserUnitNumber = 10002")
         assert cur.fetchone()[0] == 0
+
+        # Unit transfer (UPDATE AccountNumber) MUST detach pilot & clear SkillPartID (no duplication!)
+        cur.execute("INSERT dbo.tbl_Users(AccountNumber) VALUES (202)")
+        upsert_catalog(db_conn, validate_catalog_entry({
+            "pilot_id": 3, "name": "Gamma", "native_skill_id": 70077, "enabled": True
+        }))
+        grant_pilot(db_conn, 101, 3)
+        cur.execute("SET CONTEXT_INFO 0x5344474F50494C4F544F5031")
+        cur.execute("INSERT dbo.sdgo_mod_pilot_Assignment(UserUnitNumber, AccountNumber, PilotId) VALUES (10002, 101, 3)")
+        cur.execute("UPDATE dbo.tbl_UserUnits SET SkillPartID = 70077 WHERE UserUnitNumber = 10002")
+        cur.execute("SET CONTEXT_INFO 0x00")
+        db_conn.commit()
+        cur.execute("UPDATE dbo.tbl_UserUnits SET AccountNumber = 202 WHERE UserUnitNumber = 10002")
+        db_conn.commit()
+        cur.execute("SELECT SkillPartID, AccountNumber FROM dbo.tbl_UserUnits WHERE UserUnitNumber = 10002")
+        transferred_skill, new_owner = cur.fetchone()
+        assert new_owner == 202 and transferred_skill == 0, f"Transferred unit kept pilot skill: {transferred_skill}"
+        cur.execute("SELECT COUNT(*) FROM dbo.sdgo_mod_pilot_Assignment WHERE UserUnitNumber = 10002")
+        assert cur.fetchone()[0] == 0
+        cur.execute("SELECT COUNT(*) FROM dbo.sdgo_mod_pilot_Ownership WHERE AccountNumber = 101 AND PilotId = 3")
+        assert cur.fetchone()[0] == 1
+
+        # Re-assign then disable pilot via upsert_catalog: must detach & clear SkillPartID
+        cur.execute("UPDATE dbo.tbl_UserUnits SET AccountNumber = 101 WHERE UserUnitNumber = 10002")
+        cur.execute("SET CONTEXT_INFO 0x5344474F50494C4F544F5031")
+        cur.execute("INSERT dbo.sdgo_mod_pilot_Assignment(UserUnitNumber, AccountNumber, PilotId) VALUES (10002, 101, 3)")
+        cur.execute("UPDATE dbo.tbl_UserUnits SET SkillPartID = 70077 WHERE UserUnitNumber = 10002")
+        cur.execute("SET CONTEXT_INFO 0x00")
+        db_conn.commit()
+        upsert_catalog(db_conn, validate_catalog_entry({
+            "pilot_id": 3, "name": "Gamma", "native_skill_id": 70077, "enabled": False
+        }))
+        cur.execute("SELECT SkillPartID FROM dbo.tbl_UserUnits WHERE UserUnitNumber = 10002")
+        assert cur.fetchone()[0] == 0
+        cur.execute("SELECT COUNT(*) FROM dbo.sdgo_mod_pilot_Assignment WHERE PilotId = 3")
+        assert cur.fetchone()[0] == 0
+
         print("LIVE_PILOT_EQUIPMENT_SQL_OK")
     finally:
         db_conn.close()

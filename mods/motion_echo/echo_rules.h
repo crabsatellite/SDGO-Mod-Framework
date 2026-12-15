@@ -163,4 +163,49 @@ inline float ComputeGhostAlpha(uint64_t ageMs,
     return std::clamp(rem * rem * opacity * baseAlphaScale, 0.0f, 1.0f);
 }
 
+struct MeshGroup {
+    uint32_t start = 0;
+    uint32_t triangles = 0;
+    uint32_t material = 0;
+};
+
+inline bool ValidateAndCopyGroupIndices(const uint16_t* srcIndices,
+                                        uint32_t maxRawIndices,
+                                        uint32_t vertexCount,
+                                        const MeshGroup* groups,
+                                        uint32_t groupCount,
+                                        uint16_t* outIndices,
+                                        uint32_t outCapacity,
+                                        uint32_t& outWritten) noexcept {
+    outWritten = 0;
+    if (!srcIndices || !groups || !outIndices || groupCount == 0 || maxRawIndices == 0) {
+        return false;
+    }
+    uint32_t written = 0;
+    for (uint32_t gi = 0; gi < groupCount; ++gi) {
+        const MeshGroup& g = groups[gi];
+        if (g.start > maxRawIndices || g.triangles > (maxRawIndices - g.start) / 3) {
+            return false;
+        }
+        if (g.material >= 7 && g.material <= 9) continue; // native sticker layers
+        if (written > outCapacity || g.triangles > (outCapacity - written) / 3) {
+            return false;
+        }
+        for (uint32_t f = 0; f < g.triangles; ++f) {
+            const uint32_t base = g.start + f * 3;
+            const uint16_t a = srcIndices[base];
+            const uint16_t b = srcIndices[base + 1];
+            const uint16_t c = srcIndices[base + 2];
+            if (a >= vertexCount || b >= vertexCount || c >= vertexCount) {
+                return false;
+            }
+            outIndices[written++] = a;
+            outIndices[written++] = b;
+            outIndices[written++] = c;
+        }
+    }
+    outWritten = written;
+    return written > 0;
+}
+
 } // namespace sdgo::motion_echo

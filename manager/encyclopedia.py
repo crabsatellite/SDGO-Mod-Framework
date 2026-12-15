@@ -243,10 +243,14 @@ def _overlay_read(root: Path, virtual_path: str) -> bytes | None:
             sec = parser["runtime"]
             parts = sec.getint("parts", fallback=1)
             chunks = sec.getint("part_chunks", fallback=0)
-            index_path = folder / sec["index"]
+            folder_resolved = folder.resolve()
+            index_path = (folder / sec["index"]).resolve()
+            archive_path = (folder / sec["archive"]).resolve()
+            if not index_path.is_relative_to(folder_resolved) or not archive_path.is_relative_to(folder_resolved):
+                continue
             if not index_path.is_file() or index_path.stat().st_size > MAX_INDEX_BYTES:
                 continue
-            with OverlayReader(index_path.read_bytes(), folder / sec["archive"], parts, chunks) as reader:
+            with OverlayReader(index_path.read_bytes(), archive_path, parts, chunks) as reader:
                 if reader.has(virtual_path):
                     return reader.read(virtual_path)
         except Exception:
@@ -592,7 +596,7 @@ class Encyclopedia(Provider):
 
     def __init__(self, workspace):
         super().__init__(workspace)
-        self._cache: dict[str, tuple[tuple[int, int, int], _CatalogSnapshot]] = {}
+        self._cache: dict[str, tuple[tuple[int, ...], _CatalogSnapshot]] = {}
         self._portraits: dict[tuple[str, int], bytes] = {}
         self._cache_lock = threading.Lock()
 
@@ -610,7 +614,10 @@ class Encyclopedia(Provider):
         for h in self.workspace.settings.get("hosts", []):
             if h.get("role") != "client":
                 continue
-            root = Path(h["path"])
+            raw_path = str(h.get("path") or "").strip()
+            if not raw_path:
+                continue
+            root = Path(raw_path)
             if (root / "GPackData.zdx").is_file() and (root / "GPackData.zpk").is_file():
                 out.append({"id": h["id"], "name": h["name"], "path": str(root)})
         return out
@@ -621,6 +628,7 @@ class Encyclopedia(Provider):
             for c in clients:
                 if c["id"] == host_id:
                     return Path(c["path"])
+            raise ValueError(f"未找到指定的客户端目录：{host_id}")
         if clients:
             return Path(clients[0]["path"])
         raise FileNotFoundError("请先添加一个包含 GPackData.zdx/zpk 的游戏客户端目录")
@@ -630,8 +638,17 @@ class Encyclopedia(Provider):
         key = str(root.resolve())
         sig = (
             _safe_mtime_ns(root / "GPackData.zdx"),
+            _safe_mtime_ns(root / "GPackData.zpk"),
             _safe_mtime_ns(root / "sdgo/mods/unit_catalog/catalog.bin"),
             _safe_mtime_ns(root / "sdgo/mods/unit_catalog/presets/catalog.bin"),
+            _safe_mtime_ns(root / "sdgo/mods/unit_catalog/resource-overlay.ini"),
+            _safe_mtime_ns(root / "sdgo/mods/unit_catalog/presets/resource-overlay.ini"),
+            _safe_mtime_ns(root / "sdgo/mods/capsule_catalog/capsule-acquisition.bin"),
+            _safe_mtime_ns(root / "sdgo/mods/capsule_catalog/collection-acquisition.bin"),
+            _safe_mtime_ns(root / "sdgo/mods/shop_localization/acquisition-sources.bin"),
+            _safe_mtime_ns(root / "sdgo/mods/operator_catalog/acquisition-sources.bin"),
+            _safe_mtime_ns(root / "sdgo/mods/capsule_catalog/data/0033.gdt"),
+            _safe_mtime_ns(root / "sdgo/mods/capsule_catalog/data/0155.gdt"),
         )
         with self._cache_lock:
             cached = self._cache.get(key)
@@ -640,6 +657,7 @@ class Encyclopedia(Provider):
         snap = _CatalogSnapshot(root)
         with self._cache_lock:
             self._cache[key] = (sig, snap)
+            self._portraits = {k: v for k, v in self._portraits.items() if k[0] != key}
         return snap
 
     def _optional_owned_accounts(self) -> tuple[list[dict], Path | None]:

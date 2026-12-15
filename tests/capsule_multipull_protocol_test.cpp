@@ -1,4 +1,7 @@
 #include <array>
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <cassert>
 #include <cstdint>
 #include <cstring>
@@ -6,6 +9,7 @@
 #include <vector>
 
 #include "sdgo/capsule_multipull_protocol.h"
+#include "../mods/capsule_multipull_client/multipull_ui.h"
 
 namespace {
 
@@ -191,6 +195,18 @@ void TestUiLayoutAndPriceMath() {
 
     // Overflow guard.
     assert(!ComputeMultipullTotals(300000000u, 10, 0x7FFFFFFFu, &total, &sufficient, &rem));
+
+    // Repeat button state must honor can_repeat=false across show and busy cycles.
+    const auto repHidden = client::ComputeRepeatButtonControlState(true, false, false);
+    assert(!repHidden.visible && !repHidden.enabled);
+    const auto repUnbusy = client::ComputeRepeatButtonControlState(true, false, true);
+    assert(!repUnbusy.visible && !repUnbusy.enabled);
+    const auto repBusyAllowed = client::ComputeRepeatButtonControlState(true, true, true);
+    assert(repBusyAllowed.visible && !repBusyAllowed.enabled);
+    const auto repReadyAllowed = client::ComputeRepeatButtonControlState(true, true, false);
+    assert(repReadyAllowed.visible && repReadyAllowed.enabled);
+    const auto repPanelClosed = client::ComputeRepeatButtonControlState(false, true, false);
+    assert(!repPanelClosed.visible && !repPanelClosed.enabled);
 }
 
 } // namespace

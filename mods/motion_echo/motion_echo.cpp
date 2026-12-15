@@ -54,12 +54,13 @@ struct Group {
     uint32_t start, triangles, material;
 };
 static_assert(sizeof(NativeVertex) == 32 && sizeof(Group) == 12);
+static_assert(sizeof(sdgo::motion_echo::MeshGroup) == sizeof(Group));
 
 struct CachedMesh {
     const void* commonPtr = nullptr;
     uint32_t vertexCount = 0;
     uint32_t faceCount = 0;
-    uint64_t lastUsedSeq = 0;
+    mutable uint64_t lastUsedSeq = 0;
     std::vector<EchoVertex> vertices;
     std::vector<uint16_t> indices;
 };
@@ -271,6 +272,7 @@ uint32_t InspectModelRigidNodesSeh(void* model,
 bool CopyMeshBuffersSeh(const RigidNodePod& pod,
                         EchoVertex* outVerts,
                         uint16_t* outIndices,
+                        uint32_t outCapacity,
                         uint32_t& outIndexCount) noexcept {
     outIndexCount = 0;
     __try {
@@ -284,27 +286,13 @@ bool CopyMeshBuffersSeh(const RigidNodePod& pod,
         }
 
         const auto* srcIndices = static_cast<const uint16_t*>(pod.indexData);
-        const auto* groups = static_cast<const Group*>(pod.groupData);
+        const auto* groups = static_cast<const sdgo::motion_echo::MeshGroup*>(pod.groupData);
         const uint32_t maxRawIndices = pod.faceCount * 3;
-        uint32_t written = 0;
-        for (uint32_t gi = 0; gi < pod.groupCount; ++gi) {
-            const Group g = groups[gi];
-            if (g.start > maxRawIndices || g.triangles > (maxRawIndices - g.start) / 3) return false;
-            if (g.material >= 7 && g.material <= 9) continue; // native sticker layers
-            for (uint32_t f = 0; f < g.triangles; ++f) {
-                const uint32_t base = g.start + f * 3;
-                const uint16_t a = srcIndices[base];
-                const uint16_t b = srcIndices[base + 1];
-                const uint16_t c = srcIndices[base + 2];
-                if (a >= pod.vertexCount || b >= pod.vertexCount || c >= pod.vertexCount) return false;
-                outIndices[written++] = a;
-                outIndices[written++] = b;
-                outIndices[written++] = c;
-            }
-        }
-        outIndexCount = written;
-        return written > 0;
+        return sdgo::motion_echo::ValidateAndCopyGroupIndices(
+            srcIndices, maxRawIndices, pod.vertexCount,
+            groups, pod.groupCount, outIndices, outCapacity, outIndexCount);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        outIndexCount = 0;
         return false;
     }
 }
@@ -314,6 +302,7 @@ std::shared_ptr<const CachedMesh> GetOrCacheMesh(const RigidNodePod& pod) {
     if (it != g_meshCache.end() &&
         it->second->vertexCount == pod.vertexCount &&
         it->second->faceCount == pod.faceCount) {
+        it->second->lastUsedSeq = ++g_cacheSeq;
         return it->second;
     }
 
@@ -323,9 +312,10 @@ std::shared_ptr<const CachedMesh> GetOrCacheMesh(const RigidNodePod& pod) {
     mesh->faceCount = pod.faceCount;
     mesh->lastUsedSeq = ++g_cacheSeq;
     mesh->vertices.resize(pod.vertexCount);
-    mesh->indices.resize(static_cast<size_t>(pod.faceCount) * 3);
+    const uint32_t maxIndices = pod.faceCount * 3;
+    mesh->indices.resize(maxIndices);
     uint32_t actualIndices = 0;
-    if (!CopyMeshBuffersSeh(pod, mesh->vertices.data(), mesh->indices.data(), actualIndices)) {
+    if (!CopyMeshBuffersSeh(pod, mesh->vertices.data(), mesh->indices.data(), maxIndices, actualIndices)) {
         return nullptr;
     }
     mesh->indices.resize(actualIndices);
@@ -371,11 +361,13 @@ void RenderActiveGhosts(IDirect3DDevice9* device,
     device->SetTransform(D3DTS_VIEW, &viewM);
     device->SetTransform(D3DTS_PROJECTION, &projM);
     device->SetRenderState(D3DRS_LIGHTING, FALSE);
+    device->SetRenderState(D3DRS_FOGENABLE, FALSE);
     device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
     device->SetRenderState(D3DRS_ZENABLE, D3DZB_TRUE);
     device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
     device->SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
     device->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+    device->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
     device->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
     device->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
     device->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
@@ -448,6 +440,19 @@ void __stdcall OnBattle3DSceneEnd() {
 
     ObservedUnitPod units[kMaxScannedUnits]{};
     const uint32_t unitCount = ScanUnitsSeh(document, units, kMaxScannedUnits);
+
+    for (auto it = g_trails.begin(); it != g_trails.end(); ) {
+        const uint32_t oid = it->first;
+        const bool seenNow = std::any_of(units, units + unitCount,
+            [oid](const ObservedUnitPod& u) { return u.objectId == oid; });
+        const bool hasGhost = std::any_of(g_ghosts.begin(), g_ghosts.end(),
+            [oid](const GhostSnapshot& g) { return g.objectId == oid; });
+        if (!seenNow && !hasGhost) {
+            it = g_trails.erase(it);
+        } else {
+            ++it;
+        }
+    }
 
     RigidNodePod rigidNodes[kMaxNodesPerModel]{};
     for (uint32_t i = 0; i < unitCount; ++i) {

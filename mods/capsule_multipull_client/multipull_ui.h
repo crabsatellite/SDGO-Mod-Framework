@@ -160,7 +160,19 @@ private:
     void* again_btn_ = nullptr;
     void* close_btn_ = nullptr;
     bool visible_ = false;
+    bool can_repeat_ = false;
 };
+
+struct RepeatButtonControlState {
+    bool visible = false;
+    bool enabled = false;
+};
+
+constexpr RepeatButtonControlState ComputeRepeatButtonControlState(
+    bool panelVisible, bool canRepeat, bool busy) noexcept {
+    const bool show = panelVisible && canRepeat;
+    return {show, show && !busy};
+}
 
 std::wstring FormatResultLine(std::size_t index_one_based,
                               const DrawItem& item,

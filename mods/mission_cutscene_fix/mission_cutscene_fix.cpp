@@ -46,6 +46,7 @@ AddPlayerPostFn g_addPlayerListeners[kMaxBrokerListeners] = {};
 volatile LONG g_addPlayerListenerCount = 0;
 PhaseHidePostFn g_phaseHideListeners[kMaxBrokerListeners] = {};
 volatile LONG g_phaseHideListenerCount = 0;
+SRWLOCK g_brokerListenerLock = SRWLOCK_INIT;
 
 template <class T>
 T Read(const void* pointer, std::size_t offset = 0)
@@ -159,7 +160,8 @@ void __fastcall HookAddPlayer(
     }
     SetLastError(error);
     g_originalAddPlayer(doc, player, isLocal, id);
-    const LONG listenerCount = InterlockedCompareExchange(&g_addPlayerListenerCount, 0, 0);
+    LONG listenerCount = InterlockedCompareExchange(&g_addPlayerListenerCount, 0, 0);
+    if (listenerCount > kMaxBrokerListeners) listenerCount = kMaxBrokerListeners;
     for (LONG i = 0; i < listenerCount; ++i) {
         if (auto listener = g_addPlayerListeners[i])
             listener(doc, player, static_cast<int>(isLocal), id);
@@ -192,7 +194,8 @@ void __fastcall HookPhaseHide(void* self, void*, std::uint32_t id)
     }
     SetLastError(error);
     g_originalPhaseHide(self, id);
-    const LONG listenerCount = InterlockedCompareExchange(&g_phaseHideListenerCount, 0, 0);
+    LONG listenerCount = InterlockedCompareExchange(&g_phaseHideListenerCount, 0, 0);
+    if (listenerCount > kMaxBrokerListeners) listenerCount = kMaxBrokerListeners;
     for (LONG i = 0; i < listenerCount; ++i) {
         if (auto listener = g_phaseHideListeners[i])
             listener(self, id);
@@ -213,12 +216,16 @@ extern "C" __declspec(dllexport) int __cdecl SdgoMissionCutsceneRegisterAddPlaye
 {
     if (!listener || !g_originalAddPlayer)
         return 0;
-    const LONG slot = InterlockedIncrement(&g_addPlayerListenerCount) - 1;
+    AcquireSRWLockExclusive(&g_brokerListenerLock);
+    const LONG slot = g_addPlayerListenerCount;
     if (slot < 0 || slot >= kMaxBrokerListeners) {
-        InterlockedDecrement(&g_addPlayerListenerCount);
+        ReleaseSRWLockExclusive(&g_brokerListenerLock);
         return 0;
     }
     g_addPlayerListeners[slot] = listener;
+    MemoryBarrier();
+    InterlockedExchange(&g_addPlayerListenerCount, slot + 1);
+    ReleaseSRWLockExclusive(&g_brokerListenerLock);
     return 1;
 }
 
@@ -227,12 +234,16 @@ extern "C" __declspec(dllexport) int __cdecl SdgoMissionCutsceneRegisterPhaseHid
 {
     if (!listener || !g_originalPhaseHide)
         return 0;
-    const LONG slot = InterlockedIncrement(&g_phaseHideListenerCount) - 1;
+    AcquireSRWLockExclusive(&g_brokerListenerLock);
+    const LONG slot = g_phaseHideListenerCount;
     if (slot < 0 || slot >= kMaxBrokerListeners) {
-        InterlockedDecrement(&g_phaseHideListenerCount);
+        ReleaseSRWLockExclusive(&g_brokerListenerLock);
         return 0;
     }
     g_phaseHideListeners[slot] = listener;
+    MemoryBarrier();
+    InterlockedExchange(&g_phaseHideListenerCount, slot + 1);
+    ReleaseSRWLockExclusive(&g_brokerListenerLock);
     return 1;
 }
 

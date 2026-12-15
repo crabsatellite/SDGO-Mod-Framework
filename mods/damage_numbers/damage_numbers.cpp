@@ -54,6 +54,7 @@ sdgo::damage_numbers::DamageTracker g_tracker;
 void* g_lastDocument = nullptr;
 void* g_atlasObj = nullptr;
 IDirect3DTexture9* g_atlasTex = nullptr;
+IDirect3DDevice9* g_atlasDevice = nullptr;
 bool g_atlasLoadFailed = false;
 bool g_firstPopupLogged = false;
 
@@ -214,8 +215,16 @@ bool TryConstructAndLoadAtlas(const wchar_t* path,
     }
 }
 
-IDirect3DTexture9* EnsureDigitAtlas() {
-    if (g_atlasTex) return g_atlasTex;
+IDirect3DTexture9* EnsureDigitAtlas(IDirect3DDevice9* device) {
+    if (!device) return nullptr;
+    if (g_atlasTex && g_atlasDevice == device) return g_atlasTex;
+    if (g_atlasDevice != device) {
+        if (g_atlasObj && g_texDelete) g_texDelete(g_atlasObj, 1);
+        g_atlasObj = nullptr;
+        g_atlasTex = nullptr;
+        g_atlasDevice = device;
+        g_atlasLoadFailed = false;
+    }
     if (g_atlasLoadFailed) return nullptr;
     if (!TryConstructAndLoadAtlas(L"txrs\\1535.txr", g_atlasObj, g_atlasTex)) {
         g_atlasLoadFailed = true;
@@ -278,10 +287,12 @@ void DrawOverlayVertices(IDirect3DDevice9* device,
     device->SetFVF(kOverlayFvf);
     device->SetTexture(0, atlas);
     device->SetRenderState(D3DRS_LIGHTING, FALSE);
+    device->SetRenderState(D3DRS_FOGENABLE, FALSE);
     device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
     device->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
     device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
     device->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+    device->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
     device->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
     device->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
     device->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
@@ -361,7 +372,7 @@ void __stdcall RenderBattleDamageNumbers() {
 
     const auto& popups = g_tracker.Popups();
     if (!popups.empty()) {
-        if (IDirect3DTexture9* atlas = EnsureDigitAtlas()) {
+        if (IDirect3DTexture9* atlas = EnsureDigitAtlas(device)) {
             const float hudScale = static_cast<float>(vp.Height) / 768.0f;
             std::vector<OverlayVertex> verts;
             verts.reserve(popups.size() * 6 * 12);
@@ -441,6 +452,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID reserved) {
             g_texDelete(g_atlasObj, 1);
             g_atlasObj = nullptr;
             g_atlasTex = nullptr;
+            g_atlasDevice = nullptr;
         }
     }
     return TRUE;

@@ -87,6 +87,37 @@ int main() {
     Check(std::fabs(a0 - 0.55f) < 0.001f && aHalf < a0 && aHalf > 0.10f && aEnd == 0.0f,
           "ghost alpha decays smoothly from configured opacity to 0");
 
+    // 9. Cumulative mesh group index bounds guard (overflow & OOB index rejection)
+    const uint16_t rawIndices[6] = {0, 1, 2, 0, 2, 3};
+    uint16_t outIndices[10] = {0xDEADu, 0xDEADu, 0xDEADu, 0xDEADu, 0xDEADu, 0xDEADu, 0xBEEFu, 0xBEEFu, 0xBEEFu, 0xBEEFu};
+    const MeshGroup validGroups[2] = {
+        {0, 1, 0},
+        {3, 1, 1},
+    };
+    uint32_t written = 0;
+    Check(ValidateAndCopyGroupIndices(rawIndices, 6, 4, validGroups, 2, outIndices, 6, written) &&
+          written == 6 && outIndices[6] == 0xBEEFu,
+          "valid non-overlapping mesh groups copy cleanly within capacity");
+
+    // Overlapping groups claiming more indices than output buffer holds MUST fail cleanly without writing past capacity.
+    const MeshGroup overlappingGroups[2] = {
+        {0, 2, 0},
+        {0, 2, 1},
+    };
+    uint16_t canaryOut[8] = {0, 0, 0, 0, 0, 0, 0xCAFEu, 0xBABEu};
+    written = 99;
+    Check(!ValidateAndCopyGroupIndices(rawIndices, 6, 4, overlappingGroups, 2, canaryOut, 6, written) &&
+          written == 0 && canaryOut[6] == 0xCAFEu && canaryOut[7] == 0xBABEu,
+          "cumulative group overflow fails cleanly without writing past buffer");
+
+    // Sticker groups (material 7..9) are skipped safely.
+    const MeshGroup stickerSkip[2] = {
+        {0, 2, 8},
+        {0, 1, 0},
+    };
+    Check(ValidateAndCopyGroupIndices(rawIndices, 6, 4, stickerSkip, 2, outIndices, 6, written) && written == 3,
+          "sticker layer group skip preserves capacity");
+
     std::printf("%s %u motion_echo checks\n", g_failures ? "FAIL" : "PASS", g_checks);
     return g_failures ? 1 : 0;
 }

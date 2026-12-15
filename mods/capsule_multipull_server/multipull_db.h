@@ -10,12 +10,14 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <cwchar>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -398,6 +400,10 @@ inline void AssignUtf16Name(const std::wstring& src, DrawItem* dst) noexcept {
 }
 
 inline bool EnsureMultipullSchema(MultipullSession& session) noexcept {
+    static std::atomic<bool> g_schemaVerified{false};
+    if (g_schemaVerified.load(std::memory_order_acquire)) {
+        return true;
+    }
     const std::wstring sql =
         L"SET NOCOUNT ON; SET XACT_ABORT ON; "
         L"DECLARE @lk int; "
@@ -418,7 +424,9 @@ inline bool EnsureMultipullSchema(MultipullSession& session) noexcept {
         L"ReplyPayload varbinary(1200) NOT NULL,"
         L"CreatedUtc datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),"
         L"CONSTRAINT PK_CapsuleMultipullRequests PRIMARY KEY CLUSTERED(AccountNumber, RequestId));";
-    return session.Execute(sql);
+    if (!session.Execute(sql)) return false;
+    g_schemaVerified.store(true, std::memory_order_release);
+    return true;
 }
 
 inline std::uint8_t BuildCapabilityMask(
@@ -823,7 +831,11 @@ inline DrawReply ExecuteDrawTransaction(
                     return MakeErrorReply(req, MultipullResult::db_error);
                 }
                 if (gb >= 0 && gb <= 0x7FFFFFFFLL) reply.remaining_gp = static_cast<std::uint32_t>(gb);
-                reply.bonus_gp_granted += static_cast<std::uint32_t>(amt);
+                const std::uint64_t nextBonus =
+                    static_cast<std::uint64_t>(reply.bonus_gp_granted) +
+                    static_cast<std::uint64_t>(amt > 0 ? amt : 0);
+                reply.bonus_gp_granted = static_cast<std::uint32_t>(
+                    (std::min<std::uint64_t>)(nextBonus, (std::numeric_limits<std::uint32_t>::max)()));
                 item.serial = 0;
                 item.delivery_kind = DeliveryKind::direct_gp;
             } else {

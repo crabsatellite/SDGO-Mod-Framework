@@ -201,8 +201,8 @@ void* Symbol(SdgoMod*, const char* name)
     if (!strcmp(name,"shop_localization.search.submit") || !strcmp(name,"shop_localization.search.wide_to_cp")) return reinterpret_cast<void*>(&NativeAssign);
     if (!strcmp(name,"shop_localization.search.resource_to_string") || !strcmp(name,"shop_localization.assign")) return reinterpret_cast<void*>(&NativeAssign);
     if (!strcmp(name,"shop_localization.concat_prefix")) return reinterpret_cast<void*>(&NativeConcatPrefix);
-    if (!strcmp(name,"shop_localization.search.edit_text")) return reinterpret_cast<void*>(&NativeAssign);
-    if (!strcmp(name,"shop_localization.search.call.submit_convert") || !strcmp(name,"shop_localization.search.call.page_convert") || !strcmp(name,"shop_localization.search.call.rank_all") || !strcmp(name,"shop_localization.search.call.payment_all")) return g_outside.site;
+    if (!strcmp(name,"shop_localization.search.edit_text") || !strcmp(name,"shop_localization.search.edit_clear")) return reinterpret_cast<void*>(&NativeAssign);
+    if (!strcmp(name,"shop_localization.search.call.submit_convert") || !strcmp(name,"shop_localization.search.call.page_convert") || !strcmp(name,"shop_localization.search.call.submit_clear") || !strcmp(name,"shop_localization.search.call.rank_all") || !strcmp(name,"shop_localization.search.call.payment_all")) return g_outside.site;
     if (g_mode != 7 && !strcmp(name, "shop_localization.grid_data")) return reinterpret_cast<void*>(&FakeGridData);
     if (g_mode != 7 && !strcmp(name, "shop_localization.grid_find")) return reinterpret_cast<void*>(&FakeGridFind);
     if (g_mode==7 && (!strcmp(name,"shop_localization.grid_data") || !strcmp(name,"shop_localization.grid_find") ||
@@ -235,7 +235,7 @@ int Hook(SdgoMod*, const char* name, void* detour, void** original)
     if (!strcmp(name,"shop_localization.assign")) {g_assign=reinterpret_cast<AssignHook>(detour);*original=reinterpret_cast<void*>(&NativeAssign);SetCall(g_normal,detour);SetCall(g_preview,detour);SetCall(g_option,detour);SetCall(g_outside,detour);}
     else if (!strcmp(name,"shop_localization.copy")) {g_copy=reinterpret_cast<CopyHook>(detour);*original=reinterpret_cast<void*>(&NativeCopy);SetCall(g_copyCode,detour);}
     else if (!strcmp(name,"shop_localization.concat_prefix")) {*original=reinterpret_cast<void*>(&NativeConcatPrefix);SetCall(g_concatCode,detour);}
-    else if (!strcmp(name,"shop_localization.search.submit") || !strcmp(name,"shop_localization.search.wide_to_cp") || !strcmp(name,"shop_localization.search.resource_to_string")) {*original=reinterpret_cast<void*>(&NativeAssign);++g_hooks;return 1;}
+    else if (!strcmp(name,"shop_localization.search.submit") || !strcmp(name,"shop_localization.search.edit_clear") || !strcmp(name,"shop_localization.search.wide_to_cp") || !strcmp(name,"shop_localization.search.resource_to_string")) {*original=reinterpret_cast<void*>(&NativeAssign);++g_hooks;return 1;}
     else if (!strcmp(name, "shop_localization.unit_name_display.unit_name_5")) {
         g_unitPlain = reinterpret_cast<UnitNameHook>(detour);
         *original = reinterpret_cast<void*>(&NativeUnitName);
@@ -388,7 +388,7 @@ int wmain(int argc,wchar_t** argv)
             Check(acquisition(&acquisitionRequest,&acquisitionSink)==SDGO_ACQUISITION_UNAVAILABLE&&acquisitionCapture.rows.empty(),"missing optional shop source sidecar never publishes stale claims");
         }
         if(g_mode==4||g_mode==5) {Check(!result&&g_hooks==0,"invalid dictionary or unverified caller refuses before installing hooks");return 0;}
-        Check(result&&g_hooks==(g_mode==7?17U:9U),"actual DLL loaded only the scoped hooks required by its current display profile");
+        Check(result&&g_hooks==(g_mode==7?18U:10U),"actual DLL loaded only the scoped hooks required by its current display profile");
         Check(g_unitPlain && g_unitPreview && g_unitDisplay,
               "actual DLL installed all three narrow unit-name context hooks");
         SetCall(g_previewOuter, reinterpret_cast<void*>(g_unitPreview));

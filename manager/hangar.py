@@ -22,49 +22,47 @@ def _blueprint_digest(account_number, mode, keep_copies, instances):
 def _client_name_lookup(workspace):
     bp_names = {}
     unit_names = {}
-    clients = [h for h in workspace.settings.get('hosts', []) if h.get('role') == 'client']
+    clients = [h for h in workspace.settings.get('hosts', []) if h.get('role') == 'client' and str(h.get('path') or '').strip()]
     if not clients:
         return bp_names, unit_names
     root = Path(clients[0]['path'])
     if not ((root / 'GPackData.zdx').is_file() and (root / 'GPackData.zpk').is_file()):
         return bp_names, unit_names
-    try:
-        from owner.units.assets import Baseline, UNIT_FILES, _decode_gdt
-        from owner.units.codec import _tolerant_utf16
-        from owner.units.blueprint_codec import decode as decode_blueprint
-        from owner.units.indexes import catalog_records
-        base = Baseline(root)
-        for rel in UNIT_FILES:
-            raw = base.read(rel)
-            if raw:
-                for row in _decode_gdt(raw):
-                    if len(row) >= 105:
-                        uid = int.from_bytes(row[:4], 'little')
-                        if uid > 0 and row[4] == 0:
-                            name = _tolerant_utf16(row[5:105]).strip()
-                            if name:
-                                unit_names[uid] = name
-        bp_raw = base.read('gdrs/0029.gdt')
-        if bp_raw:
-            for row in _decode_gdt(bp_raw):
-                if len(row) == 1197 and row[4] == 0:
-                    rec = decode_blueprint(row)
-                    if rec['id'] > 0 and rec['name']:
-                        bp_names[rec['id']] = rec['name']
-        for sub in ('sdgo/mods/unit_catalog/catalog.bin', 'sdgo/mods/unit_catalog/presets/catalog.bin'):
-            cat = root / sub
-            if cat.is_file():
-                for rid, (kind, raw) in catalog_records(cat.read_bytes()).items():
-                    if kind == 2 and len(raw) >= 105 and raw[4] == 0:
-                        name = _tolerant_utf16(raw[5:105]).strip()
+    from owner.units.assets import Baseline, UNIT_FILES, _decode_gdt
+    from owner.units.codec import _tolerant_utf16
+    from owner.units.blueprint_codec import decode as decode_blueprint
+    from owner.units.indexes import catalog_records
+    base = Baseline(root)
+    for fid in UNIT_FILES:
+        rel = f"gdrs/{fid}.gdt"
+        raw = base.read(rel) if base.exists(rel) else None
+        if raw:
+            for row in _decode_gdt(raw):
+                if len(row) >= 105:
+                    uid = int.from_bytes(row[:4], 'little')
+                    if uid > 0 and row[4] == 0:
+                        name = _tolerant_utf16(row, 5, 100).strip()
                         if name:
-                            unit_names[rid] = name
-                    elif kind == 33 and len(raw) == 1197 and raw[4] == 0:
-                        rec = decode_blueprint(raw)
-                        if rec['name']:
-                            bp_names[rid] = rec['name']
-    except Exception:
-        return bp_names, unit_names
+                            unit_names[uid] = name
+    bp_raw = base.read('gdrs/0029.gdt') if base.exists('gdrs/0029.gdt') else None
+    if bp_raw:
+        for row in _decode_gdt(bp_raw):
+            if len(row) == 1197 and row[4] == 0:
+                rec = decode_blueprint(row)
+                if rec['id'] > 0 and rec['name']:
+                    bp_names[rec['id']] = rec['name']
+    for sub in ('sdgo/mods/unit_catalog/catalog.bin', 'sdgo/mods/unit_catalog/presets/catalog.bin'):
+        cat = root / sub
+        if cat.is_file():
+            for rid, (kind, raw) in catalog_records(cat.read_bytes()).items():
+                if kind == 2 and len(raw) >= 105 and raw[4] == 0:
+                    name = _tolerant_utf16(raw, 5, 100).strip()
+                    if name:
+                        unit_names[rid] = name
+                elif kind == 33 and len(raw) == 1197 and raw[4] == 0:
+                    rec = decode_blueprint(raw)
+                    if rec['name']:
+                        bp_names[rid] = rec['name']
     return bp_names, unit_names
 
 

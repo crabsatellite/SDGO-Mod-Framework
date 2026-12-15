@@ -55,6 +55,16 @@ int main()
               !table.Add(mode, 5, 999),
               "unknown timer key reports not-found for native fallback");
 
+        // Same-owner key cardinality above kMaxEntries clears instead of growing unbounded.
+        for (std::int32_t k = 0; k < 2100; ++k) {
+            table.Set(mode, k + 100, 1000 + k);
+        }
+        std::int32_t postElapsed = 0;
+        Check(table.Get(mode, 2199, 4000, postElapsed) && postElapsed == 4000 - (1000 + 2099),
+              "latest entry retained after single-owner capacity rollover");
+        Check(!table.Get(mode, 100, 4000, postElapsed),
+              "earliest entry evicted when same-owner entries exceed kMaxEntries");
+
         std::printf("%u checks passed\n", g_checks);
         return 0;
     } catch (const std::exception& error) {

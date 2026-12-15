@@ -14,10 +14,10 @@ public:
 
     void Set(std::uintptr_t owner, std::int32_t key, std::int64_t nowSeconds)
     {
-        if (entries_.size() >= kMaxEntries && owner != lastOwner_)
+        const auto compositeKey = MakeKey(owner, key);
+        if (entries_.size() >= kMaxEntries && entries_.find(compositeKey) == entries_.end())
             entries_.clear();
-        lastOwner_ = owner;
-        entries_[MakeKey(owner, key)] = nowSeconds;
+        entries_[compositeKey] = nowSeconds;
     }
 
     bool Add(std::uintptr_t owner, std::int32_t delta, std::int32_t key)
