@@ -26,6 +26,21 @@ def _base_plan(**overrides):
 
 
 class CapsuleMatrixTests(unittest.TestCase):
+    def test_short_batches_and_optional_ui_exercises_remain_sealed(self):
+        base = dict(schema=1, machine_id=10, mode='multipull_activity', expected_price=100)
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)/'capsule.ini'
+            for exercise in ('preview', 'repeat', 'blocked'):
+                value = {**base, 'exercise': exercise, 'expected_count': 3}
+                target.write_bytes(capsule_matrices.encoded(value))
+                self.assertEqual(capsule_matrices.parse_ini(target), value)
+                self.assertNotEqual(capsule_matrices.digest(value), capsule_matrices.digest(base))
+        for bad in (0, 11, True, -1):
+            with self.assertRaises(ValueError):
+                capsule_matrices.validate({**base, 'expected_count': bad}, _base_plan())
+        with self.assertRaises(ValueError):
+            capsule_matrices.validate({**base, 'mode':'fixed', 'exercise':'repeat'}, _base_plan())
+
     def test_validates_all_supported_modes_and_cases(self) -> None:
         samples = (
             {'schema': 1, 'mode': 'fixed', 'machine_id': 25301, 'expected_price': 1600},

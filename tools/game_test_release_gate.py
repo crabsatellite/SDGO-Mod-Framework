@@ -463,6 +463,8 @@ def run_gate(args: argparse.Namespace) -> dict:
                 prep_cmd.append('--reuse-client')
             if args.visible:
                 prep_cmd.append('--visible')
+            elif step.get('mode', '').startswith('multipull_'):
+                prep_cmd.append('--capture-native-frames')
             prep_out = _run_tool(prep_cmd)
             if prep_out.returncode != 0:
                 raise ReleaseGateError(
@@ -523,6 +525,13 @@ def run_gate(args: argparse.Namespace) -> dict:
                 )
 
             report = _validate_client_report(step_dir / 'report.json')
+            if '--capture-native-frames' in prep_cmd:
+                visual = run_dir / 'client' / 'sdgo' / 'gametest'
+                for frame in ('purchase', 'confirm', 'results', 'closed'):
+                    picture = visual / f'capsule-{frame}.bmp'
+                    if not picture.is_file() or picture.stat().st_size < 54:
+                        raise ReleaseGateError(f"{step['name']}: missing native frame {frame}")
+                    shutil.copy2(picture, step_dir / picture.name)
             server_matches: list[dict] = []
             if manage_backend and step['phase'] in ('mission', 'pvp'):
                 server_matches = _collect_server_results(args.backend_work, run_id)

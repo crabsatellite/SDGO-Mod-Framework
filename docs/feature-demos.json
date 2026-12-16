@@ -2,6 +2,16 @@
   "schema_version": 1,
   "demos": [
     {
+      "id": "capsule-multipull",
+      "path": "docs/capsule-multipull.webp",
+      "since": "1.17.5",
+      "mods": ["capsule_multipull_client"],
+      "title_zh": "扭蛋连抽与奖励卡",
+      "title_en": "Capsule multi-draw and reward cards",
+      "guide_zh": "docs/capsule-multipull.zh-CN.md",
+      "guide_en": "docs/capsule-multipull.md"
+    },
+    {
       "id": "mission-lives",
       "path": "docs/mission-lives-manager.webp",
       "since": "1.16.69",

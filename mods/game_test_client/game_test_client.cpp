@@ -484,6 +484,28 @@ UnitPresentationsActions unitPresentations;
 UnitAcquisitionActions unitAcquisition;
 UnitAcquisitionActions::Config unitAcquisitionConfig{};
 bool unitAcquisitionUiPreviewOnly=false;
+// Wait for the native UI to paint before sampling each transition.
+int CaptureCapsuleStep(const wchar_t* name) {
+    static std::wstring stage;
+    static ULONGLONG ready = 0;
+    static bool pending = false, done = false;
+    if (stage != name) {
+        stage = name;
+        ready = GetTickCount64() + 700;
+        pending = done = false;
+    }
+    if (done) return 1;
+    if (GetTickCount64() < ready) return 0;
+    if (!pending) {
+        const auto path = sdgo_test::directory + L"\\capsule-" + name + L".bmp";
+        pending = quietGraphics.RequestFrameCapture(path.c_str());
+        return pending ? 0 : -1;
+    }
+    const auto state = quietGraphics.FrameCaptureState();
+    if (state == QuietFrameCapture::Failed) return -1;
+    done = state == QuietFrameCapture::Complete;
+    return done ? 1 : 0;
+}
 CapsuleMatrixActions capsuleMatrix;
 CapsuleMatrixActions::Config capsuleMatrixConfig{};
 char capsuleMatrixCaseName[64]{};
@@ -852,6 +874,14 @@ bool LoadPlan() {
         if(GetFileAttributesW(capsuleDrawIni.c_str()) == INVALID_FILE_ATTRIBUTES)return false;
         wchar_t modeName[32]{};
         GetPrivateProfileStringW(L"capsule",L"mode",L"",modeName,32,capsuleDrawIni.c_str());
+        wchar_t exercise[16]{};
+        GetPrivateProfileStringW(L"capsule", L"exercise", L"", exercise, 16, capsuleDrawIni.c_str());
+        capsuleMatrixConfig.preview = !wcscmp(exercise, L"preview");
+        capsuleMatrixConfig.expected_count = GetPrivateProfileIntW(L"capsule", L"expected_count", 10, capsuleDrawIni.c_str());
+        if(!capsuleMatrixConfig.expected_count || capsuleMatrixConfig.expected_count > 10) return false;
+        capsuleMatrixConfig.repeat = !wcscmp(exercise, L"repeat");
+        capsuleMatrixConfig.blocked = !wcscmp(exercise, L"blocked");
+        if (captureNativeFrames) capsuleMatrixConfig.capture = &CaptureCapsuleStep;
         capsuleMatrixConfig.mode =
             !wcscmp(modeName,L"fixed") ? CapsuleMatrixActions::kFixed :
             !wcscmp(modeName,L"coin") ? CapsuleMatrixActions::kCoin :

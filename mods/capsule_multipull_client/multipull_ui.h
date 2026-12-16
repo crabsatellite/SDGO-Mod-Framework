@@ -9,6 +9,7 @@
 
 #include "sdgo/capsule_multipull_protocol.h"
 #include "sdgo/sdgo_api.h"
+#include "sdgo/native_control_layout.h"
 
 namespace sdgo::capsule_multipull::client {
 
@@ -39,6 +40,14 @@ struct UiBindings {
     using GridDataFn = void*(__cdecl*)();
     using GridFindFn = bool(__thiscall*)(void*, const void*, int, int, int);
 
+    using AddIconFn = std::uint32_t(__thiscall*)(void*, const NativeWString*, int, int, int, int);
+    using ClearSkinsFn = void(__thiscall*)(void*);
+    using NumberFn = void(__thiscall*)(void*, std::uint32_t);
+    NumberFn set_number = nullptr;
+    void* view_vtable = nullptr;
+    AddIconFn add_icon = nullptr;
+    ClearSkinsFn clear_skins = nullptr;
+    native_ui::RefreshGeometry refresh = nullptr;
     AddButtonFn add_button = nullptr;
     FindControlFn find_control = nullptr;
     AddTextItemFn text_item = nullptr;
@@ -70,6 +79,8 @@ struct UiBindings {
         int height,
         void* skin_source,
         std::wstring_view caption) const noexcept;
+    void* Icon(void* root, const wchar_t* name, int x, int y, int w, int h) const;
+    bool SetIcon(void* icon, const wchar_t* path, bool preserveAspect) const;
     void* CreatePanelControl(
         void* container,
         const wchar_t* name,
@@ -108,10 +119,12 @@ public:
                            bool armed, bool busy) noexcept;
     void ShowErrorBanner(std::wstring_view message) noexcept;
     void UpdateAvailable(bool allowed) noexcept;
+    void SetCount(std::uint8_t count, std::wstring_view reason) noexcept;
 
     void* dialog() const noexcept { return dialog_; }
     void* ten_button() const noexcept { return ten_btn_; }
     void* buy_button() const noexcept { return buy_btn_; }
+    void* back_button() const noexcept { return back_btn_; }
     void* cancel_button() const noexcept { return cancel_btn_; }
     bool is_activity() const noexcept { return is_activity_; }
     const ActiveDialogTarget& target() const noexcept { return target_; }
@@ -128,6 +141,11 @@ private:
     void* wealth_static_ = nullptr;
     void* cost_static_ = nullptr;
     void* remainder_static_ = nullptr;
+    void* back_btn_ = nullptr;
+    void* notice_ = nullptr;
+    ThreeButtonRow row_{};
+    int original_buy_x_ = 0, original_buy_w_ = 0;
+    int original_cancel_x_ = 0, original_cancel_w_ = 0;
     bool is_activity_ = false;
     bool allowed_ = false;
     ActiveDialogTarget target_{};
@@ -135,8 +153,10 @@ private:
 
 class ResultsPanelUi {
 public:
-    bool Show(const UiBindings& ui, const DrawReply& reply, bool can_repeat);
+    bool Show(const UiBindings& ui, const DrawReply& reply, std::uint8_t repeat_count);
     void SetBusy(bool busy) noexcept;
+    void SetReady(bool ready);
+    std::uint8_t RepeatCount() const noexcept { return ready_ ? repeat_count_ : 0; }
     void SetStatusBanner(std::wstring_view text) noexcept;
     void Hide() noexcept;
     void Detach() noexcept;
@@ -157,10 +177,16 @@ private:
     void* summary_ = nullptr;
     void* status_ = nullptr;
     std::array<void*, kMaxPullCount> rows_{};
+    std::array<void*, kMaxPullCount> icons_{}, tiles_{}, frames_{}, details_{}, names_second_{};
+    std::array<bool, kMaxPullCount> have_icon_{};
     void* again_btn_ = nullptr;
     void* close_btn_ = nullptr;
+    struct HiddenControl { void* control; std::uint8_t visible; };
+    std::array<HiddenControl, 512> hidden_{};
+    std::size_t hidden_count_ = 0;
     bool visible_ = false;
-    bool can_repeat_ = false;
+    std::uint8_t count_ = 0, repeat_count_ = 0;
+    bool ready_ = false;
 };
 
 struct RepeatButtonControlState {

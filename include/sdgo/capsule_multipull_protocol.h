@@ -71,6 +71,32 @@ enum ItemFlags : std::uint8_t {
     kItemFlagHighRank = 1u << 0,
 };
 
+// A four-byte machine ID on the capability probe requests its current quota.
+// The original eight-byte response stays compatible. Zero in the reserved
+// field means no reported limit. Otherwise it is one plus the remaining draws.
+constexpr std::uint16_t QuotaHint(std::uint32_t limit, std::uint32_t used) noexcept {
+    if (!limit) return 0;
+    const auto remaining = used >= limit ? 0 : limit - used;
+    return static_cast<std::uint16_t>(remaining >= 65534 ? 65535 : remaining + 1);
+}
+constexpr bool AllowsCount(std::uint16_t hint, std::uint32_t count) noexcept {
+    return !hint || hint > count;
+}
+constexpr std::uint16_t AfterDraw(std::uint16_t hint, std::uint32_t count) noexcept {
+    return !hint ? 0 : (hint > count ? static_cast<std::uint16_t>(hint - count) : 1);
+}
+
+constexpr std::uint8_t AvailablePulls(std::uint32_t price, std::uint32_t balance,
+                                      std::uint8_t maximum, std::uint16_t hint) noexcept {
+    if (!price || balance == kUnknownBalance) return 0;
+    auto count = balance / price;
+    if (count > maximum) count = maximum;
+    if (count > kMaxPullCount) count = static_cast<std::uint32_t>(kMaxPullCount);
+    if (count > 0x7FFFFFFFu / price) count = 0x7FFFFFFFu / price;
+    if (hint && count >= hint) count = hint - 1;
+    return static_cast<std::uint8_t>(count);
+}
+
 struct CapabilityReply {
     std::uint8_t schema_version = kSchemaVersion;
     std::uint8_t enabled = 0;
@@ -393,36 +419,19 @@ inline bool ComputeThreeButtonPlacement(
     if (!out || dialog_width < 180 || buy_w < 40 || cancel_w < 40 || buy_h < 16) {
         return false;
     }
-    const int gap = 4;
-    if (cancel_x >= buy_x + buy_w) {
-        const int left = buy_x;
-        const int right = cancel_x + cancel_w;
-        const int span = right - left;
-        if (span >= 140) {
-            const int cell = (span - 2 * gap) / 3;
-            if (cell >= 40) {
-                out->buy_x = left;
-                out->buy_w = cell;
-                out->ten_x = left + cell + gap;
-                out->ten_w = cell;
-                out->cancel_x = out->ten_x + cell + gap;
-                out->cancel_w = right - out->cancel_x;
-                out->y = buy_y;
-                out->height = buy_h;
-                return true;
-            }
-        }
-    }
-    const int margin = 12;
-    const int usable = dialog_width - 2 * margin;
-    const int cell = (usable - 2 * gap) / 3;
+    // Always derive the row from the native dialog. Reopening or switching
+    // currency can reuse controls which have already been resized.
+    if (buy_x < 0 || cancel_x < 0 || buy_y < 0 || dialog_width > 4096) return false;
+    const int margin = dialog_width >= 340 ? 30 : 14;
+    const int gap = 8;
+    const int cell = (dialog_width - 2 * margin - 2 * gap) / 3;
     if (cell < 40) return false;
-    out->buy_x = margin;
+    out->buy_x = (dialog_width - 3 * cell - 2 * gap) / 2;
     out->buy_w = cell;
-    out->ten_x = margin + cell + gap;
+    out->ten_x = out->buy_x + cell + gap;
     out->ten_w = cell;
     out->cancel_x = out->ten_x + cell + gap;
-    out->cancel_w = dialog_width - margin - out->cancel_x;
+    out->cancel_w = cell;
     out->y = buy_y;
     out->height = buy_h;
     return true;

@@ -168,6 +168,25 @@ void TestTenItemDrawReplyAndVoucher() {
 }
 
 void TestUiLayoutAndPriceMath() {
+    for (unsigned left = 0; left <= 15; ++left) {
+        for (unsigned affordable = 0; affordable <= 12; ++affordable) {
+            const auto count = AvailablePulls(1600, 1600 * affordable + 1599, 10, QuotaHint(15, 15-left));
+            assert(count == std::min(10u, std::min(left, affordable)));
+        }
+    }
+    assert(AvailablePulls(2, 7, 10, 0) == 3);
+    assert(AvailablePulls(2, 20, 10, 0) == 10);
+    assert(AvailablePulls(2, 19, 10, 0) == 9);
+    assert(AvailablePulls(2, 20, 3, 0) == 3);
+    assert(AvailablePulls(2, kUnknownBalance, 10, 0) == 0);
+    assert(AvailablePulls(0, 20, 10, 0) == 0);
+    assert(AllowsCount(QuotaHint(15, 5), 10));
+    assert(!AllowsCount(QuotaHint(15, 6), 10));
+    assert(!AllowsCount(QuotaHint(15, 15), 10));
+    assert(!AllowsCount(QuotaHint(15, 20), 10));
+    assert(AllowsCount(QuotaHint(0, 20), 10));
+    assert(!AllowsCount(AfterDraw(QuotaHint(15, 0), 10), 10));
+    assert(AllowsCount(AfterDraw(QuotaHint(25, 5), 10), 10));
     ThreeButtonRow row{};
     assert(ComputeThreeButtonPlacement(260, 20, 180, 90, 26, 150, 90, &row));
     assert(row.buy_w >= 40 && row.ten_w >= 40 && row.cancel_w >= 40);
@@ -193,6 +212,8 @@ void TestUiLayoutAndPriceMath() {
     assert(ComputeMultipullTotals(1200, 10, 11999, &total, &sufficient, &rem));
     assert(total == 12000 && !sufficient && rem == 0);
 
+    assert(ComputeMultipullTotals(1200, 10, 12000, &total, &sufficient, &rem));
+    assert(sufficient && rem == 0);
     // Overflow guard.
     assert(!ComputeMultipullTotals(300000000u, 10, 0x7FFFFFFFu, &total, &sufficient, &rem));
 

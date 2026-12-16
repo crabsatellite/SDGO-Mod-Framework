@@ -69,6 +69,7 @@ bool ReadDatabaseNames() noexcept {
 }
 
 std::int32_t HandleCapability(
+    std::uint32_t actor, std::uint32_t machine,
     void* game_database,
     std::uint8_t* reply,
     std::uint32_t reply_capacity,
@@ -86,6 +87,9 @@ std::int32_t HandleCapability(
             return static_cast<std::int32_t>(WireStatus::database_unavailable);
         }
         cap.allowed_mask = BuildCapabilityMask(session, g_settings);
+        if (machine && (cap.allowed_mask & kCapabilityCollection) &&
+            !ReadQuota(session, actor, machine, &cap.reserved))
+            return static_cast<std::int32_t>(WireStatus::database_unavailable);
     }
 
     if (!wire::EncodeCapabilityReply(cap, reply, reply_capacity, produced)) {
@@ -153,7 +157,11 @@ std::int32_t __cdecl ExtensionHandler(
     }
     *reply_bytes = 0;
     if (command == kCommandCapability) {
-        return HandleCapability(game_database, reply_payload, reply_capacity, reply_bytes);
+        if (payload_bytes && (!payload || payload_bytes != 4))
+            return static_cast<std::int32_t>(WireStatus::invalid_argument);
+        const auto machine = payload_bytes ? wire::Read32(payload) : 0u;
+        return HandleCapability(authenticated_actor, machine, game_database,
+                                reply_payload, reply_capacity, reply_bytes);
     }
     if (command == kCommandDraw) {
         return HandleDraw(authenticated_actor, payload, payload_bytes, game_database,

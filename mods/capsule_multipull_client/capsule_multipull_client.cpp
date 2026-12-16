@@ -59,9 +59,14 @@ bool g_enabled = true;
 bool g_cap_probed = false;
 bool g_cap_pending = false;
 CapabilityReply g_cap{};
+std::uint32_t g_quota_machine = 0;
+std::uint32_t g_probing_machine = 0;
+std::uint16_t g_quota_hint = 0;
+bool g_quota_ready = false;
 
 bool g_draw_busy = false;
 bool g_armed = false;
+std::uint8_t g_armed_count = 0;
 std::array<std::uint8_t, 16> g_pending_request_id{};
 ActiveDialogTarget g_last_draw_target{};
 std::uint8_t g_last_draw_count = static_cast<std::uint8_t>(kMaxPullCount);
@@ -123,12 +128,19 @@ void ApplyWalletUpdates(const DrawReply& reply) noexcept {
         if (reply.remaining_coin != kUnknownBalance) {
             Write<std::uint32_t>(player, 0x590, reply.remaining_coin);
         }
+        // The capsule sidebar owns a number control separate from the player
+        // record and does not refresh until a normal page transition.
+        auto* view = g_ui.ResolveService(L"unitview", g_ui.view_vtable);
+        auto* root = g_ui.FindChildDialog(view, L"dlg");
+        auto* point = g_ui.FindNamed(root, L"Point", 14);
+        if (point && Read<void*>(point, 0x15C) == root && reply.remaining_gp != kUnknownBalance)
+            g_ui.set_number(point, reply.remaining_gp);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
 
 bool IsMachineKindAllowed(MachineKind kind) noexcept {
-    if (!g_cap_probed || !g_cap.enabled) return false;
+    if (!g_cap_probed || !g_cap.enabled || !g_cap.max_pull_count) return false;
     switch (kind) {
     case MachineKind::activity: return (g_cap.allowed_mask & kCapabilityActivity) != 0;
     case MachineKind::ordinary: return (g_cap.allowed_mask & kCapabilityOrdinary) != 0;
@@ -236,6 +248,29 @@ void UpdateObserverSnapshot() noexcept {
     }
 }
 
+std::uint8_t OfferedCount(const ActiveDialogTarget& target) {
+    if (!target.valid || !IsMachineKindAllowed(target.machine_kind)) return 0;
+    const bool activity = target.machine_kind == MachineKind::activity;
+    if (activity && (!g_quota_ready || target.machine_id != g_quota_machine)) return 0;
+    return AvailablePulls(target.unit_price, WalletFor(target.currency_type), g_cap.max_pull_count,
+                          activity ? g_quota_hint : 0);
+}
+
+const wchar_t* BlockReason(const ActiveDialogTarget& target) {
+    if (target.machine_kind == MachineKind::activity) {
+        if (!g_quota_ready || target.machine_id != g_quota_machine) return L"查询次数中";
+        if (g_quota_hint == 1) return L"次数已用完";
+    }
+    return target.currency_type == CurrencyType::coin ? L"代币不足" : L"G币不足";
+}
+
+void RefreshAvailability() {
+    if (!g_buy_ui.ValidLive() || g_armed || g_draw_busy) return;
+    const auto& target = g_buy_ui.target();
+    g_buy_ui.UpdateAvailable(IsMachineKindAllowed(target.machine_kind));
+    g_buy_ui.SetCount(OfferedCount(target), BlockReason(target));
+}
+
 void __cdecl OnCapabilityReply(
     void*,
     std::uint16_t,
@@ -256,14 +291,24 @@ void __cdecl OnCapabilityReply(
     }
     g_cap = cap;
     g_cap_probed = true;
-    if (g_buy_ui.ValidLive()) {
-        g_buy_ui.UpdateAvailable(IsMachineKindAllowed(g_buy_ui.target().machine_kind));
+    if (g_probing_machine && g_probing_machine == g_quota_machine) {
+        g_quota_ready = true;
+        g_quota_hint = cap.reserved;
     }
+    RefreshAvailability();
     Log(SDGO_LOG_INFO,
         "multipull capability ready: enabled=%u mask=0x%02X max_pull=%u max_dropbox=%u",
         static_cast<unsigned>(cap.enabled), static_cast<unsigned>(cap.allowed_mask),
         static_cast<unsigned>(cap.max_pull_count), static_cast<unsigned>(cap.max_dropbox_pending));
     UpdateObserverSnapshot();
+}
+
+void ShowPurchaseError(std::wstring_view message) {
+    if (!g_buy_ui.ValidLive()) return;
+    const auto& target = g_buy_ui.target();
+    g_buy_ui.ApplyArmedPreview(1, WalletFor(target.currency_type), false, false);
+    g_buy_ui.ShowErrorBanner(message);
+    g_buy_ui.SetCount(OfferedCount(target), BlockReason(target));
 }
 
 void __cdecl OnDrawReply(
@@ -281,23 +326,29 @@ void __cdecl OnDrawReply(
         g_snapshot.last_result_code = static_cast<std::uint16_t>(MultipullResult::db_error);
         ++g_snapshot.draw_sequence;
         if (g_buy_ui.ValidLive()) {
-            g_buy_ui.ShowErrorBanner(L"网络或服务异常");
+            ShowPurchaseError(L"回执未到，请先核对奖励");
         }
         if (g_results_ui.Visible()) {
             g_results_ui.SetBusy(false);
-            g_results_ui.SetStatusBanner(L"网络或服务异常");
+            g_results_ui.SetStatusBanner(L"回执未到，请先核对奖励");
         }
         UpdateObserverSnapshot();
         return;
     }
 
     DrawReply reply{};
-    if (!wire::DecodeDrawReply(payload, payload_bytes, &reply)) {
+    if (!wire::DecodeDrawReply(payload, payload_bytes, &reply) ||
+        reply.request_id != g_pending_request_id || reply.machine_id != g_last_draw_target.machine_id ||
+        reply.machine_kind != g_last_draw_target.machine_kind ||
+        reply.currency_type != g_last_draw_target.currency_type ||
+        (reply.result_code == MultipullResult::ok &&
+         (reply.count != g_last_draw_count ||
+          reply.total_cost != static_cast<std::uint64_t>(g_last_draw_target.unit_price) * g_last_draw_count))) {
         Log(SDGO_LOG_WARN, "multipull draw reply malformed (%u bytes)", payload_bytes);
         g_snapshot.draw_completed = 1;
         g_snapshot.last_result_code = static_cast<std::uint16_t>(MultipullResult::db_error);
         ++g_snapshot.draw_sequence;
-        if (g_buy_ui.ValidLive()) g_buy_ui.ShowErrorBanner(L"回执校验失败");
+        if (g_buy_ui.ValidLive()) ShowPurchaseError(L"回执校验失败");
         if (g_results_ui.Visible()) {
             g_results_ui.SetBusy(false);
             g_results_ui.SetStatusBanner(L"回执校验失败");
@@ -321,7 +372,7 @@ void __cdecl OnDrawReply(
         const std::wstring msg = MultipullErrorMessage(reply.result_code);
         Log(SDGO_LOG_WARN, "multipull declined by server: code=%u machine=%u",
             static_cast<unsigned>(reply.result_code), reply.machine_id);
-        if (g_buy_ui.ValidLive()) g_buy_ui.ShowErrorBanner(msg);
+        if (g_buy_ui.ValidLive()) ShowPurchaseError(msg);
         if (g_results_ui.Visible()) {
             g_results_ui.SetBusy(false);
             g_results_ui.SetStatusBanner(msg);
@@ -342,12 +393,14 @@ void __cdecl OnDrawReply(
 
     if (g_buy_ui.ValidLive()) CloseBuyDialogViaCancel();
 
-    const bool canRepeat = IsMachineKindAllowed(g_last_draw_target.machine_kind);
-    const bool shown = g_results_ui.Show(g_ui, reply, canRepeat);
+    if (reply.machine_kind == MachineKind::activity && g_quota_machine == reply.machine_id)
+        g_quota_hint = AfterDraw(g_quota_hint, reply.count);
+    const auto nextCount = OfferedCount(g_last_draw_target);
+    const bool shown = g_results_ui.Show(g_ui, reply, nextCount);
     if (!shown) {
         Log(SDGO_LOG_WARN, "multipull results panel failed to show for machine=%u", reply.machine_id);
     }
-    g_results_ui.SetBusy(false);
+    if (!nextCount) g_results_ui.SetStatusBanner(std::wstring(BlockReason(g_last_draw_target)) + L"，无法继续连抽");
 
     Log(SDGO_LOG_INFO,
         "multipull success: kind=%u machine=%u count=%u total_cost=%u gp=%u coin=%u",
@@ -449,11 +502,16 @@ bool BeginMultipull(const ActiveDialogTarget& target, std::uint8_t count) noexce
 }
 
 void ProbeCapabilityIfNeeded() noexcept {
-    if (!g_enabled || g_cap_probed || g_cap_pending || g_draw_busy || !g_ext_state || !g_ext_send) {
+    const bool needQuota = g_quota_machine && !g_quota_ready && g_buy_ui.ValidLive();
+    if (!g_enabled || (g_cap_probed && !needQuota) || g_cap_pending || g_draw_busy || !g_ext_state || !g_ext_send) {
         return;
     }
     if (g_ext_state() != 1) return;
-    if (g_ext_send(kCommandCapability, nullptr, 0, &OnCapabilityReply, nullptr)) {
+    g_probing_machine = needQuota ? g_quota_machine : 0;
+    std::uint8_t machine[4]{};
+    wire::Write32(machine, g_probing_machine);
+    if (g_ext_send(kCommandCapability, needQuota ? machine : nullptr, needQuota ? 4 : 0,
+                   &OnCapabilityReply, nullptr)) {
         g_cap_pending = true;
     }
 }
@@ -468,7 +526,11 @@ void HandleDialogInit(void* dialog, bool is_activity) noexcept {
         return;
     }
     const bool allowed = IsMachineKindAllowed(target.machine_kind);
+    g_quota_machine = is_activity ? target.machine_id : 0;
+    g_quota_ready = false;
+    g_quota_hint = 0;
     g_buy_ui.Attach(g_ui, dialog, is_activity, allowed, target);
+    RefreshAvailability();
     UpdateObserverSnapshot();
 }
 
@@ -489,32 +551,53 @@ std::uint32_t HandleBuyDialogEvent(
     void* control,
     bool is_activity,
     UiCallbackFn original) {
+    // Enforce the same actions for native shortcuts and stale mouse releases
+    // as for the visible controls. A ten-pull must never fall through to Buy.
+    if ((event == 0x101u || event == 0x301u) && g_buy_ui.SameDialog(dialog) &&
+        g_buy_ui.ValidLive()) {
+        if (g_draw_busy) return 0;
+        if (control == g_buy_ui.buy_button() && IsMachineKindAllowed(g_buy_ui.target().machine_kind) &&
+            (g_quota_ready || !is_activity) && !OfferedCount(g_buy_ui.target())) return 0;
+        if (control && control == g_buy_ui.back_button()) {
+            if (g_armed) {
+                g_armed = false;
+                g_buy_ui.ApplyArmedPreview(kMaxPullCount, WalletFor(g_buy_ui.target().currency_type), false, false);
+                RefreshAvailability();
+                UpdateObserverSnapshot();
+            }
+            return 0;
+        }
+        if (g_armed && (event != 0x101u || control != g_buy_ui.ten_button())) return 0;
+    }
     if (event == 0x301u && !is_activity && g_buy_ui.SameDialog(dialog) && g_buy_ui.ValidLive()) {
         g_armed = false;
         const auto ret = original(dialog, event, name_ptr, control);
         const ActiveDialogTarget updated = ReadDialogTarget(dialog, false);
         if (updated.valid) {
             g_buy_ui.SetTarget(updated);
-            g_buy_ui.UpdateAvailable(IsMachineKindAllowed(updated.machine_kind));
+            RefreshAvailability();
         }
         UpdateObserverSnapshot();
         return ret;
     }
     if (event == 0x101u && g_buy_ui.SameDialog(dialog) && g_buy_ui.ValidLive()) {
         if (control && control == g_buy_ui.ten_button()) {
-            if (g_draw_busy) return 0;
+            if (g_draw_busy || !IsMachineKindAllowed(g_buy_ui.target().machine_kind)) return 0;
             const auto& target = g_buy_ui.target();
             const std::uint32_t balance = WalletFor(target.currency_type);
             if (!g_armed) {
+                g_armed_count = OfferedCount(target);
+                if (!g_armed_count) { RefreshAvailability(); return 0; }
                 g_armed = true;
                 g_buy_ui.ApplyArmedPreview(
-                    static_cast<std::uint32_t>(kMaxPullCount), balance, true, false);
+                    g_armed_count, balance, true, false);
                 UpdateObserverSnapshot();
                 return 0;
             }
             std::uint32_t totalCost = 0, rem = 0;
             bool sufficient = false;
-            if (!ComputeMultipullTotals(target.unit_price, kMaxPullCount, balance,
+            if (g_armed_count > OfferedCount(target) ||
+                !ComputeMultipullTotals(target.unit_price, g_armed_count, balance,
                                         &totalCost, &sufficient, &rem) ||
                 !sufficient) {
                 Log(SDGO_LOG_WARN,
@@ -522,14 +605,14 @@ std::uint32_t HandleBuyDialogEvent(
                     target.machine_id, static_cast<unsigned>(target.currency_type),
                     balance, target.unit_price, totalCost);
                 g_armed = false;
-                g_buy_ui.ShowErrorBanner(
-                    target.currency_type == CurrencyType::coin ? L"代币不足十连" : L"GP不足十连");
+                ShowPurchaseError(
+                    target.currency_type == CurrencyType::coin ? L"代币不足" : L"G币不足");
                 UpdateObserverSnapshot();
                 return 0;
             }
-            if (!BeginMultipull(target, static_cast<std::uint8_t>(kMaxPullCount))) {
+            if (!BeginMultipull(target, g_armed_count)) {
                 g_armed = false;
-                g_buy_ui.ShowErrorBanner(L"当前忙碌请稍候");
+                ShowPurchaseError(L"当前忙碌请稍候");
                 UpdateObserverSnapshot();
             }
             return 0;
@@ -545,7 +628,7 @@ std::uint32_t HandleBuyDialogEvent(
             const ActiveDialogTarget updated = ReadDialogTarget(dialog, false);
             if (updated.valid) {
                 g_buy_ui.SetTarget(updated);
-                g_buy_ui.UpdateAvailable(IsMachineKindAllowed(updated.machine_kind));
+                RefreshAvailability();
             }
         }
         UpdateObserverSnapshot();
@@ -566,31 +649,38 @@ std::uint32_t __stdcall OrdinaryBuyActionHook(
 
 std::uint32_t __stdcall MachineCallbackHook(
     void* dialog, std::uint32_t event, const void* name_ptr, void* control) {
-    if (event == 0x101u && g_results_ui.Visible()) {
+    if ((event == 0x101u || event == 0x301u) && g_results_ui.Visible()) {
         if (control && control == g_results_ui.close_button()) {
             if (!g_draw_busy) g_results_ui.Hide();
             UpdateObserverSnapshot();
             return 0;
         }
         if (control && control == g_results_ui.again_button()) {
-            if (!g_draw_busy && !BeginMultipull(g_last_draw_target, g_last_draw_count)) {
+            const auto count = g_results_ui.RepeatCount();
+            if (!count || count > OfferedCount(g_last_draw_target)) return 0;
+            if (!g_draw_busy && !BeginMultipull(g_last_draw_target, count)) {
                 g_results_ui.SetStatusBanner(L"余额或通道暂未就绪");
             }
             UpdateObserverSnapshot();
             return 0;
         }
+        return 0;
     }
     return g_original_machine_callback(dialog, event, name_ptr, control);
 }
 
 void __cdecl OnCarrierTick(void*) {
     ProbeCapabilityIfNeeded();
+    if (!g_draw_busy && g_results_ui.Visible())
+        g_results_ui.SetReady(g_ext_state && g_ext_state() == 1 && !IsNativeCapsuleBusy(g_local_player));
     if (g_ext_state && g_ext_state() == 0) {
+        g_quota_machine = g_probing_machine = 0;
+        g_quota_ready = false;
         g_cap_probed = false;
         g_cap_pending = false;
         g_draw_busy = false;
         g_armed = false;
-        g_results_ui.SetBusy(false);
+        if (g_results_ui.Visible()) g_results_ui.Hide();
         g_results_ui.Detach();
         g_buy_ui.Detach();
     }
@@ -664,7 +754,7 @@ SDGO_MOD_ENTRY {
     }
     if (!BindGiftCarrierExports()) {
         Log(SDGO_LOG_ERROR,
-            "friend_unit_gift_client.dll >= 0.1.14 is required for multipull carrier transport");
+            "friend_unit_gift_client.dll >= 0.1.16 is required for multipull carrier transport");
         return 0;
     }
     g_local_player = reinterpret_cast<LocalPlayerFn>(api->Symbol(mod, "capsule_multipull.local_player"));

@@ -24,6 +24,10 @@ public:
     };
 
     struct Config {
+        using Capture = int (*)(const wchar_t*);
+        Capture capture = nullptr;
+        bool repeat = false, blocked = false, preview = false;
+        unsigned expected_count = 10;
         Mode mode = kNone;
         uint32_t machine_id = 0;
         uint32_t coin_machine_id = 0;
@@ -849,6 +853,25 @@ private:
         return config_.mode == kMultipullCoin ? config_.coin_machine_id : config_.machine_id;
     }
 
+    Result CaptureStep(const wchar_t* name, Result waiting)
+    {
+        if (!config_.capture) return kComplete;
+        const int result = config_.capture(name);
+        if (result < 0) return kResultControlMismatch;
+        return result ? kComplete : waiting;
+    }
+
+    static bool Drawn(void* control)
+    {
+        const auto* data = static_cast<const uint8_t*>(control);
+        return data && data[kControlVisible] && data[0x163];
+    }
+
+    static bool Usable(void* control)
+    {
+        return Drawn(control) && static_cast<uint8_t*>(control)[kControlEnabled];
+    }
+
     Result StepMultipull(const SdgoGameTestContextV1* context, void* dialog)
     {
         MultipullSnapshot snap{};
@@ -866,6 +889,19 @@ private:
 
         void* root = FindNamedChild(dialog, L"f_buy_dlg");
         void* tenBtn = FindControl(root, L"ModCapsuleTenBtn", kButtonControlKind);
+        void* back = FindControl(root, L"ModTenBackBtn", kButtonControlKind);
+        void* buy = FindControl(root, L"BuyBtn", kButtonControlKind);
+        void* cancel = FindControl(root, L"CanceleBuyBtn", kButtonControlKind);
+        if (!cancel) cancel = FindControl(root, L"CanceleBtn", kButtonControlKind);
+        if (config_.blocked) {
+            if (!Drawn(tenBtn) || !Drawn(buy) || !Usable(cancel)) return kWaitingForDialog;
+            const Result frame = CaptureStep(L"blocked", kWaitingForDialog);
+            if (frame != kComplete) return frame;
+            if (Usable(tenBtn) || Usable(buy) || snap.busy || snap.armed || snap.draw_sequence) return kMachineControlMismatch;
+            auto cancelAction = IsActivityMode() ? activityBuyAction_ : buyAction_;
+            cancelAction(dialog, kButtonEvent, static_cast<uint8_t*>(cancel) + kControlName, cancel);
+            return kComplete;
+        }
         const Result chk = WaitOrValidateControl(
             "ModCapsuleTenBtn", root, tenBtn, L"ModCapsuleTenBtn",
             kButtonControlKind, kWaitingForDialog, kMachineControlMismatch);
@@ -874,6 +910,9 @@ private:
 
         UiCallbackFn cb = IsActivityMode() ? activityBuyAction_ : buyAction_;
         if (!multipullArmClicked_) {
+            if (!Usable(buy) || !Usable(cancel) || Drawn(back)) return kMachineControlMismatch;
+            const Result frame = CaptureStep(checkedBack_ ? L"returned" : L"purchase", kDialogReady);
+            if (frame != kComplete) return frame;
             multipullBaselineSeq_ = snap.draw_sequence;
             multipullArmClicked_ = true;
             cb(dialog, kButtonEvent, static_cast<uint8_t*>(tenBtn) + kControlName, tenBtn);
@@ -881,6 +920,29 @@ private:
         }
         if (!snap.armed && !multipullConfirmClicked_)
             return kMultipullArming;
+        if (Drawn(buy) || Drawn(cancel) || !Usable(back) || !Usable(tenBtn)) return kMachineControlMismatch;
+        if (!checkedBack_) {
+            // A stale release on the former single-purchase control cannot
+            // start a second transaction, even when delivered directly.
+            cb(dialog, kButtonEvent, static_cast<uint8_t*>(buy) + kControlName, buy);
+            cb(dialog, kButtonEvent, static_cast<uint8_t*>(cancel) + kControlName, cancel);
+            if (!QueryMultipullSnapshot(&snap) || !snap.armed || !snap.dialog_attached ||
+                snap.busy || snap.draw_sequence != multipullBaselineSeq_) return kMachineControlMismatch;
+            cb(dialog, kButtonEvent, static_cast<uint8_t*>(back) + kControlName, back);
+            if (!QueryMultipullSnapshot(&snap) || snap.armed || !snap.dialog_attached ||
+                !Usable(buy) || !Usable(cancel)) return kMachineControlMismatch;
+            checkedBack_ = true;
+            multipullArmClicked_ = false;
+            return kMultipullArming;
+        }
+        const Result frame = CaptureStep(L"confirm", kMultipullArming);
+        if (frame != kComplete) return frame;
+        if (config_.preview) {
+            cb(dialog, kButtonEvent, static_cast<uint8_t*>(back) + kControlName, back);
+            if (!Usable(cancel)) return kMachineControlMismatch;
+            cb(dialog, kButtonEvent, static_cast<uint8_t*>(cancel) + kControlName, cancel);
+            return kComplete;
+        }
         const int extState = QueryGiftExtensionState();
         if (extState != 1)
             return kMultipullArming;
@@ -901,6 +963,10 @@ private:
             }
             return kMultipullRejected;
         }
+        if (after.busy) {
+            if (Usable(back) || Usable(tenBtn) || Usable(buy) || Usable(cancel)) return kMachineControlMismatch;
+            cb(dialog, kButtonEvent, static_cast<uint8_t*>(tenBtn) + kControlName, tenBtn);
+        }
         multipullConfirmClicked_ = true;
         return kMultipullSubmitting;
     }
@@ -913,7 +979,7 @@ private:
         if (!multipullCloseClicked_) {
             if (snap.draw_sequence <= multipullBaselineSeq_ || !snap.draw_completed)
                 return kMultipullWaitingResults;
-            if (snap.last_result_code != 0 || snap.last_count != 10 ||
+            if (snap.last_result_code != 0 || snap.last_count != config_.expected_count ||
                 snap.last_draw_machine_id != ExpectedMultipullMachine()) {
                 if (context) {
                     char msg[256]{};
@@ -926,6 +992,26 @@ private:
             }
             if (!snap.results_visible)
                 return kMultipullWaitingResults;
+            if (snap.draw_sequence != multipullBaselineSeq_ + 1 ||
+                (config_.expected_price && snap.last_total_cost != snap.last_count * config_.expected_price))
+                return kMultipullRejected;
+            if (Drawn(FindNamedChild(machine, L"frame")) || Drawn(FindNamedChild(machine, L"itemframe")) ||
+                Usable(FindControl(machineRoot, L"CapsuleDropBtn", 4)))
+                return kResultControlMismatch;
+            for (unsigned i = 0; i < 10; ++i) {
+                wchar_t key[32]{};
+                swprintf_s(key, L"ModTenResRow%u", i);
+                if (Drawn(FindControl(machineRoot, key, 4)) != (i < snap.last_count)) return kResultControlMismatch;
+                swprintf_s(key, L"ModTenFrame%u", i);
+                if (Drawn(FindControl(machineRoot, key, 1)) != (i < snap.last_count)) return kResultControlMismatch;
+                swprintf_s(key, L"ModTenUnit%u", i);
+                if (Drawn(FindControl(machineRoot, key, 1)) != (i < snap.last_count)) return kResultControlMismatch;
+            }
+            if (config_.repeat && !repeated_ &&
+                (!Usable(FindControl(machineRoot, L"ModTenResAgainBtn", 4)) || QueryGiftExtensionState() != 1))
+                return kMultipullWaitingResults;
+            const Result frame = CaptureStep(repeated_ ? L"repeat" : L"results", kMultipullWaitingResults);
+            if (frame != kComplete) return frame;
             if (context) {
                 char msg[256]{};
                 sprintf_s(msg, "multipull succeeded seq=%u machine=%u count=%u cost=%u remGP=%u remCoin=%u bonusGP=%u",
@@ -940,12 +1026,24 @@ private:
                 kButtonControlKind, kMultipullWaitingResults, kResultControlMismatch);
             if (chk != kComplete)
                 return chk;
+            if (config_.repeat && !repeated_) {
+                void* again = FindControl(machineRoot, L"ModTenResAgainBtn", kButtonControlKind);
+                if (!Usable(again)) return kResultControlMismatch;
+                repeated_ = true;
+                multipullBaselineSeq_ = snap.draw_sequence;
+                machineCallback_(machine, kButtonEvent, static_cast<uint8_t*>(again) + kControlName, again);
+                return kMultipullWaitingResults;
+            }
             multipullCloseClicked_ = true;
             machineCallback_(machine, kButtonEvent, static_cast<uint8_t*>(closeBtn) + kControlName, closeBtn);
             return kMultipullClosingResults;
         }
         if (snap.results_visible)
             return kMultipullClosingResults;
+        if (!Usable(FindControl(machineRoot, L"CapsuleDropBtn", 4)) ||
+            Drawn(FindControl(machineRoot, L"ModTenResPanel", 1))) return kResultControlMismatch;
+        const Result frame = CaptureStep(L"closed", kMultipullClosingResults);
+        if (frame != kComplete) return frame;
         if (context)
             context->Observe("multipull results panel closed cleanly");
         return kComplete;
@@ -1201,6 +1299,7 @@ private:
     bool drawAttempted_ = false;
     bool resultCloseAttempted_ = false;
     bool multipullArmClicked_ = false;
+    bool checkedBack_ = false, repeated_ = false;
     bool multipullConfirmClicked_ = false;
     bool multipullCloseClicked_ = false;
     uint32_t multipullBaselineSeq_ = 0;

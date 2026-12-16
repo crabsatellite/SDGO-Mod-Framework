@@ -1,4 +1,5 @@
 #include "transport.h"
+#include "sdgo/capsule_multipull_protocol.h"
 
 #include <array>
 #include <cstddef>
@@ -361,7 +362,10 @@ bool Transport::SendAt(
     if (!EncodeRequest(request, &packet)) return false;
     pending_ = request;
     has_pending_ = true;
-    deadline_ = now_millis + kRequestTimeoutMillis;
+    // A single atomic collection draw can run ten native selections. Keep
+    // matching its receipt after the ordinary ten-second request deadline.
+    const bool tenPull = static_cast<std::uint16_t>(request.command) == sdgo::capsule_multipull::kCommandDraw;
+    deadline_ = now_millis + (tenPull ? 130000 : kRequestTimeoutMillis);
     if (!SendBytes(packet.data(), packet.size())) {
         const auto next = IsMutation(request.command)
                               ? ConnectionState::uncertain

@@ -455,6 +455,32 @@ inline std::uint8_t BuildCapabilityMask(
     return mask;
 }
 
+// Use the same local day/Monday boundaries as the native collection draw.
+// The early check avoids debiting and evaluating a partial batch for a known
+// shortage. Draw still locks and enforces the quota on each award.
+inline bool ReadQuota(MultipullSession& session, std::uint32_t actor,
+                      std::uint32_t machine, std::uint16_t* hint) {
+    ResultSets sets;
+    const std::wstring sql =
+        L"SET NOCOUNT ON; DECLARE @period varchar(4),@limit int=0,@d date; "
+        L"SELECT @period=LimitPeriod,@limit=DrawLimit,"
+        L"@d=CONVERT(date,DATEADD(minute,UtcOffsetMinutes,GETUTCDATE())) "
+        L"FROM sdgo_collection_capsule.State WHERE Singleton=1 AND SchemaVersion=3 "
+        L"AND Enabled=1 AND MachineID=" + Num(machine) + L"; "
+        L"IF @period='week' SET @d=DATEADD(day,-(DATEDIFF(day,CONVERT(date,'19000101'),@d)%7),@d); "
+        L"SELECT CASE WHEN @period IN ('day','week') THEN @limit ELSE 0 END, "
+        L"ISNULL((SELECT DrawCount FROM sdgo_collection_capsule.DrawQuota "
+        L"WHERE AccountNumber=" + Num(actor) + L" AND MachineID=" + Num(machine) +
+        L" AND PeriodKind=@period AND PeriodStart=@d),0);";
+    std::int64_t limit = 0, used = 0;
+    if (!session.Query(sql, &sets) || sets.size() != 1 || sets[0].size() != 1 ||
+        sets[0][0].size() < 2 || !ParseI64(sets[0][0][0], &limit) ||
+        !ParseI64(sets[0][0][1], &used) || limit < 0 || used < 0 ||
+        limit > 100000 || used > INT32_MAX) return false;
+    *hint = QuotaHint(static_cast<std::uint32_t>(limit), static_cast<std::uint32_t>(used));
+    return true;
+}
+
 inline DrawReply MakeErrorReply(
     const DrawRequest& req,
     MultipullResult code) noexcept {
@@ -709,6 +735,12 @@ inline DrawReply ExecuteDrawTransaction(
 
     std::uint32_t remainingGp = kUnknownBalance;
     std::uint32_t remainingCoin = kUnknownBalance;
+
+    if (isCollection) {
+        std::uint16_t hint = 0;
+        if (!ReadQuota(session, account, req.machine_id, &hint)) return failDb("collection_quota");
+        if (!AllowsCount(hint, req.count)) return MakeErrorReply(req, MultipullResult::quota_exceeded);
+    }
 
     // Deduct totalCost once inside the shared SQL transaction.
     if (dbType == 0) {

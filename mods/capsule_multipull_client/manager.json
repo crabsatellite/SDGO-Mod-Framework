@@ -2,19 +2,19 @@
   "schema_version": 1,
   "distribution": "public",
   "id": "capsule_multipull_client",
-  "title": "扭蛋一键十连抽 · 客户端",
+  "title": "扭蛋连抽 · 客户端",
   "category": "gameplay",
   "hosts": [
     "client"
   ],
   "presentation": "configurable",
-  "description": "在扭蛋购买确认窗口加入「十连抽取」按钮，支持活动/收藏扭蛋、普通 GP 扭蛋与代币扭蛋一次性连续抽取 10 次并展示 10 项清单（需配套服务端启用）。",
-  "mechanism": "在原生扭蛋购买确认窗口挂载两步确认的「十连抽取」按钮，经已鉴权扩展通道向服务端发起单事务十连抽，即时更新本地钱包、同步机库并在窗口内展示 10 格清单面板，支持一键「再来十连」。",
+  "description": "按余额、单价和收藏剩余次数显示可抽数量。查看总价并确认后，每份奖励显示一张卡。",
+  "mechanism": "在原生购买窗口选择连抽。确认时只能提交当前数量或返回，收到结算回执后更新余额并显示每份奖励的去向。",
   "dependencies": {
     "required": [
       {
         "id": "friend_unit_gift_client",
-        "minimum": "0.1.14"
+        "minimum": "0.1.16"
       }
     ]
   },
@@ -23,14 +23,14 @@
     {
       "id": "enabled",
       "key": "Enabled",
-      "label": "启用扭蛋一键十连抽",
+      "label": "启用扭蛋连抽",
       "type": "boolean",
       "default": true,
       "file": "mod.ini",
       "section": "settings",
       "audience": "user",
       "activation": "restart_required",
-      "help": "启用后在扭蛋购买确认窗口显示「十连抽取」按钮（需服务端同步开启）。"
+      "help": "在普通、代币、活动和收藏扭蛋的购买窗口显示连抽按钮。需要服务端支持。"
     }
   ]
 }

@@ -2,13 +2,13 @@
   "schema_version": 1,
   "distribution": "public",
   "id": "capsule_multipull_server",
-  "title": "扭蛋一键十连抽 · World 服务端",
+  "title": "扭蛋连抽 · World 服务端",
   "category": "gameplay",
   "hosts": [
     "world"
   ],
   "presentation": "configurable",
-  "description": "在 WorldServer 单事务内对活动扭蛋、收藏扭蛋、普通 GP 扭蛋与代币扭蛋提供原子十连抽支持，按请求 GUID 幂等去重并一次性结算余额。",
+  "description": "按实时价格、余额和收藏限额结算每批 1–10 次抽取，并按请求编号保存回执。",
   "mechanism": "通过 friend_unit_gift_server 扩展通道（0x1040..0x1041）接收已鉴权账号请求，核验实时价格与货币类型后借用原生 OLE DB 会话开启单事务扣款并循环调用原生发奖过程，任何一步失败整批回滚。",
   "dependencies": {
     "required": [
@@ -23,50 +23,50 @@
     {
       "id": "enabled",
       "key": "Enabled",
-      "label": "启用服务端十连抽",
+      "label": "启用服务端连抽",
       "type": "boolean",
       "default": true,
       "file": "mod.ini",
       "section": "settings",
       "audience": "user",
       "activation": "restart_required",
-      "help": "关闭后拒绝来自客户端的十连抽扩展请求。"
+      "help": "关闭后拒绝来自客户端的连抽扩展请求。"
     },
     {
       "id": "allow_activity",
       "key": "AllowActivity",
-      "label": "允许活动 / 收藏扭蛋十连",
+      "label": "允许活动 / 收藏扭蛋连抽",
       "type": "boolean",
       "default": true,
       "file": "mod.ini",
       "section": "settings",
       "audience": "user",
       "activation": "restart_required",
-      "help": "允许通过十连抽扩展执行活动扭蛋与收藏扭蛋（全奖写入保管库，收藏池同事务十连不重复）。"
+      "help": "允许通过连抽扩展执行活动扭蛋与收藏扭蛋（全奖写入保管库，收藏池同事务连抽不重复）。"
     },
     {
       "id": "allow_ordinary",
       "key": "AllowOrdinary",
-      "label": "允许普通 GP 扭蛋十连",
+      "label": "允许普通 GP 扭蛋连抽",
       "type": "boolean",
       "default": true,
       "file": "mod.ini",
       "section": "settings",
       "audience": "user",
       "activation": "restart_required",
-      "help": "允许对普通 GP 扭蛋机执行原子十连抽（需机库至少有 10 个空余格位）。"
+      "help": "允许对普通 GP 扭蛋机执行原子连抽（需机库有足够的空余格位）。"
     },
     {
       "id": "allow_coin",
       "key": "AllowCoin",
-      "label": "允许普通代币扭蛋十连",
+      "label": "允许普通代币扭蛋连抽",
       "type": "boolean",
       "default": true,
       "file": "mod.ini",
       "section": "settings",
       "audience": "user",
       "activation": "restart_required",
-      "help": "允许对普通代币扭蛋机执行原子十连抽（需机库至少有 10 个空余格位）。"
+      "help": "允许对普通代币扭蛋机执行原子连抽（需机库有足够的空余格位）。"
     },
     {
       "id": "max_pull_count",
@@ -80,7 +80,7 @@
       "section": "settings",
       "audience": "user",
       "activation": "restart_required",
-      "help": "服务端允许的单次连续抽取最大次数，客户端默认执行十连（10 次）。"
+      "help": "服务端允许的单次连续抽取最大次数，客户端根据余额和剩余次数自动缩减数量。"
     },
     {
       "id": "max_dropbox_pending",
@@ -94,7 +94,7 @@
       "section": "settings",
       "audience": "user",
       "activation": "restart_required",
-      "help": "账号保管库待领取物品达到或超过该阈值时拒绝活动／收藏十连，避免堆积过多记录。"
+      "help": "账号保管库待领取物品达到或超过该阈值时拒绝活动／收藏连抽，避免堆积过多记录。"
     }
   ]
 }

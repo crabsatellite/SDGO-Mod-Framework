@@ -139,6 +139,11 @@ class ReleaseGateTests(unittest.TestCase):
                     if subcmd == 'prepare':
                         run_dir.mkdir(parents=True, exist_ok=True)
                         (run_dir / 'receipts').mkdir(parents=True, exist_ok=True)
+                        if '--capture-native-frames' in cmd:
+                            visual = run_dir / 'client' / 'sdgo' / 'gametest'
+                            visual.mkdir(parents=True, exist_ok=True)
+                            for frame in ('purchase', 'confirm', 'results', 'closed'):
+                                (visual / f'capsule-{frame}.bmp').write_bytes(b'BM' + bytes(52))
                         (run_dir / 'run.json').write_text(json.dumps({'run_id': f'run-{len(fake_calls)}'}), encoding='utf-8')
                     elif subcmd == 'run':
                         (run_dir / 'receipts' / 'report.json').write_text(

@@ -20,7 +20,7 @@ MODES = (
     'multipull_activity',
 )
 COIN_MODES = ('coin', 'multipull_coin')
-ALLOWED_KEYS = frozenset({'schema', 'mode', 'machine_id', 'coin_machine_id', 'expected_price'})
+ALLOWED_KEYS = frozenset({'schema', 'mode', 'machine_id', 'coin_machine_id', 'expected_price', 'exercise', 'expected_count'})
 FORBIDDEN_PLAN_KEYS = (
     'collection_draw',
     'bootstrap_only',
@@ -76,6 +76,14 @@ def _canonical_spec(value: dict) -> dict:
     expected_price = value.get('expected_price', 0)
     if type(expected_price) is not int or not 0 <= expected_price <= 0x7FFFFFFF:
         raise ValueError('capsule draw expected_price must be a non-negative 32-bit integer')
+    if 'exercise' in value:
+        if not mode.startswith('multipull_') or value['exercise'] not in ('repeat', 'blocked', 'preview'):
+            raise ValueError('only multipull supports repeat, blocked or preview exercises')
+        result['exercise'] = value['exercise']
+    if 'expected_count' in value:
+        if not mode.startswith('multipull_') or type(value['expected_count']) is not int or not 1 <= value['expected_count'] <= 10:
+            raise ValueError('expected_count requires a multipull of 1 to 10')
+        result['expected_count'] = value['expected_count']
     result['expected_price'] = expected_price
     return result
 
@@ -110,6 +118,10 @@ def encoded(value: dict) -> bytes:
         f"expected_price={canonical['expected_price']}",
         '',
     ]
+    if 'expected_count' in canonical:
+        lines.insert(-1, 'expected_count=' + str(canonical['expected_count']))
+    if 'exercise' in canonical:
+        lines.insert(-1, 'exercise=' + canonical['exercise'])
     return '\n'.join(lines).encode('utf-8')
 
 
@@ -180,6 +192,10 @@ def parse_ini(path: Path) -> dict:
         raise ValueError('invalid capsule draw INI sections')
     sec = parser['capsule']
     expected_keys = {'schema', 'mode', 'machine_id', 'coin_machine_id', 'expected_price'}
+    if 'expected_count' in sec:
+        expected_keys.add('expected_count')
+    if 'exercise' in sec:
+        expected_keys.add('exercise')
     if set(sec) != expected_keys:
         raise ValueError('invalid capsule draw INI keys')
     raw = {
@@ -188,6 +204,10 @@ def parse_ini(path: Path) -> dict:
         'machine_id': int(sec['machine_id']),
         'expected_price': int(sec['expected_price']),
     }
+    if 'expected_count' in sec:
+        raw['expected_count'] = int(sec['expected_count'])
+    if 'exercise' in sec:
+        raw['exercise'] = sec['exercise']
     coin_id = int(sec['coin_machine_id'])
     if coin_id:
         raw['coin_machine_id'] = coin_id

@@ -1,4 +1,5 @@
 #include "multipull_ui.h"
+#include "sdgo/localization.h"
 
 #include <algorithm>
 #include <cmath>
@@ -51,27 +52,6 @@ bool HasThreeSkins(void* btn) noexcept {
     }
     for (std::size_t i = 0; i < 3; ++i) {
         if (!first[i]) return false;
-    }
-    return true;
-}
-
-bool MoveControlHorizontal(void* control, int x, int width) noexcept {
-    if (!control || width < 24) return false;
-    const float sy = Read<float>(control, 0x14C);
-    const int sh = Read<int>(control, 0x158);
-    if (!std::isfinite(sy) || sh <= 0) return false;
-    Write<float>(control, 0x148, static_cast<float>(x));
-    Write<int>(control, 0x154, width);
-    RECT rect{};
-    rect.left = x;
-    rect.top = static_cast<LONG>(sy);
-    rect.right = x + width;
-    rect.bottom = static_cast<LONG>(sy) + sh;
-    Write<RECT>(control, 0x138, rect);
-    auto** texts = Read<std::uint8_t**>(control, 0x190);
-    auto** textsEnd = Read<std::uint8_t**>(control, 0x194);
-    if (texts && textsEnd && texts < textsEnd && *texts) {
-        Write<int>(*texts, 0x50, std::max(1, width - 4));
     }
     return true;
 }
@@ -170,7 +150,12 @@ bool ReadGridUnitName(const UiBindings& ui, std::uint32_t unit_number, wchar_t o
 
 bool UiBindings::Bind(const SdgoApi* api, SdgoMod* mod) noexcept {
     if (!api || !mod || !api->Symbol) return false;
-    return BindSym(api, mod, add_button, "friend_unit_gift.ui_add_button") &&
+    return BindSym(api, mod, set_number, "friend_unit_gift.ui_set_number") &&
+           BindSym(api, mod, view_vtable, "capsule_multipull.view_vtable") &&
+           BindSym(api, mod, add_icon, "friend_unit_gift.ui_add_icon") &&
+           BindSym(api, mod, clear_skins, "friend_unit_gift.ui_clear_skins") &&
+           BindSym(api, mod, refresh, "friend_unit_gift.ui_refresh_geometry") &&
+           BindSym(api, mod, add_button, "friend_unit_gift.ui_add_button") &&
            BindSym(api, mod, find_control, "friend_unit_gift.ui_find_control") &&
            BindSym(api, mod, text_item, "friend_unit_gift.ui_text_item") &&
            BindSym(api, mod, add_skin, "friend_unit_gift.ui_add_skin") &&
@@ -261,7 +246,8 @@ void* UiBindings::CreateClonedButton(
             if (Read<void*>(existing) == button_vtable &&
                 ChildOf(existing, container) &&
                 HasThreeSkins(existing)) {
-                MoveControlHorizontal(existing, x, width);
+                native_ui::Place(existing, refresh, x, y, width, height);
+                native_ui::FitSkins(existing);
                 SetControlText(existing, caption);
                 return existing;
             }
@@ -277,11 +263,35 @@ void* UiBindings::CreateClonedButton(
         Write<std::uint8_t>(btn, 0x167, 0);
         Write<std::uint8_t>(btn, 0x168, 0);
         if (!CopySkinsFromButton(*this, btn, skin_source, false)) return nullptr;
+        native_ui::Place(btn, refresh, x, y, width, height);
+        if (!native_ui::FitSkins(btn)) return nullptr;
         SetControlText(btn, caption);
         return btn;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return nullptr;
     }
+}
+
+void* UiBindings::Icon(void* root, const wchar_t* name, int x, int y, int w, int h) const {
+    void* icon = FindNamed(root, name, 1);
+    if (!icon) {
+        const auto key = View(name);
+        add_icon(root, &key, x, y, w, h);
+        icon = FindNamed(root, name, 1);
+    }
+    if (!ChildOf(icon, root)) return nullptr;
+    SetControlState(icon, false, false);
+    Write<std::uint8_t>(icon, 0x168, 0);
+    native_ui::Place(icon, refresh, x, y, w, h);
+    return icon;
+}
+
+bool UiBindings::SetIcon(void* icon, const wchar_t* path, bool preserveAspect) const {
+    clear_skins(icon);
+    if (!path || !*path) return false;
+    const auto skin = View(path);
+    add_skin(icon, &skin, 0, 0, 0);
+    return native_ui::FitSkins(icon, preserveAspect);
 }
 
 void* UiBindings::CreatePanelControl(
@@ -315,6 +325,7 @@ void* UiBindings::CreatePanelControl(
                 CopySkinsFromButton(*this, ctrl, single_skin_source, true);
             }
         }
+        native_ui::Place(ctrl, refresh, x, y, width, height);
         SetControlText(ctrl, caption, text_color, align);
         return ctrl;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -347,7 +358,6 @@ void UiBindings::SetControlText(
                 ? (end - begin) / sizeof(void*)
                 : 0;
         if (layers && *first) {
-            color = Read<std::uint32_t>(*first, 0x58);
             shadow = Read<std::uint32_t>(*first, 0x5C);
             font = Read<std::uint32_t>(*first, 0x6C);
         }
@@ -357,9 +367,9 @@ void UiBindings::SetControlText(
                       color, shadow, 0, font, align);
         }
         const auto native = View(value);
-        text_item(control, 0, &native, 4, 2,
+        text_item(control, 0, &native, 4, std::max(0, (Read<int>(control, 0x158) - 13) / 2),
                   std::max(1, Read<int>(control, 0x154) - 8),
-                  std::max(12, Read<int>(control, 0x158) - 4),
+                  14,
                   color, shadow, 0, font, align);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
@@ -368,13 +378,7 @@ void UiBindings::SetControlText(
 void UiBindings::SetControlState(void* control, bool visible, bool enabled) const noexcept {
     if (!control) return;
     __try {
-        Write<std::uint8_t>(control, 0x162, visible ? 1 : 0);
-        Write<std::uint8_t>(control, 0x167, enabled ? 1 : 0);
-        if (!enabled && Read<void*>(control) == button_vtable) {
-            Write<std::uint16_t>(control, 0x21C, 0);
-            Write<std::uint8_t>(control, 0x164, 0);
-            Write<std::uint32_t>(control, 0x18C, 0);
-        }
+        native_ui::SetState(control, visible, enabled, button_vtable);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
@@ -385,6 +389,9 @@ std::wstring UiBindings::ResolveDisplayName(
     std::uint8_t fallback_len) const {
     wchar_t gridBuf[51]{};
     if (ReadGridUnitName(*this, unit_number, gridBuf)) {
+        std::wstring translated;
+        if (localization::TryLookup(localization::Kind::UnitName, unit_number, gridBuf, &translated))
+            return translated;
         return std::wstring(gridBuf);
     }
     if (fallback_utf16 && fallback_len) {
@@ -434,13 +441,23 @@ bool BuyDialogUi::Attach(
         if (!ComputeThreeButtonPlacement(dw, bx, by, bw, bh, cx, cw, &row)) {
             return false;
         }
-        MoveControlHorizontal(buy, row.buy_x, row.buy_w);
-        MoveControlHorizontal(cancel, row.cancel_x, row.cancel_w);
+
         void* tenBtn = ui.CreateClonedButton(
             root, L"ModCapsuleTenBtn", row.ten_x, row.y, row.ten_w, row.height,
-            buy, L"十连抽取");
+            buy, L"连抽");
         if (!tenBtn) return false;
 
+        back_btn_ = ui.CreateClonedButton(
+            root, L"ModTenBackBtn", row.cancel_x, row.y, row.cancel_w, row.height,
+            cancel, L"返回");
+        if (!back_btn_) return false;
+        row_ = row;
+        original_buy_x_ = bx;
+        original_buy_w_ = bw;
+        original_cancel_x_ = cx;
+        original_cancel_w_ = cw;
+        notice_ = ui.CreatePanelControl(root, L"ModTenNotice", 12, by - 21, dw - 24, 18,
+                                        nullptr, 0xFFFFD680u, 2, L"");
         ui_ = &ui;
         dialog_ = dialog;
         dialog_vtable_ = vtable;
@@ -471,6 +488,8 @@ void BuyDialogUi::Detach() noexcept {
     buy_btn_ = nullptr;
     cancel_btn_ = nullptr;
     ten_btn_ = nullptr;
+    back_btn_ = nullptr;
+    notice_ = nullptr;
     wealth_static_ = nullptr;
     cost_static_ = nullptr;
     remainder_static_ = nullptr;
@@ -497,7 +516,42 @@ bool BuyDialogUi::ValidLive() const noexcept {
 void BuyDialogUi::UpdateAvailable(bool allowed) noexcept {
     allowed_ = allowed;
     if (!ui_ || !ten_btn_) return;
-    ui_->SetControlState(ten_btn_, allowed && target_.valid, allowed && target_.valid);
+    const bool show = allowed && target_.valid;
+    ui_->SetControlState(buy_btn_, true, true);
+    ui_->SetControlState(cancel_btn_, true, true);
+    ui_->SetControlState(back_btn_, false, false);
+    auto place = [&](void* button, int x, int width) {
+        native_ui::Place(button, ui_->refresh, x, row_.y, width, row_.height);
+        native_ui::FitSkins(button);
+        auto** first = Read<void**>(button, 0x190);
+        auto** end = Read<void**>(button, 0x194);
+        if (first && end && end > first && end - first <= 8) {
+            for (auto** t = first; t < end; ++t) {
+                if (!*t) continue;
+                Write<float>(*t, 0x48, 2.f);
+                Write<int>(*t, 0x50, width - 4);
+            }
+        }
+    };
+    place(buy_btn_, show ? row_.buy_x : original_buy_x_, show ? row_.buy_w : original_buy_w_);
+    place(cancel_btn_, show ? row_.cancel_x : original_cancel_x_, show ? row_.cancel_w : original_cancel_w_);
+    native_ui::Place(ten_btn_, ui_->refresh, row_.ten_x, row_.y, row_.ten_w, row_.height);
+    ui_->SetControlText(ten_btn_, L"连抽");
+    if (show) {
+        ui_->SetControlText(buy_btn_, L"购买", 0xFF8FDCFFu, 2);
+        ui_->SetControlText(cancel_btn_, L"取消", 0xFF8FDCFFu, 2);
+    }
+    ui_->SetControlState(ten_btn_, show, show);
+    ui_->SetControlState(notice_, false, false);
+}
+
+void BuyDialogUi::SetCount(std::uint8_t count, std::wstring_view reason) noexcept {
+    if (!allowed_ || !ui_) return;
+    if (count) ui_->SetControlText(ten_btn_, L"连抽" + std::to_wstring(count) + L"次");
+    else ui_->SetControlText(ten_btn_, reason, 0xFFABBDCBu, 2);
+    ui_->SetControlState(ten_btn_, true, count != 0);
+    if (!count && reason != L"查询次数中")
+        ui_->SetControlState(buy_btn_, true, false);
 }
 
 void BuyDialogUi::ApplyArmedPreview(
@@ -506,31 +560,39 @@ void BuyDialogUi::ApplyArmedPreview(
     bool armed,
     bool busy) noexcept {
     if (!ui_ || !ten_btn_) return;
+    ui_->SetControlState(notice_, false, false);
+    const bool selecting = armed || busy;
+    const int center = row_.ten_x + row_.ten_w / 2;
+    native_ui::Place(ten_btn_, ui_->refresh, busy || !armed ? row_.ten_x : center - row_.ten_w - 6,
+                     row_.y, row_.ten_w, row_.height);
+    native_ui::Place(back_btn_, ui_->refresh, center + 6, row_.y, row_.ten_w, row_.height);
+    ui_->SetControlState(buy_btn_, !selecting, !selecting);
+    ui_->SetControlState(cancel_btn_, !selecting, !selecting);
+    ui_->SetControlState(back_btn_, armed && !busy, armed && !busy);
     if (busy) {
         ui_->SetControlText(ten_btn_, L"抽取中...");
         ui_->SetControlState(ten_btn_, true, false);
-        if (buy_btn_) ui_->SetControlState(buy_btn_, true, false);
         return;
     }
-    if (buy_btn_) ui_->SetControlState(buy_btn_, true, true);
     if (!allowed_ || !target_.valid) {
         ui_->SetControlState(ten_btn_, false, false);
         return;
     }
+    const std::wstring currency = target_.currency_type == CurrencyType::coin ? L"代币" : L"G币";
     if (wealth_static_) {
-        ui_->SetControlText(wealth_static_, std::to_wstring(wallet_balance), 0xFFFFFFFFu, 3);
+        ui_->SetControlText(wealth_static_, std::to_wstring(wallet_balance) + currency, 0xFFFFFFFFu, 3);
     }
     if (!armed) {
-        ui_->SetControlText(ten_btn_, L"十连抽取");
+        ui_->SetControlText(ten_btn_, L"连抽");
         ui_->SetControlState(ten_btn_, true, true);
         if (cost_static_) {
-            ui_->SetControlText(cost_static_, std::to_wstring(target_.unit_price), 0xFFFFFFFFu, 3);
+            ui_->SetControlText(cost_static_, std::to_wstring(target_.unit_price) + currency, 0xFFFFFFFFu, 3);
         }
         if (remainder_static_) {
             if (wallet_balance >= target_.unit_price) {
                 ui_->SetControlText(
                     remainder_static_,
-                    std::to_wstring(wallet_balance - target_.unit_price),
+                    std::to_wstring(wallet_balance - target_.unit_price) + currency,
                     0xFFFFFFFFu, 3);
                 ui_->SetControlState(remainder_static_, true, true);
             } else {
@@ -546,14 +608,14 @@ void BuyDialogUi::ApplyArmedPreview(
                                 &totalCost, &sufficient, &remainder)) {
         return;
     }
-    ui_->SetControlText(ten_btn_, sufficient ? L"确认十连" : L"余额不足");
-    ui_->SetControlState(ten_btn_, true, true);
+    ui_->SetControlText(ten_btn_, sufficient ? L"确认抽" + std::to_wstring(pull_count) + L"次" : L"余额不足");
+    ui_->SetControlState(ten_btn_, true, sufficient);
     if (cost_static_) {
-        ui_->SetControlText(cost_static_, std::to_wstring(totalCost), 0xFFFFFFFFu, 3);
+        ui_->SetControlText(cost_static_, std::to_wstring(totalCost) + currency, 0xFFFFFFFFu, 3);
     }
     if (remainder_static_) {
         if (sufficient) {
-            ui_->SetControlText(remainder_static_, std::to_wstring(remainder), 0xFFFFFFFFu, 3);
+            ui_->SetControlText(remainder_static_, std::to_wstring(remainder) + currency, 0xFFFFFFFFu, 3);
             ui_->SetControlState(remainder_static_, true, true);
         } else {
             ui_->SetControlState(remainder_static_, false, false);
@@ -563,15 +625,11 @@ void BuyDialogUi::ApplyArmedPreview(
 
 void BuyDialogUi::ShowErrorBanner(std::wstring_view message) noexcept {
     if (!ui_) return;
-    if (remainder_static_) {
-        ui_->SetControlText(remainder_static_, message, 0xFFFF6E6Eu, 3);
-        ui_->SetControlState(remainder_static_, true, true);
+    UpdateAvailable(allowed_);
+    if (notice_) {
+        ui_->SetControlText(notice_, message, 0xFFFFB36Bu, 2);
+        ui_->SetControlState(notice_, true, false);
     }
-    if (ten_btn_) {
-        ui_->SetControlText(ten_btn_, L"十连抽取");
-        ui_->SetControlState(ten_btn_, allowed_, allowed_);
-    }
-    if (buy_btn_) ui_->SetControlState(buy_btn_, true, true);
 }
 
 bool ResultsPanelUi::AttachOnMachine(const UiBindings& ui, void* machine_service) {
@@ -579,42 +637,55 @@ bool ResultsPanelUi::AttachOnMachine(const UiBindings& ui, void* machine_service
     __try {
         void* root = Read<void*>(machine_service, 0x60);
         if (!root) return false;
-        if (service_ == machine_service && root_ == root && panel_) return true;
+        if (service_ == machine_service && root_ == root &&
+            ui.FindNamed(root, L"ModTenResPanel", 1) == panel_ && panel_) return true;
         Detach();
-        void* skinSrc = FindBuySkinSourceOnMachineRoot(ui, root);
-        if (!skinSrc) return false;
-        const int rw = std::max(640, Read<int>(root, 0x154));
-        const int rh = std::max(480, Read<int>(root, 0x158));
-        const int pw = 540;
-        const int ph = 390;
-        const int px = (rw - pw) / 2;
-        const int py = std::max(40, (rh - ph) / 2);
-
-        void* panel = ui.CreatePanelControl(
-            root, L"ModTenResPanel", px, py, pw, ph, skinSrc, 0xFFFFFFFFu, 0, L"");
-        void* title = ui.CreatePanelControl(
-            root, L"ModTenResTitle", px + 18, py + 12, pw - 36, 26, nullptr, 0xFFFFE270u, 2, L"");
-        void* summary = ui.CreatePanelControl(
-            root, L"ModTenResSummary", px + 18, py + 40, pw - 36, 22, nullptr, 0xFFB8E2FFu, 2, L"");
-        void* status = ui.CreatePanelControl(
-            root, L"ModTenResStatus", px + 18, py + 64, pw - 36, 20, nullptr, 0xFFFF8C8Cu, 2, L"");
-        if (!panel || !title || !summary || !status) return false;
-
-        std::array<void*, kMaxPullCount> rows{};
-        for (std::size_t i = 0; i < kMaxPullCount; ++i) {
-            wchar_t rowName[32]{};
-            swprintf(rowName, 32, L"ModTenResRow%u", static_cast<unsigned>(i));
-            rows[i] = ui.CreatePanelControl(
-                root, rowName, px + 26, py + 90 + static_cast<int>(i) * 24,
-                pw - 52, 22, nullptr, 0xFFEDEFF2u, 0, L"");
-            if (!rows[i]) return false;
+        auto* source = FindBuySkinSourceOnMachineRoot(ui, root);
+        if (!source) return false;
+        const int rw = Read<int>(root, 0x154), rh = Read<int>(root, 0x158);
+        if (rw < 560 || rh < 384) return false;
+        const int pw = std::min(626, rw - 16), ph = std::min(420, rh - 8);
+        const int px = (rw - pw) / 2, py = (rh - ph) / 2;
+        const int col = (pw - 36) / 5, stride = (ph - 120) / 2;
+        auto* panel = ui.Icon(root, L"ModTenResPanel", px + 3, py + 3, pw, ph);
+        if (!panel || !ui.SetIcon(panel, L"sprs\\17459.spr", false)) return false;
+        auto* title = ui.CreatePanelControl(root, L"ModTenResTitle", px + 12, py + 10, pw - 24, 20,
+                                            nullptr, 0xFFFFE270u, 2, L"");
+        auto* summary = ui.CreatePanelControl(root, L"ModTenResSummary", px + 12, py + 29, pw - 24, 18,
+                                              nullptr, 0xFFB8E2FFu, 2, L"");
+        auto* status = ui.CreatePanelControl(root, L"ModTenResStatus", px + 12, py + ph - 70, pw - 24, 16,
+                                             nullptr, 0xFFFFB36Bu, 2, L"");
+        if (!title || !summary || !status) return false;
+        for (unsigned i = 0; i < kMaxPullCount; ++i) {
+            const int x = px + (pw - 5 * col) / 2 + (i % 5) * col;
+            const int y = py + 50 + (i / 5) * stride;
+            const int size = std::min(97, stride - 51);
+            const int left = x + (col - size) / 2;
+            wchar_t key[36]{};
+            swprintf_s(key, L"ModTenTile%u", i);
+            tiles_[i] = ui.Icon(root, key, left, y, size, size);
+            if (!tiles_[i] || !ui.SetIcon(tiles_[i], L"sprs\\5597.spr", false)) return false;
+            swprintf_s(key, L"ModTenUnit%u", i);
+            icons_[i] = ui.Icon(root, key, left + 5, y + 5, size - 10, size - 10);
+            swprintf_s(key, L"ModTenFrame%u", i);
+            frames_[i] = ui.Icon(root, key, left - 4, y - 3, size + 8, size + 9);
+            if (!frames_[i] || !ui.SetIcon(frames_[i], L"sprs\\5598.spr", false)) return false;
+            swprintf_s(key, L"ModTenResRow%u", i);
+            rows_[i] = ui.CreatePanelControl(root, key, x, y + size + 4, col, 14,
+                                             nullptr, 0xFFFFFFFFu, 2, L"");
+            swprintf_s(key, L"ModTenLine%u", i);
+            names_second_[i] = ui.CreatePanelControl(root, key, x, y + size + 18, col, 14,
+                                                       nullptr, 0xFFFFFFFFu, 2, L"");
+            swprintf_s(key, L"ModTenDetail%u", i);
+            details_[i] = ui.CreatePanelControl(root, key, x, y + size + 32, col, 14,
+                                                 nullptr, 0xFFB8E2FFu, 2, L"");
+            if (!icons_[i] || !rows_[i] || !names_second_[i] || !details_[i]) return false;
         }
-        void* again = ui.CreateClonedButton(
-            root, L"ModTenResAgainBtn", px + 140, py + ph - 44, 120, 28, skinSrc, L"再来十连");
-        void* close = ui.CreateClonedButton(
-            root, L"ModTenResCloseBtn", px + 280, py + ph - 44, 120, 28, skinSrc, L"关闭");
+        auto* again = ui.CreateClonedButton(root, L"ModTenResAgainBtn", px + pw/2 - 144,
+                                         py + ph - 58, 136, 32, source, L"再抽");
+        auto* close = ui.CreateClonedButton(root, L"ModTenResCloseBtn", px + pw/2 + 8,
+                                         py + ph - 58, 136, 32, source, L"关闭");
         if (!again || !close) return false;
-
         ui_ = &ui;
         service_ = machine_service;
         root_ = root;
@@ -622,7 +693,6 @@ bool ResultsPanelUi::AttachOnMachine(const UiBindings& ui, void* machine_service
         title_ = title;
         summary_ = summary;
         status_ = status;
-        rows_ = rows;
         again_btn_ = again;
         close_btn_ = close;
         return true;
@@ -632,58 +702,132 @@ bool ResultsPanelUi::AttachOnMachine(const UiBindings& ui, void* machine_service
     }
 }
 
-bool ResultsPanelUi::Show(const UiBindings& ui, const DrawReply& reply, bool can_repeat) {
+static bool ReadRewardIcon(const UiBindings& ui, const DrawItem& item, wchar_t (&path)[129]) {
+    // Use the unit portrait when available, otherwise use the category sprite
+    // shared by the game's own item list and storage.
+    const auto unit = item.unit_number ? item.unit_number : item.item_category;
+    const int kind = item.unit_number ? 2 : 34;
+    const int offset = item.unit_number ? 0x12F6 : 114;
+    if (!unit) return false;
+    __try {
+        const std::uint8_t* row = nullptr;
+        auto* grid = ui.grid_data();
+        if (!grid || !ui.grid_find(grid, &row, unit, kind, 1) || !row || Read<std::uint32_t>(row) != unit)
+            return false;
+        for (int i = 0; i < 128; ++i) {
+            path[i] = Read<wchar_t>(row, offset + 2 * i);
+            if (!path[i]) return i != 0;
+        }
+        return false;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
+bool ResultsPanelUi::Show(const UiBindings& ui, const DrawReply& reply, std::uint8_t repeat_count) {
     void* service = ui.ResolveService(L"roommgr", ui.machine_vtable);
     if (!AttachOnMachine(ui, service)) return false;
-
-    const bool isCollection = (reply.flags & kFlagCollection) != 0;
-    const bool isReplay = (reply.flags & kFlagReplay) != 0;
-    std::wstring title = isCollection ? L"收藏扭蛋十连抽结果（已防重）" : L"扭蛋十连抽结果";
-    if (isReplay) title += L" [已同步]";
+    const bool coin = reply.currency_type == CurrencyType::coin;
+    const auto balance = coin ? reply.remaining_coin : reply.remaining_gp;
+    const std::wstring currency = coin ? L" 代币" : L" G币";
+    std::wstring title = (reply.flags & kFlagCollection) ? L"收藏扭蛋" : L"扭蛋";
+    title += L"  ·  抽取" + std::to_wstring(reply.count) + L"次";
+    if (reply.flags & kFlagReplay) title += L"（已同步）";
     ui.SetControlText(title_, title, 0xFFFFE270u, 2);
-
-    const std::wstring currencyUnit = reply.currency_type == CurrencyType::coin ? L"代币" : L"GP";
-    const std::wstring destText =
-        reply.machine_kind == MachineKind::activity ? L"已发至保管库" : L"已发至机库（正在同步）";
-    std::wstring summary = L"机台 " + std::to_wstring(reply.machine_id) + L" | 共花费 " +
-                           std::to_wstring(reply.total_cost) + L" " + currencyUnit +
-                           L" | " + destText;
-    if (reply.currency_type == CurrencyType::gp && reply.remaining_gp != kUnknownBalance) {
-        summary += L" | 剩余GP " + std::to_wstring(reply.remaining_gp);
-    } else if (reply.currency_type == CurrencyType::coin && reply.remaining_coin != kUnknownBalance) {
-        summary += L" | 剩余代币 " + std::to_wstring(reply.remaining_coin);
-    }
-    if (reply.bonus_gp_granted > 0) {
-        summary += L" | 含GP礼券 +" + std::to_wstring(reply.bonus_gp_granted);
-    }
+    std::wstring summary = L"共花费  " + std::to_wstring(reply.total_cost) + currency;
+    if (balance != kUnknownBalance) summary += L"      余额  " + std::to_wstring(balance) + currency;
+    if (reply.bonus_gp_granted) summary += L"      礼券  +" + std::to_wstring(reply.bonus_gp_granted) + L" G币";
     ui.SetControlText(summary_, summary, 0xFFB8E2FFu, 2);
-    ui.SetControlText(status_, L"", 0xFFFF8C8Cu, 2);
+    ui.SetControlText(status_, L"", 0xFFFFB36Bu, 2);
 
-    for (std::size_t i = 0; i < kMaxPullCount; ++i) {
-        if (i < reply.count) {
-            const auto& item = reply.items[i];
-            const std::wstring name =
-                ui.ResolveDisplayName(item.unit_number, item.name.data(), item.name_code_units);
-            const std::wstring line = FormatResultLine(i + 1, item, name);
-            ui.SetControlText(rows_[i], line, RankDisplayColor(item.rank, item.delivery_kind), 0);
-        } else {
-            ui.SetControlText(rows_[i], L"", 0xFFEDEFF2u, 0);
+    count_ = reply.count;
+    const int topCount = count_ <= 5 ? count_ : (count_ + 1) / 2;
+    const int pw = Read<int>(panel_, 0x154);
+    const int fullHeight = std::min(420, Read<int>(root_, 0x158) - 8);
+    const int col = (pw - 36) / 5, stride = (fullHeight - 120) / 2;
+    const int ph = fullHeight - (count_ <= 5 ? stride : 0);
+    const int px = (Read<int>(root_, 0x154) - pw) / 2;
+    const int py = (Read<int>(root_, 0x158) - ph) / 2;
+    auto move = [&](void* control, int x, int y) {
+        native_ui::Place(control, ui.refresh, x, y, Read<int>(control, 0x154), Read<int>(control, 0x158));
+    };
+    native_ui::Place(panel_, ui.refresh, px + 3, py + 3, pw, ph);
+    native_ui::FitSkins(panel_);
+    move(title_, px + 12, py + 10);
+    move(summary_, px + 12, py + 29);
+    move(status_, px + 12, py + ph - 74);
+    move(again_btn_, px + pw / 2 - 144, py + ph - 58);
+    move(close_btn_, px + pw / 2 + (repeat_count ? 8 : -68), py + ph - 58);
+    for (int i = 0; i < count_; ++i) {
+        const int row = i < topCount ? 0 : 1;
+        const int columns = row ? count_ - topCount : topCount;
+        const int x = px + (pw - columns * col) / 2 + (row ? i - topCount : i) * col;
+        const int y = py + 50 + row * stride;
+        const int size = Read<int>(tiles_[i], 0x154), left = x + (col - size) / 2;
+        move(tiles_[i], left, y);
+        move(icons_[i], left + 5, y + 5);
+        move(frames_[i], left - 4, y - 3);
+        move(rows_[i], x, y + size + 4);
+        move(names_second_[i], x, y + size + 18);
+        move(details_[i], x, y + size + 32);
+        const auto& item = reply.items[i];
+        wchar_t path[129]{};
+        const bool icon = ReadRewardIcon(ui, item, path);
+        have_icon_[i] = ui.SetIcon(icons_[i], icon ? path : nullptr, true);
+        std::wstring line, sub;
+        {
+            line = ui.ResolveDisplayName(item.unit_number, item.name.data(), item.name_code_units);
+            std::wstring translated;
+            if (!item.unit_number && localization::TryLookup(localization::Kind::ItemName,
+                                                            item.item_category, line, &translated))
+                line = translated;
+            if (item.delivery_kind == DeliveryKind::direct_gp) line = L"G币礼券  +" + std::to_wstring(item.amount);
+            else if (item.amount > 1) line += L" ×" + std::to_wstring(item.amount);
+            wchar_t number[8]{};
+            swprintf_s(number, L"%02u ", static_cast<unsigned>(i + 1));
+            sub = std::wstring(number);
+            if (item.unit_number) sub += RankTag(item.rank, item.delivery_kind);
+            sub += item.delivery_kind == DeliveryKind::direct_gp ? L"  余额" :
+                   item.delivery_kind == DeliveryKind::hangar ? L"  机库" : L"  保管库";
         }
+        // Two caption lines below each reward. Keep both halves readable
+        // for mixed CJK/Latin names, with the rank and destination separate.
+        const auto fit = [](std::wstring_view text) {
+            int cells = 0;
+            std::size_t n = 0;
+            for (wchar_t c : text) {
+                cells += c < 128 ? 1 : 2;
+                if (cells > 16) break;
+                ++n;
+            }
+            if (n && text[n-1] >= 0xD800 && text[n-1] <= 0xDBFF) --n;
+            return n;
+        };
+        const auto split = fit(line);
+        std::wstring second = line.substr(split);
+        if (const auto n = fit(second); n < second.size()) second = second.substr(0, n - 1) + L"…";
+        ui.SetControlText(rows_[i], line.substr(0, split), 0xFFF0F7FFu, 2);
+        ui.SetControlText(names_second_[i], second, 0xFFF0F7FFu, 2);
+        ui.SetControlText(details_[i], sub, RankDisplayColor(item.rank, item.delivery_kind), 2);
     }
-    ui.SetControlText(again_btn_, L"再来十连");
-    can_repeat_ = can_repeat;
+    repeat_count_ = repeat_count;
+    ready_ = false;
     ApplyState(true);
+    SetBusy(false);
     return true;
+}
+
+void ResultsPanelUi::SetReady(bool ready) {
+    if (!visible_ || !repeat_count_ || ready_ == ready) return;
+    ready_ = ready;
+    ui_->SetControlText(again_btn_, ready ? L"再抽" + std::to_wstring(repeat_count_) + L"次" : L"同步中...");
+    ui_->SetControlState(again_btn_, true, ready);
 }
 
 void ResultsPanelUi::SetBusy(bool busy) noexcept {
     if (!ui_ || !visible_) return;
-    if (again_btn_) {
-        ui_->SetControlText(again_btn_, busy ? L"抽取中..." : L"再来十连");
-        const auto repState = ComputeRepeatButtonControlState(visible_, can_repeat_, busy);
-        ui_->SetControlState(again_btn_, repState.visible, repState.enabled);
-    }
-    if (close_btn_) ui_->SetControlState(close_btn_, true, !busy);
+    ready_ = false;
+    ui_->SetControlText(again_btn_, busy ? L"抽取中..." : L"同步中...");
+    ui_->SetControlState(again_btn_, repeat_count_ != 0, false);
+    ui_->SetControlState(close_btn_, true, !busy);
 }
 
 void ResultsPanelUi::SetStatusBanner(std::wstring_view text) noexcept {
@@ -704,10 +848,17 @@ void ResultsPanelUi::Detach() noexcept {
     summary_ = nullptr;
     status_ = nullptr;
     rows_.fill(nullptr);
+    icons_.fill(nullptr);
+    details_.fill(nullptr);
+    tiles_.fill(nullptr);
+    frames_.fill(nullptr);
+    names_second_.fill(nullptr);
+    hidden_count_ = 0;
     again_btn_ = nullptr;
     close_btn_ = nullptr;
     visible_ = false;
-    can_repeat_ = false;
+    count_ = repeat_count_ = 0;
+    ready_ = false;
 }
 
 bool ResultsPanelUi::Visible() const noexcept {
@@ -722,14 +873,51 @@ bool ResultsPanelUi::Visible() const noexcept {
 }
 
 void ResultsPanelUi::ApplyState(bool visible) noexcept {
-    visible_ = visible;
     if (!ui_) return;
+    // Replace the machine contents while showing results. Stock draw, radio
+    // and paging controls must receive neither paint nor clicks under the card.
+    if (visible && !visible_) {
+        auto* head = Read<void*>(root_, 0x23C);
+        // UnitRadio and the prize portraits live in a separate child dialog
+        // drawn after the machine root, not in its control list.
+        auto* preview = ui_->FindChildDialog(service_, L"frame");
+        auto* poster = ui_->FindChildDialog(service_, L"itemframe");
+        for (auto* surface : {preview, poster}) {
+            if (!surface || surface == root_ || !Read<std::uint8_t>(surface, 0x162)) continue;
+            hidden_[hidden_count_++] = {surface, 1};
+            Write<std::uint8_t>(surface, 0x162, 0);
+        }
+        if (head) {
+            for (auto* node = Read<void*>(head); node && node != head && hidden_count_ < hidden_.size();
+                 node = Read<void*>(node)) {
+                auto* child = Read<void*>(node, 8);
+                if (!child || child == panel_) break;
+                if (child == preview || child == poster) continue;
+                hidden_[hidden_count_++] = {child, Read<std::uint8_t>(child, 0x162)};
+                Write<std::uint8_t>(child, 0x162, 0);
+            }
+        }
+    } else if (!visible && visible_) {
+        while (hidden_count_) {
+            const auto& item = hidden_[--hidden_count_];
+            Write<std::uint8_t>(item.control, 0x162, item.visible);
+        }
+    }
+    visible_ = visible;
     ui_->SetControlState(panel_, visible, false);
     ui_->SetControlState(title_, visible, false);
     ui_->SetControlState(summary_, visible, false);
     ui_->SetControlState(status_, visible, false);
-    for (void* row : rows_) ui_->SetControlState(row, visible, false);
-    const auto repState = ComputeRepeatButtonControlState(visible, can_repeat_, false);
+    for (std::size_t i = 0; i < rows_.size(); ++i) {
+        const bool shown = visible && i < count_;
+        ui_->SetControlState(tiles_[i], shown, false);
+        ui_->SetControlState(icons_[i], shown && have_icon_[i], false);
+        ui_->SetControlState(frames_[i], shown, false);
+        ui_->SetControlState(rows_[i], shown, false);
+        ui_->SetControlState(names_second_[i], shown, false);
+        ui_->SetControlState(details_[i], shown, false);
+    }
+    const auto repState = ComputeRepeatButtonControlState(visible, repeat_count_ != 0, !ready_);
     ui_->SetControlState(again_btn_, repState.visible, repState.enabled);
     ui_->SetControlState(close_btn_, visible, visible);
 }
@@ -771,15 +959,15 @@ std::wstring MultipullErrorMessage(MultipullResult code) noexcept {
     case MultipullResult::machine_unavailable: return L"当前机台不可用";
     case MultipullResult::price_mismatch: return L"机台价格已变更";
     case MultipullResult::currency_mismatch: return L"机台货币不匹配";
-    case MultipullResult::insufficient_gp: return L"GP余额不足十连";
-    case MultipullResult::insufficient_coin: return L"代币不足十连";
-    case MultipullResult::quota_exceeded: return L"本周限额不足十连";
-    case MultipullResult::pool_exhausted: return L"奖池剩余不足十台";
+    case MultipullResult::insufficient_gp: return L"G币不足";
+    case MultipullResult::insufficient_coin: return L"代币不足";
+    case MultipullResult::quota_exceeded: return L"剩余次数已变更";
+    case MultipullResult::pool_exhausted: return L"奖池剩余不足";
     case MultipullResult::dropbox_full: return L"保管库空间不足";
-    case MultipullResult::hangar_full: return L"机库空位不足10格";
+    case MultipullResult::hangar_full: return L"机库空位不足";
     case MultipullResult::replayed_conflict: return L"请求冲突请重试";
     case MultipullResult::db_error:
-    default: return L"十连结算异常";
+    default: return L"连抽结算异常";
     }
 }
 

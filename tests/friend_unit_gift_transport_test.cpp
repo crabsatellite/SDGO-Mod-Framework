@@ -558,6 +558,19 @@ int main() {
     assert(late.State()==ConnectionState::probing_native);
     CompleteDiscovery(late,capabilities);
 
+    Transport slow_draw;
+    assert(slow_draw.BindNative(&Session,reinterpret_cast<Transport::NativeSend>(&NativeSendShim)));
+    assert(slow_draw.BeginProbeAt(10000));
+    CompleteDiscovery(slow_draw, capabilities);
+    Request batch = extension;
+    batch.command = static_cast<Command>(0x1041);
+    const auto started = GetTickCount64();
+    assert(slow_draw.SendAt(batch, started));
+    slow_draw.TickAt(started + 12000);
+    assert(slow_draw.HasOutstanding());
+    slow_draw.TickAt(started + 130001);
+    assert(!slow_draw.HasOutstanding());
+
     Transport uncertain;
     assert(uncertain.BindNative(&Session,reinterpret_cast<Transport::NativeSend>(&NativeSendShim)));
     assert(uncertain.BeginProbeAt(10000));CompleteDiscovery(uncertain,capabilities);
