@@ -1,6 +1,7 @@
 """Offline contract tests for tools.game_test_capsule_matrix."""
 from __future__ import annotations
 
+import ctypes
 import os
 from pathlib import Path
 import tempfile
@@ -103,6 +104,33 @@ class CapsuleMatrixTests(unittest.TestCase):
             ini_file.write_text('[capsule]\nschema=1\nmode=fixed\nmachine_id=101\ncoin_machine_id=0\nexpected_price=1200\n', encoding='utf-8')
             with self.assertRaises(ValueError):
                 capsule_matrices.read(client, {}, _base_plan())
+
+    def test_accepts_unnormalized_and_short_client_root_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            client = Path(tmp) / 'long client directory name'
+            client.mkdir()
+            spec = {'schema': 1, 'mode': 'fixed', 'machine_id': 25301, 'expected_price': 1600}
+            plan = _base_plan()
+
+            def _atomic(path: Path, content: str) -> None:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(content.encode('utf-8'))
+
+            sha = capsule_matrices.install(client, spec, _atomic)
+            run = {'capsule_draw_sha256': sha}
+
+            unnormalized = client / '..' / client.name
+            loaded_unnormalized = capsule_matrices.read(unnormalized, run, plan)
+            self.assertIsNotNone(loaded_unnormalized)
+            self.assertEqual(loaded_unnormalized['capsule_draw_sha256'], sha)
+
+            if os.name == 'nt':
+                buf = ctypes.create_unicode_buffer(1024)
+                n = ctypes.windll.kernel32.GetShortPathNameW(str(client), buf, len(buf))
+                if n and Path(buf.value) != client:
+                    loaded_short = capsule_matrices.read(Path(buf.value), run, plan)
+                    self.assertIsNotNone(loaded_short)
+                    self.assertEqual(loaded_short['capsule_draw_sha256'], sha)
 
 
 if __name__ == '__main__':

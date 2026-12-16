@@ -148,18 +148,23 @@ def install(client_root: Path, value: dict, atomic_write) -> str:
 
 
 def _check_safe_file(root: Path, relative: str) -> Path:
-    lexical = root / relative
+    resolved_root = root.resolve()
+    lexical = resolved_root / relative
     resolved = lexical.resolve()
     try:
-        resolved.relative_to(root)
+        resolved.relative_to(resolved_root)
     except ValueError as error:
         raise ValueError('capsule draw input escapes the copied client') from error
+    parents: list[Path] = []
+    cur = lexical.parent
+    while cur != resolved_root and cur != cur.parent:
+        parents.append(cur)
+        cur = cur.parent
     if (
         lexical.is_symlink()
         or any(
             parent.is_symlink() or (hasattr(parent, 'is_junction') and parent.is_junction())
-            for parent in lexical.parents
-            if parent != root
+            for parent in parents
         )
         or not resolved.is_file()
         or resolved.stat().st_nlink != 1
@@ -190,8 +195,9 @@ def parse_ini(path: Path) -> dict:
 
 
 def read(root: Path, run: dict, plan: dict) -> dict | None:
+    resolved_root = root.resolve()
     has_key = 'capsule_draw_sha256' in run
-    lexical = root / INPUT_RELATIVE
+    lexical = resolved_root / INPUT_RELATIVE
     if not has_key:
         if lexical.exists() or lexical.is_symlink():
             raise ValueError('capsule draw INI is present without run.ini seal')
@@ -199,7 +205,7 @@ def read(root: Path, run: dict, plan: dict) -> dict | None:
     sha = run['capsule_draw_sha256']
     if not re.fullmatch(r'[0-9a-f]{64}', sha):
         raise ValueError('invalid capsule_draw_sha256 in run.ini')
-    target = _check_safe_file(root, INPUT_RELATIVE)
+    target = _check_safe_file(resolved_root, INPUT_RELATIVE)
     actual = hashlib.sha256(target.read_bytes()).hexdigest()
     if actual != sha:
         raise ValueError('capsule draw INI hash disagrees with run.ini')
