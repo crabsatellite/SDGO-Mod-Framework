@@ -39,7 +39,7 @@ inline bool FindFallEscape(MapGeometry& geometry, Vec3 here, Vec3 formerSupport,
     for (float distance : ranges) {
         for (Vec3 direction : directions) {
             const Vec3 point = here + direction * distance;
-            if (geometry.spaceMap && !geometry.InsideSpace(point))
+            if ((geometry.spaceMap || geometry.spaceAttributes) && !geometry.InsideSpaceBounds(point))
                 continue;
             Vec3 ground{};
             if (!geometry.Ground(point, here.y + stepHeight, below.y, ground))

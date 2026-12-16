@@ -42,6 +42,7 @@ from tools import game_test_unit_scenario as unit_scenarios
 from tools import game_test_capsule_package as capsule_packages
 from tools import game_test_operator_scenario as operator_scenarios
 from tools import game_test_mission_campaign as mission_campaigns
+from tools import game_test_capsule_matrix as capsule_matrices
 SCHEMA_VERSION = 2
 OWNED_BUILD_ROOT=Path(__file__).resolve().parents[1]/'build'
 OWNED_PROCESS_EXIT_TIMEOUT = 30
@@ -1950,7 +1951,8 @@ def required_flow_cases(mode_sequence: str, bootstrap_only: bool = False,
                          mission_behavior_profile: str | None = None,
                          mission_game_mode_id: int | None = None,
                          oc_panel: bool = False, oc_challenge: bool = False,
-                         oc_special: bool = False, validate_attributes: bool = False) -> tuple[str, ...]:
+                         oc_special: bool = False, validate_attributes: bool = False,
+                         capsule_draw: dict | None = None) -> tuple[str, ...]:
     if mission_respawns is not None and (mission_respawns not in ('player','infinite') or mission_mode is None):
         raise GameTestError('mission_respawns requires a native mission and player or infinite policy')
     oc_allocate = validate_oc_allocate(oc_allocate)
@@ -2006,6 +2008,17 @@ def required_flow_cases(mode_sequence: str, bootstrap_only: bool = False,
         raise GameTestError('shop purchase requires its separate sealed one-shot pages scope')
     if shop_visual_only and not (shop_catalog and pages_only):
         raise GameTestError('shop visual scope requires sealed stock assertions and pages-only')
+    if capsule_draw is not None:
+        if (not pages_only or collection_draw or shop_catalog or page_group is not None or
+                mission_mode is not None or friends_only or room_titles_only or
+                room_style_preview is not None or same_room_rematch or oc_allocate is not None or
+                oc_panel or oc_challenge or oc_special or any((bootstrap_only, battleship_only, gift_requests_only, deck_only))):
+            raise GameTestError('capsule_draw requires --pages-only without other specialized scopes')
+        selection = ('setup.active_unit',) if play_unit_uid is not None else ()
+        try:
+            return FLOW_CASES[:3] + selection + capsule_matrices.cases(capsule_draw)
+        except ValueError as error:
+            raise GameTestError(str(error)) from error
     if room_style_preview is not None:
         if room_style_preview not in ('pvp', 'mission') or not room_titles_only:
             raise GameTestError('room-style preview requires the room-title scope and pvp or mission')
@@ -2129,6 +2142,11 @@ def required_cases_for_plan(plan: dict) -> tuple[str, ...]:
             raise GameTestError("operator flow cannot be combined with a native unit scenario")
         try:return unit_scenarios.cases(unit_scenarios.validate(plan['unit_scenario'],plan))
         except ValueError as error:raise GameTestError(str(error)) from error
+    if 'capsule_draw' in plan:
+        try:
+            capsule_matrices.validate(plan['capsule_draw'], plan)
+        except ValueError as error:
+            raise GameTestError(str(error)) from error
     shop_fields = {field for field in SHOP_PLAN_FIELDS if field in plan}
     if shop_fields and shop_fields != set(SHOP_PLAN_FIELDS):
         raise GameTestError("shop GameTest plan is missing sealed input fields")
@@ -2224,6 +2242,7 @@ def required_cases_for_plan(plan: dict) -> tuple[str, ...]:
         oc_panel=plan.get('oc_panel', False),
         oc_challenge=plan.get('oc_challenge', False),
         oc_special=plan.get('oc_special', False),
+        capsule_draw=plan.get('capsule_draw'),
     )
     if operator_fields:
         try:
@@ -2654,6 +2673,11 @@ def write_job(
         run['run']['unit_scenario_sha256'] = plan['unit_scenario_sha256']
     if 'mission_campaign' in plan:
         run['run'].update(campaign_fields)
+    if 'capsule_draw' in plan:
+        try:
+            run['run'].update(capsule_matrices.run_fields(plan['capsule_draw'], plan))
+        except ValueError as error:
+            raise GameTestError(str(error)) from error
     if 'operator_flow' in plan:
         for field, value in operator_scenarios.run_fields(plan).items():
             run['run'][field] = value
@@ -3099,6 +3123,27 @@ def read_public_plan(root: Path, *, historical_cases: bool = False) -> dict:
                 'mission_mode':mission_mode,**(shop_plan or {})}
             unit_binding=unit_scenarios.read(root,run['unit_scenario_sha256'],unit_context,read_ini)
             expected_cases=unit_scenarios.cases(unit_binding['unit_scenario'])
+        if 'capsule_draw_sha256' in run:
+            if 'unit_scenario_sha256' in run or operator_present or mission_plan:
+                raise ValueError('capsule draw cannot combine with other sealed scenarios')
+            if not (root / capsule_matrices.INPUT_RELATIVE).is_file():
+                raise ValueError('capsule draw INI is missing for capsule_draw_sha256')
+            capsule_spec = capsule_matrices.parse_ini(root / capsule_matrices.INPUT_RELATIVE)
+            expected_cases = required_flow_cases(
+                mode_sequence, bootstrap_only, battleship_only,
+                gift_requests_only, deck_only, pages_only, collection_draw,
+                play_unit_uid, shop_catalog=shop_plan is not None, friends_only=friends_only,
+                room_titles_only=room_titles_only, room_style_preview=room_style_preview,
+                shop_visual_only=bool(shop_plan and shop_plan.get('shop_visual_only')),
+                shop_purchase=bool(shop_plan and shop_plan.get('shop_purchase')),
+                same_room_rematch=same_room_rematch, page_group=page_group,
+                hangar_confirm_gb=hangar_confirm_gb, hangar_sort=hangar_sort,
+                oc_allocate=oc_allocate, oc_room=run.get('oc_room') == '1',
+                g1_room=run.get('g1_room') == '1', room_switch=run.get('room_switch') == '1',
+                validate_attributes=run.get('validate_attributes') == '1',
+                oc_panel=run.get('oc_panel') == '1', oc_challenge=run.get('oc_challenge') == '1',
+                oc_special=run.get('oc_special') == '1', capsule_draw=capsule_spec,
+            )
         if historical_cases:
             recorded_cases = tuple(run["required_cases"].split(','))
             if (not recorded_cases or len(recorded_cases) > 256 or len(set(recorded_cases)) != len(recorded_cases) or
@@ -3334,6 +3379,9 @@ def read_public_plan(root: Path, *, historical_cases: bool = False) -> dict:
             plan.update(operator_scenarios.read(root, run, plan))
         campaign = mission_campaigns.read(run,plan)
         if campaign is not None:plan['mission_campaign'] = campaign
+        capsule_binding = capsule_matrices.read(root, run, plan)
+        if capsule_binding is not None:
+            plan.update(capsule_binding)
         return plan
     except (KeyError, ValueError) as error:
         raise GameTestError(f"invalid normal-flow run.ini: {error}") from error
@@ -3473,6 +3521,7 @@ def collect_hashes(root: Path, launcher_path: str = '') -> tuple[dict, dict]:
         SHOP_DISPLAY_RELATIVE,
         operator_scenarios.SHOP_RELATIVE,
         operator_scenarios.DISPLAY_RELATIVE,
+        Path(capsule_matrices.INPUT_RELATIVE),
     ):
         path = root / relative
         if path.exists():
@@ -3620,6 +3669,7 @@ def prepare(
     login_recovery_hold_after_completion: bool = False,
     operator_flow: dict | None = None,
     mission_campaign: dict | None = None,
+    capsule_draw: dict | None = None,
     _owned_client_transfer: tuple[Path, str] | None = None,
 ) -> dict:
     client_template = client_template.resolve()
@@ -4200,10 +4250,17 @@ def prepare(
             })
 
     if mission_campaign is not None:
-        if operator_flow is not None or unit_scenario is not None:
+        if operator_flow is not None or unit_scenario is not None or capsule_draw is not None:
             raise GameTestError('mission_campaign cannot combine another native scenario')
         try:plan['mission_campaign'] = mission_campaigns.validate(mission_campaign,plan)
         except ValueError as error:raise GameTestError(str(error)) from error
+    if capsule_draw is not None:
+        if operator_flow is not None or unit_scenario is not None:
+            raise GameTestError('capsule_draw cannot combine another native scenario')
+        try:
+            plan['capsule_draw'] = capsule_matrices.validate(capsule_draw, plan)
+        except ValueError as error:
+            raise GameTestError(str(error)) from error
     if operator_flow is not None:
         if unit_scenario is not None:
             raise GameTestError('operator flow cannot be combined with a native unit scenario')
@@ -4340,6 +4397,11 @@ def prepare(
         write_ini(observer_manifest,observer_config)
         if 'unit_scenario' in plan:
             atomic_write(client/'sdgo/gametest'/unit_scenarios.INPUT,unit_scenarios.encoded(plan['unit_scenario']).decode('utf-8'))
+        if 'capsule_draw' in plan:
+            try:
+                plan['capsule_draw_sha256'] = capsule_matrices.install(client, plan['capsule_draw'], atomic_write)
+            except ValueError as error:
+                raise GameTestError(str(error)) from error
         installed_route = configure_test_network(
             client,
             network_policy,
@@ -4642,7 +4704,7 @@ def validate_metadata(run_dir: Path, *, for_reuse: bool = False) -> dict:
         except ValueError as error:raise GameTestError(str(error)) from error
         if canonical != plan['mission_campaign'] or canonical != public_plan['mission_campaign']:
             raise GameTestError('run.json cannot change the sealed mission_campaign')
-    for field in ('unit_scenario','unit_scenario_sha256'):
+    for field in ('unit_scenario','unit_scenario_sha256','capsule_draw','capsule_draw_sha256'):
         if (field in plan)!=(field in public_plan) or plan.get(field)!=public_plan.get(field):
             raise GameTestError('run.json cannot change the sealed native unit scenario')
     unknown_operator_fields = {
@@ -4816,6 +4878,9 @@ def verify_hashes(metadata: dict, *, for_reuse: bool = False) -> None:
                 raise GameTestError(
                     f"immutable payload map does not bind sealed operator input: {relative}"
                 )
+    if 'capsule_draw_sha256' in plan:
+        if hashes.get(capsule_matrices.INPUT_RELATIVE) != plan['capsule_draw_sha256']:
+            raise GameTestError('immutable payload map does not bind sealed capsule draw input')
     for relative, expected in hashes.items():
         if not isinstance(relative, str) or not relative:
             raise GameTestError("invalid immutable payload path in run.json")
@@ -5944,6 +6009,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help='with --pages-only --page-group hangar, run the original 一键整理 and require the live hangar refresh')
     prepare_parser.add_argument('--friends-only',action='store_true',help='run the real multi-client native friend session')
     prepare_parser.add_argument('--collection-draw',action='store_true',help='explicit pages-only extension: purchase one collection draw with existing native funds and verify delivery')
+    prepare_parser.add_argument('--capsule-draw',type=Path,help='sealed JSON for one pages-only native capsule machine draw (fixed/coin/custom/activity/multipull)')
     prepare_parser.add_argument('--shop-assertions',type=Path,
                                 help='read-only StockAssertions INI copied into a pages-only GameTest capsule')
     prepare_parser.add_argument('--shop-display',type=Path,
@@ -6038,6 +6104,12 @@ def main(argv: list[str] | None = None) -> int:
                     operator_flow = operator_scenarios.load(args.operator_flow)
                 except ValueError as error:
                     raise GameTestError(str(error)) from error
+            capsule_draw = None
+            if args.capsule_draw is not None:
+                try:
+                    capsule_draw = capsule_matrices.load(args.capsule_draw)
+                except (OSError, ValueError) as error:
+                    raise GameTestError(str(error)) from error
             result = preparation(
                 args.client_template,
                 args.stage,
@@ -6088,6 +6160,7 @@ def main(argv: list[str] | None = None) -> int:
                 shop_display=args.shop_display,
                 operator_flow=operator_flow,
                 mission_campaign=campaign,
+                capsule_draw=capsule_draw,
                 random_loadout=args.random_loadout,
                 network_policy=args.network_policy,
                 route_profile=args.route_profile,

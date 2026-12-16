@@ -316,8 +316,14 @@ namespace
     PlaybackUnitFn g_originalPlaybackUnit = nullptr;
     TransformNoticeFn g_originalTransformNotice = nullptr;
     UnitMessageFn g_originalUnitNetworkMessage=nullptr,g_unitCombatEvent=nullptr;
-    struct TransformConfirmation {bool active=false;uint32_t pilot=0,object=0,target=0;};
+    struct TransformConfirmation {
+        bool active = false;
+        bool forced = false;
+        uint32_t pilot = 0, object = 0, target = 0;
+        uint8_t replay = 0;
+    };
     thread_local TransformConfirmation g_transformConfirmation{};
+    LONG g_unhandledLocalTransformLogs = 0;
     struct MissionRespawnPending {
         void* unitManager = nullptr;
         uint32_t objectId = 0;
@@ -1734,6 +1740,7 @@ namespace
     constexpr size_t kUnitMovementController = 0x9C8;
     constexpr size_t kUnitAttackController = 0x9CC;
     constexpr size_t kUnitControlWord = 0x9D8;
+    constexpr size_t kUnitDeferredLocalTransform = 0x31C4;
     constexpr size_t kUnitPositionNode = 0x08;
     constexpr size_t kForcedPadNodePosition = 0x88;
     constexpr DWORD kForcedPadRequestTimeoutMs = battle_ai::native::kMapTransportRequestTimeoutMs;
@@ -2067,25 +2074,44 @@ namespace
 
     void __fastcall UnitNetworkMessage(uint8_t* unit,void*,const uint8_t* message)
     {
-        if(!g_transformConfirmation.active) {g_originalUnitNetworkMessage(unit,message);return;}
         const DWORD savedError=GetLastError();bool local=false;
         __try {
             using battle_ai::native::detail::Read;
-            uint16_t type=0;uint32_t object=0,mode=0,target=0;
+            uint16_t type=0;uint32_t object=0,mode=0,target=0,pilot=0;
+            uint8_t deferredEnd=0,pendingLocal=0;
             match_ai::transform::LocalActor actor{};
-            local=Read(unit,kUnitObjectId,object)&&object==g_transformConfirmation.object&&
-                Read(message,0,type)&&type==0x1D&&Read(message,0x10,mode)&&
-                Read(message,0x14,target)&&target==g_transformConfirmation.target&&
-                MatchesLocalTransformMode(unit,mode,target)&&
-                ReadLocalTransformActor(g_transformConfirmation.pilot,actor)&&
-                match_ai::transform::ReusesLocalTransform(actor,actor.pilot,target,0);
-            if(local&&mode==2&&g_logDiagnostics)g_api->Log(g_mod,SDGO_LOG_INFO,
-                "native AI transform completion object=%u target=%u mode=2 via local receiver",object,target);
+            if(g_transformConfirmation.active) {
+                if(!g_transformConfirmation.forced) {
+                    local=Read(unit,kUnitObjectId,object)&&object==g_transformConfirmation.object&&
+                        Read(message,0,type)&&type==0x1D&&Read(message,0x10,mode)&&
+                        Read(message,0x14,target)&&target==g_transformConfirmation.target&&
+                        MatchesLocalTransformMode(unit,mode,target)&&
+                        ReadLocalTransformActor(g_transformConfirmation.pilot,actor)&&
+                        match_ai::transform::ReusesLocalTransform(
+                            actor,actor.pilot,target,g_transformConfirmation.replay);
+                } else {
+                    local=Read(unit,kUnitObjectId,object)&&object==g_transformConfirmation.object&&
+                        Read(message,0,type)&&type==0x1D&&Read(message,0x10,mode)&&mode==1&&
+                        Read(message,0x14,target)&&target==g_transformConfirmation.target&&
+                        ReadLocalTransformActor(g_transformConfirmation.pilot,actor)&&
+                        match_ai::transform::UsesLocalForcedTransform(
+                            actor,actor.pilot,target,g_transformConfirmation.replay);
+                }
+                if(local&&mode==2&&g_logDiagnostics)g_api->Log(g_mod,SDGO_LOG_INFO,
+                    "native AI transform completion object=%u target=%u mode=2 via local receiver",object,target);
+            } else {
+                local=Read(message,0,type)&&type==0x1D&&Read(message,0x19,deferredEnd)&&deferredEnd!=0&&
+                    Read(unit,kUnitDeferredLocalTransform,pendingLocal)&&pendingLocal==1&&
+                    Read(unit,kUnitServerId,pilot)&&(pilot&kAiPilotBit)&&
+                    ReadLocalTransformActor(pilot,actor)&&
+                    match_ai::transform::OwnsLocalTransformActor(actor,pilot)&&
+                    Read(unit,kUnitObjectId,object)&&object==actor.object;
+            }
         } __except(EXCEPTION_EXECUTE_HANDLER) {local=false;}
         SetLastError(savedError);
-        // The local receiver consumes the original phase1/phase2 Msg1D.
-        // The generic receiver requeues D4 for phase1 and ignores phase2.
-        // The native receiver owns every FSM/model change.
+        // The local receiver consumes the original phase1/phase2 Msg1D and
+        // deferred forced-transform completion. The generic receiver requeues
+        // D4 for phase1 without arming move+0x2C0.
         if(local)g_unitCombatEvent(unit,message);
         else g_originalUnitNetworkMessage(unit,message);
     }
@@ -2103,14 +2129,22 @@ namespace
                Read(packet,0xA,target)&&Read(packet,0xE,replay)) {
                 const bool owned=ReadLocalTransformActor(pilot,actor);
                 const bool retained=owned&&match_ai::transform::ReusesLocalTransform(actor,pilot,target,replay);
+                const bool forced=!retained&&owned&&match_ai::transform::UsesLocalForcedTransform(actor,pilot,target,replay);
                 if(retained) {
                     memcpy(adjusted,packet,sizeof(adjusted));adjusted[0xE]=0;delivered=adjusted;
-                    g_transformConfirmation={true,pilot,actor.object,target};
+                    g_transformConfirmation={true,false,pilot,actor.object,target,replay};
+                } else if(forced) {
+                    delivered=packet;
+                    g_transformConfirmation={true,true,pilot,actor.object,target,replay};
+                } else if(owned&&replay==0&&InterlockedIncrement(&g_unhandledLocalTransformLogs)<=10) {
+                    g_api->Log(g_mod,SDGO_LOG_WARN,
+                        "unhandled local AI transform notice pilot=%08X object=%u target=%u replay=%u transforming=%u latch=%u hurt=%u",
+                        pilot,actor.object,target,replay,actor.transforming,actor.latchedTarget,actor.hurtState);
                 }
                 if(g_logDiagnostics&&(pilot&kAiPilotBit))g_api->Log(g_mod,SDGO_LOG_INFO,
-                    "native AI transform notice pilot=%08X object=%u target=%u replay=%u owned=%u transforming=%u latch=%u hurt=%u local=%u remote=%u master=%u retained=%u",
+                    "native AI transform notice pilot=%08X object=%u target=%u replay=%u owned=%u transforming=%u latch=%u hurt=%u local=%u remote=%u master=%u retained=%u forced=%u",
                     pilot,actor.object,target,replay,owned,actor.transforming,actor.latchedTarget,actor.hurtState,
-                    actor.localControl,actor.remoteCopy,actor.masterNpc,retained);
+                    actor.localControl,actor.remoteCopy,actor.masterNpc,retained,forced);
             }
         } __except(EXCEPTION_EXECUTE_HANDLER) {delivered=packet;g_transformConfirmation=previous;}
         SetLastError(savedError);

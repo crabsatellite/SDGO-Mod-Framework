@@ -29,9 +29,9 @@ using HasSkillFeatureFn = std::uint8_t(__thiscall*)(void* unit, std::uint8_t fea
 using NetSessionGetFn = void*(__cdecl*)();
 using NetSendPacketFn = int(__thiscall*)(void* session, void* socketObj, const void* data, int size, int flags);
 using UnitListEnsureFn = void*(__cdecl*)();
-using UnitByPilotIdFn = void*(__cdecl*)(std::uint32_t pilotId);
+using UnitByPilotIdFn = void*(__thiscall*)(void* unitListMgr, std::uint32_t pilotId);
 using PilotIdLookupFn = std::uint32_t(__thiscall*)(void* playerManager, std::uint32_t slotOrId);
-using NtfStealFunnelFn = std::uint32_t(__cdecl*)(void* packet);
+using NtfStealFunnelFn = std::uint32_t(__thiscall*)(void* self, void* packet);
 using UnitOnHitFn = int(__thiscall*)(void* unit, void* hitMsg);
 using FormSendFn = void(__thiscall*)(void* move, void* action);
 using AppFn = void*(__cdecl*)();
@@ -46,10 +46,13 @@ using SoundPlayDigitalFn = std::uint32_t(__thiscall*)(
     void* soundSys, const void* wstringPath, std::uint32_t handle, float vol, float pan, std::uint8_t isVoice);
 using SoundStopDigitalFn = int(__thiscall*)(void* soundSys, std::uint32_t resId, std::uint32_t playId);
 using QueryHitDamageFn = int(__thiscall*)(
-    void* fsm, const void* weaponDef, void* targetUnit, char a3, std::uint32_t a4, std::uint32_t a5, float a6);
+    void* fsm, const void* weaponDef, void* targetUnit,
+    std::uint32_t a3, std::uint32_t a4, std::uint32_t a5, std::uint32_t a6);
 using IsShieldHitFn = std::uint8_t(__thiscall*)(void* fsmOrCaller, void* targetUnit, std::uint8_t hitType);
 using ApplyBeamTargetHitFn = void(__thiscall*)(
-    void* fsm, void* targetUnit, void* a2, std::uint32_t a3, std::uint32_t a4, std::uint32_t a5, std::uint32_t a6);
+    void* fsm, void* targetUnit, void* a2, void* a3,
+    std::uint32_t a4, std::uint32_t a5, std::uint32_t a6,
+    std::uint32_t a7, void* a8);
 
 struct Msvc9Wstring {
     union {
@@ -909,7 +912,7 @@ bool TryReadAttackerWeaponFromFsm(const void* fsm,
 }
 
 int __fastcall QueryHitDamageDetour(void* fsm, void* /*edx*/, const void* weaponDef, void* targetUnit,
-                                    char a3, std::uint32_t a4, std::uint32_t a5, float a6) {
+                                    std::uint32_t a3, std::uint32_t a4, std::uint32_t a5, std::uint32_t a6) {
     ActiveHitPierceContext ctx{};
     std::uint32_t unitId = 0;
     std::uint32_t weaponId = 0;
@@ -927,8 +930,9 @@ std::uint8_t __fastcall IsShieldHitDetour(void* fsmOrCaller, void* /*edx*/, void
     return g_isShieldHitOrig(fsmOrCaller, targetUnit, hitType);
 }
 
-void __fastcall ApplyBeamTargetHitDetour(void* fsm, void* /*edx*/, void* targetUnit, void* a2,
-                                         std::uint32_t a3, std::uint32_t a4, std::uint32_t a5, std::uint32_t a6) {
+void __fastcall ApplyBeamTargetHitDetour(void* fsm, void* /*edx*/, void* targetUnit, void* a2, void* a3,
+                                         std::uint32_t a4, std::uint32_t a5, std::uint32_t a6,
+                                         std::uint32_t a7, void* a8) {
     ActiveHitPierceContext ctx{};
     std::uint32_t unitId = 0;
     std::uint32_t weaponId = 0;
@@ -936,7 +940,7 @@ void __fastcall ApplyBeamTargetHitDetour(void* fsm, void* /*edx*/, void* targetU
         ctx = ResolveHitPierceContext(unitId, weaponId);
     }
     ScopedHitPierceContext pierceGuard(ctx);
-    g_applyBeamHitOrig(fsm, targetUnit, a2, a3, a4, a5, a6);
+    g_applyBeamHitOrig(fsm, targetUnit, a2, a3, a4, a5, a6, a7, a8);
 }
 
 void __fastcall FormSendDetour(void* move, void* /*edx*/, void* action) {
@@ -1367,16 +1371,19 @@ void* __fastcall FangDestroyDetour(void* fang, void* /*edx*/) {
     return g_fangDestroyOrig(fang);
 }
 
-std::uint32_t __cdecl NtfStealFunnelDetour(void* packet) {
-    const std::uint32_t res = g_ntfStealFunnelOrig(packet);
-    if (!packet || !g_unitByPilotId) return res;
+std::uint32_t __fastcall NtfStealFunnelDetour(void* self, void* /*edx*/, void* packet) {
+    const std::uint32_t res = g_ntfStealFunnelOrig(self, packet);
+    if (!packet || !g_unitListEnsure || !g_unitByPilotId) return res;
 
     const auto* pkt = static_cast<const std::uint8_t*>(packet);
     const std::uint32_t ownerPilotId = ReadAt<std::uint32_t>(pkt, 10);
     const std::uint8_t fangIndex = pkt[0x0E];
     const std::uint8_t slotIndex = pkt[0x10];
 
-    auto* ownerUnit = static_cast<std::uint8_t*>(g_unitByPilotId(ownerPilotId));
+    void* unitListMgr = g_unitListEnsure();
+    auto* ownerUnit = unitListMgr
+        ? static_cast<std::uint8_t*>(g_unitByPilotId(unitListMgr, ownerPilotId))
+        : nullptr;
     if (!ownerUnit) return res;
 
     const std::uint32_t ownerUnitId = GetUnitId(ownerUnit);

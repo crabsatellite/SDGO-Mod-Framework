@@ -113,16 +113,18 @@ std::int32_t HandleDraw(
         }
         return static_cast<std::int32_t>(WireStatus::success);
     }
+    const char* failStage = nullptr;
     const DrawReply result = ExecuteDrawTransaction(
-        game_database, g_billing_db, g_settings, actor, req);
+        game_database, g_billing_db, g_settings, actor, req, &failStage);
     if (!wire::EncodeDrawReply(result, reply, reply_capacity, produced)) {
         return static_cast<std::int32_t>(WireStatus::transport_invalid);
     }
     if (result.result_code != MultipullResult::ok) {
         Log(SDGO_LOG_WARN,
-            "multipull declined: account=%u kind=%u machine=%u count=%u code=%u",
+            "multipull declined: account=%u kind=%u machine=%u count=%u code=%u stage=%s",
             actor, static_cast<unsigned>(req.machine_kind), req.machine_id,
-            static_cast<unsigned>(req.count), static_cast<unsigned>(result.result_code));
+            static_cast<unsigned>(req.count), static_cast<unsigned>(result.result_code),
+            failStage ? failStage : "-");
     } else {
         Log(SDGO_LOG_INFO,
             "multipull %s: account=%u kind=%u machine=%u count=%u total_cost=%u gp=%u coin=%u bonus_gp=%u",

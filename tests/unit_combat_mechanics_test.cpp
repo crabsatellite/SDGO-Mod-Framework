@@ -1,9 +1,12 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
+#include <windows.h>
+
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -359,6 +362,303 @@ void TestWave3ServerGates() {
     assert(srvSat.finalHullDamage == 0xFFFFFFFFu);
 }
 
+struct MockAbiCapture {
+    int dummyHost = 1;
+    int dummySymbol = 1;
+    int unitListMgr = 1;
+
+    void* serverCalcShieldDetour = nullptr;
+    void* clientApplyBeamDetour = nullptr;
+    void* clientQueryHitDetour = nullptr;
+    void* clientNtfStealDetour = nullptr;
+
+    bool calcShieldOrigCalled = false;
+    void* calcSelf = nullptr;
+    void* calcFormBank = nullptr;
+    const void* calcWeaponDef = nullptr;
+    std::uint32_t calcUnk = 0;
+    std::uint32_t calcDamage = 0;
+    void* calcTargetPilot = nullptr;
+    void* calcAttackerPilot = nullptr;
+
+    bool applyBeamOrigCalled = false;
+    void* beamFsm = nullptr;
+    void* beamTarget = nullptr;
+    void* beamA2 = nullptr;
+    void* beamA3 = nullptr;
+    std::uint32_t beamA4 = 0;
+    std::uint32_t beamA5 = 0;
+    std::uint32_t beamA6 = 0;
+    std::uint32_t beamA7 = 0;
+    void* beamA8 = nullptr;
+
+    bool queryHitOrigCalled = false;
+    void* queryFsm = nullptr;
+    const void* queryWeaponDef = nullptr;
+    void* queryTarget = nullptr;
+    std::uint32_t queryA3 = 0;
+    std::uint32_t queryA4 = 0;
+    std::uint32_t queryA5 = 0;
+    std::uint32_t queryA6 = 0;
+
+    bool ntfStealOrigCalled = false;
+    void* stealSelf = nullptr;
+    void* stealPacket = nullptr;
+
+    bool unitByPilotCalled = false;
+    void* unitListPassed = nullptr;
+    std::uint32_t pilotIdPassed = 0;
+};
+
+MockAbiCapture g_abiCapture;
+
+std::uint32_t __fastcall MockCalcShieldOrig(
+    void* self, void* /*edx*/, void* formBank, const void* weaponDef, std::uint32_t unk,
+    std::uint32_t damage, void* targetPilot, void* attackerPilot) {
+    g_abiCapture.calcShieldOrigCalled = true;
+    g_abiCapture.calcSelf = self;
+    g_abiCapture.calcFormBank = formBank;
+    g_abiCapture.calcWeaponDef = weaponDef;
+    g_abiCapture.calcUnk = unk;
+    g_abiCapture.calcDamage = damage;
+    g_abiCapture.calcTargetPilot = targetPilot;
+    g_abiCapture.calcAttackerPilot = attackerPilot;
+    return 1234u;
+}
+
+void __fastcall MockApplyBeamOrig(
+    void* fsm, void* /*edx*/, void* targetUnit, void* a2, void* a3,
+    std::uint32_t a4, std::uint32_t a5, std::uint32_t a6,
+    std::uint32_t a7, void* a8) {
+    g_abiCapture.applyBeamOrigCalled = true;
+    g_abiCapture.beamFsm = fsm;
+    g_abiCapture.beamTarget = targetUnit;
+    g_abiCapture.beamA2 = a2;
+    g_abiCapture.beamA3 = a3;
+    g_abiCapture.beamA4 = a4;
+    g_abiCapture.beamA5 = a5;
+    g_abiCapture.beamA6 = a6;
+    g_abiCapture.beamA7 = a7;
+    g_abiCapture.beamA8 = a8;
+}
+
+int __fastcall MockQueryHitOrig(
+    void* fsm, void* /*edx*/, const void* weaponDef, void* targetUnit,
+    std::uint32_t a3, std::uint32_t a4, std::uint32_t a5, std::uint32_t a6) {
+    g_abiCapture.queryHitOrigCalled = true;
+    g_abiCapture.queryFsm = fsm;
+    g_abiCapture.queryWeaponDef = weaponDef;
+    g_abiCapture.queryTarget = targetUnit;
+    g_abiCapture.queryA3 = a3;
+    g_abiCapture.queryA4 = a4;
+    g_abiCapture.queryA5 = a5;
+    g_abiCapture.queryA6 = a6;
+    return 4567;
+}
+
+std::uint32_t __fastcall MockNtfStealOrig(void* self, void* /*edx*/, void* packet) {
+    g_abiCapture.ntfStealOrigCalled = true;
+    g_abiCapture.stealSelf = self;
+    g_abiCapture.stealPacket = packet;
+    return 89u;
+}
+
+void* __cdecl MockUnitListEnsure() {
+    return &g_abiCapture.unitListMgr;
+}
+
+void* __fastcall MockUnitByPilotId(void* mgr, void* /*edx*/, std::uint32_t pilotId) {
+    g_abiCapture.unitByPilotCalled = true;
+    g_abiCapture.unitListPassed = mgr;
+    g_abiCapture.pilotIdPassed = pilotId;
+    return nullptr;
+}
+
+void MockLog(SdgoMod*, int, const char*, ...) {}
+
+void* MockSymbol(SdgoMod*, const char* name) {
+    if (!name) return nullptr;
+    if (std::strcmp(name, "unit_catalog.unit_list_ensure") == 0) {
+        return reinterpret_cast<void*>(&MockUnitListEnsure);
+    }
+    if (std::strcmp(name, "unit_catalog.unit_by_pilot_id") == 0) {
+        return reinterpret_cast<void*>(&MockUnitByPilotId);
+    }
+    return &g_abiCapture.dummySymbol;
+}
+
+int MockHookSite(SdgoMod*, const char*, void*, void** original) {
+    if (original) *original = &g_abiCapture.dummySymbol;
+    return 1;
+}
+
+int MockHookCode(SdgoMod*, const char* name, void* detour, void** original) {
+    if (!name) return 0;
+    if (std::strcmp(name, "unit_catalog_server.calc_shield_damage") == 0) {
+        g_abiCapture.serverCalcShieldDetour = detour;
+        if (original) *original = reinterpret_cast<void*>(&MockCalcShieldOrig);
+        return 1;
+    }
+    if (std::strcmp(name, "unit_catalog.apply_beam_target_hit") == 0) {
+        g_abiCapture.clientApplyBeamDetour = detour;
+        if (original) *original = reinterpret_cast<void*>(&MockApplyBeamOrig);
+        return 1;
+    }
+    if (std::strcmp(name, "unit_catalog.query_hit_damage") == 0) {
+        g_abiCapture.clientQueryHitDetour = detour;
+        if (original) *original = reinterpret_cast<void*>(&MockQueryHitOrig);
+        return 1;
+    }
+    if (std::strcmp(name, "unit_catalog.ntf_steal_funnel") == 0) {
+        g_abiCapture.clientNtfStealDetour = detour;
+        if (original) *original = reinterpret_cast<void*>(&MockNtfStealOrig);
+        return 1;
+    }
+    if (original) *original = &g_abiCapture.dummySymbol;
+    return 1;
+}
+
+void TestDetourAbiAndForwarding() {
+    g_abiCapture = {};
+
+    wchar_t tempDir[MAX_PATH]{};
+    const DWORD dirLen = GetTempPathW(MAX_PATH, tempDir);
+    assert(dirLen > 0 && dirLen < MAX_PATH);
+    std::wstring bundleDir = std::wstring(tempDir) + L"sdgo_combat_abi_test";
+    CreateDirectoryW(bundleDir.c_str(), nullptr);
+    const std::wstring bundlePath = bundleDir + L"\\combat-mechanics.bin";
+
+    const CombatMechanicsBundle bundle = MakeSampleBundle(0u);
+    const std::vector<std::uint8_t> encoded = bundle.Encode();
+    FILE* f = nullptr;
+    assert(_wfopen_s(&f, bundlePath.c_str(), L"wb") == 0 && f != nullptr);
+    assert(std::fwrite(encoded.data(), 1, encoded.size(), f) == encoded.size());
+    std::fclose(f);
+
+    SdgoApi api{};
+    api.size = sizeof(api);
+    api.version = SDGO_API_VERSION;
+    api.host_base = &g_abiCapture.dummyHost;
+    api.Log = &MockLog;
+    api.Symbol = &MockSymbol;
+    api.HookCode = &MockHookCode;
+    api.HookSite = &MockHookSite;
+
+    std::string error;
+    assert(unit_catalog_server::InstallCombatMechanicsGate(&api, nullptr, bundlePath, error));
+    assert(g_abiCapture.serverCalcShieldDetour != nullptr);
+    assert(Attach(&api, nullptr, bundleDir, 0u, L"", 0u, nullptr, nullptr, false));
+    assert(g_abiCapture.clientApplyBeamDetour != nullptr);
+    assert(g_abiCapture.clientQueryHitDetour != nullptr);
+    assert(g_abiCapture.clientNtfStealDetour != nullptr);
+
+    // 1. Server calc_shield_damage: __thiscall with self + 6 stack args (ret 0x18).
+    {
+        using CalcShieldThisCallFn = std::uint32_t(__thiscall*)(
+            void*, void*, const void*, std::uint32_t, std::uint32_t, void*, void*);
+        auto fn = reinterpret_cast<CalcShieldThisCallFn>(g_abiCapture.serverCalcShieldDetour);
+
+        int sentinelRoom = 0;
+        int sentinelFormBank = 0;
+        std::uint32_t weaponDef[4]{99999u, 0, 0, 0};
+        std::vector<std::uint8_t> nonMatchingPilot(0x2000, 0);
+        // Set active unit ID = 99999 (does not match charged shield-pierce rule).
+        const std::uint32_t unitId99999 = 99999u;
+        std::memcpy(nonMatchingPilot.data() + 0x340u + 0x64u, &unitId99999, sizeof(unitId99999));
+
+        int sentinelTargetPilot = 0;
+        const std::uint32_t res = fn(
+            &sentinelRoom, &sentinelFormBank, weaponDef, 1u, 750u,
+            &sentinelTargetPilot, nonMatchingPilot.data());
+        assert(res == 1234u);
+        assert(g_abiCapture.calcShieldOrigCalled);
+        assert(g_abiCapture.calcSelf == &sentinelRoom);
+        assert(g_abiCapture.calcFormBank == &sentinelFormBank);
+        assert(g_abiCapture.calcWeaponDef == weaponDef);
+        assert(g_abiCapture.calcUnk == 1u);
+        assert(g_abiCapture.calcDamage == 750u);
+        assert(g_abiCapture.calcTargetPilot == &sentinelTargetPilot);
+        assert(g_abiCapture.calcAttackerPilot == nonMatchingPilot.data());
+
+        // Matching charged shield-pierce rule (15001 / 40002) bypasses shield without calling original.
+        g_abiCapture.calcShieldOrigCalled = false;
+        std::uint32_t pierceWeapon[4]{40002u, 0, 0, 0};
+        const std::uint32_t unitId15001 = 15001u;
+        std::memcpy(nonMatchingPilot.data() + 0x340u + 0x64u, &unitId15001, sizeof(unitId15001));
+        const std::uint32_t bypassRes = fn(
+            &sentinelRoom, &sentinelFormBank, pierceWeapon, 0u, 888u,
+            &sentinelTargetPilot, nonMatchingPilot.data());
+        assert(bypassRes == 888u);
+        assert(!g_abiCapture.calcShieldOrigCalled);
+    }
+
+    // 2. Client apply_beam_target_hit: __thiscall with fsm + 8 stack args (ret 0x20).
+    {
+        using ApplyBeamThisCallFn = void(__thiscall*)(
+            void*, void*, void*, void*,
+            std::uint32_t, std::uint32_t, std::uint32_t,
+            std::uint32_t, void*);
+        auto fn = reinterpret_cast<ApplyBeamThisCallFn>(g_abiCapture.clientApplyBeamDetour);
+
+        int fsm = 0, target = 0, a2 = 0, a3 = 0, a8 = 0;
+        fn(&fsm, &target, &a2, &a3, 0x11223344u, 0x55667788u, 0x99AABBCCu, 1u, &a8);
+        assert(g_abiCapture.applyBeamOrigCalled);
+        assert(g_abiCapture.beamFsm == &fsm);
+        assert(g_abiCapture.beamTarget == &target);
+        assert(g_abiCapture.beamA2 == &a2);
+        assert(g_abiCapture.beamA3 == &a3);
+        assert(g_abiCapture.beamA4 == 0x11223344u);
+        assert(g_abiCapture.beamA5 == 0x55667788u);
+        assert(g_abiCapture.beamA6 == 0x99AABBCCu);
+        assert(g_abiCapture.beamA7 == 1u);
+        assert(g_abiCapture.beamA8 == &a8);
+    }
+
+    // 3. Client query_hit_damage: __thiscall with fsm + 6 stack args (ret 0x18), lossless bits.
+    {
+        using QueryHitThisCallFn = int(__thiscall*)(
+            void*, const void*, void*, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t);
+        auto fn = reinterpret_cast<QueryHitThisCallFn>(g_abiCapture.clientQueryHitDetour);
+
+        int fsm = 0, weapon = 0, target = 0;
+        const int res = fn(&fsm, &weapon, &target, 1u, 0x7FA12345u, 3u, 0x7FB65432u);
+        assert(res == 4567);
+        assert(g_abiCapture.queryHitOrigCalled);
+        assert(g_abiCapture.queryFsm == &fsm);
+        assert(g_abiCapture.queryWeaponDef == &weapon);
+        assert(g_abiCapture.queryTarget == &target);
+        assert(g_abiCapture.queryA3 == 1u);
+        assert(g_abiCapture.queryA4 == 0x7FA12345u);
+        assert(g_abiCapture.queryA5 == 3u);
+        assert(g_abiCapture.queryA6 == 0x7FB65432u);
+    }
+
+    // 4. Client ntf_steal_funnel (__thiscall ret 4) + unit_by_pilot_id (__thiscall on unit_list_ensure).
+    {
+        using NtfStealThisCallFn = std::uint32_t(__thiscall*)(void*, void*);
+        auto fn = reinterpret_cast<NtfStealThisCallFn>(g_abiCapture.clientNtfStealDetour);
+
+        int selfObj = 0;
+        std::uint8_t pkt[32]{};
+        const std::uint32_t ownerPilotId = 777u;
+        std::memcpy(pkt + 10, &ownerPilotId, sizeof(ownerPilotId));
+        pkt[0x0E] = 2;
+        pkt[0x10] = 1;
+
+        const std::uint32_t res = fn(&selfObj, pkt);
+        assert(res == 89u);
+        assert(g_abiCapture.ntfStealOrigCalled);
+        assert(g_abiCapture.stealSelf == &selfObj);
+        assert(g_abiCapture.stealPacket == pkt);
+        assert(g_abiCapture.unitByPilotCalled);
+        assert(g_abiCapture.unitListPassed == &g_abiCapture.unitListMgr);
+        assert(g_abiCapture.pilotIdPassed == 777u);
+    }
+
+    DeleteFileW(bundlePath.c_str());
+    RemoveDirectoryW(bundleDir.c_str());
+}
+
 } // namespace
 
 int main() {
@@ -367,5 +667,6 @@ int main() {
     TestServerGates();
     TestWave3ClientMechanics();
     TestWave3ServerGates();
+    TestDetourAbiAndForwarding();
     return 0;
 }

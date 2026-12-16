@@ -707,10 +707,7 @@ namespace
 
     void QueueDamage(const DamageEvent& event)
     {
-        if (!TryEnterCriticalSection(&g_queueLock)) {
-            InterlockedIncrement(&g_damageDropped);
-            return;
-        }
+        EnterCriticalSection(&g_queueLock);
         if (g_damageQueueCount == kDamageQueueCapacity) {
             InterlockedIncrement(&g_damageDropped);
         } else {
@@ -728,10 +725,7 @@ namespace
                 &g_damageQualificationQueued, 1, 0) != 0) {
             return;
         }
-        if (!TryEnterCriticalSection(&g_queueLock)) {
-            InterlockedExchange(&g_damageQualificationQueued, 0);
-            return;
-        }
+        EnterCriticalSection(&g_queueLock);
         if (g_damageQueueCount == kDamageQueueCapacity) {
             InterlockedExchange(&g_damageQualificationQueued, 0);
         } else {
@@ -752,10 +746,7 @@ namespace
             event.snapshot.version != SDGO_ACE_AI_OBSERVER_VERSION ||
             event.snapshot.unit_count > 12 || !event.snapshot.room_cookie)
             return;
-        if (!TryEnterCriticalSection(&g_queueLock)) {
-            InterlockedIncrement(&g_aceDropped);
-            return;
-        }
+        EnterCriticalSection(&g_queueLock);
         const unsigned index = event.scope - 1;
         if (g_haveLastAce[index] &&
             std::memcmp(
@@ -1958,7 +1949,7 @@ SDGO_MOD_ENTRY
         return 0;
     }
 
-    InitializeCriticalSection(&g_queueLock);
+    InitializeCriticalSectionAndSpinCount(&g_queueLock, 4000);
     const std::wstring eventPath = g_directory + L"\\server-observer-events.jsonl";
     g_eventFile = CreateFileW(
         eventPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr,

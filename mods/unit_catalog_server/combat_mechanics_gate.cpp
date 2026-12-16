@@ -19,7 +19,7 @@ namespace {
 using namespace sdgo::combat_mechanics;
 using WeaponFindFn = const void*(__thiscall*)(void* registry, std::uint32_t id);
 using CalcShieldDamageFn = std::uint32_t(__thiscall*)(
-    void* formBank, const void* weaponDef, std::uint8_t unk,
+    void* self, void* formBank, const void* weaponDef, std::uint32_t unk,
     std::uint32_t damage, void* targetPilot, void* attackerPilot);
 
 CombatMechanicsBundle g_bundle;
@@ -540,7 +540,7 @@ bool CanAuthorizeFangVolleyIndex(const sdgo::combat_mechanics::CombatMechanicsBu
 }
 
 std::uint32_t __fastcall CalcShieldDamageDetour(
-    void* formBank, void* /*edx*/, const void* weaponDef, std::uint8_t unk,
+    void* self, void* /*edx*/, void* formBank, const void* weaponDef, std::uint32_t unk,
     std::uint32_t damage, void* targetPilot, void* attackerPilot) {
     if (damage > 0 && weaponDef && !g_bundle.holdChargeRules.empty()) {
         std::uint32_t weaponId = 0;
@@ -555,7 +555,7 @@ std::uint32_t __fastcall CalcShieldDamageDetour(
             return damage;
         }
     }
-    return g_calcShieldOrig(formBank, weaponDef, unk, damage, targetPilot, attackerPilot);
+    return g_calcShieldOrig(self, formBank, weaponDef, unk, damage, targetPilot, attackerPilot);
 }
 
 bool ShouldBypassServerShield(const sdgo::combat_mechanics::CombatMechanicsBundle& bundle,

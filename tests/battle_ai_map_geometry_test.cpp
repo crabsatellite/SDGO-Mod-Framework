@@ -23,6 +23,8 @@ bool missingGround=false,terrainWall=false,haveObstacle=false;
 bool haveHazard=false;
 bool escapeLedge=false;
 float groundY=0,groundSlopeX=0,renderOffset=0;int objectKind=0;
+uint32_t terrainAttributes=0;
+float spaceAttrMinX=-1e9f;
 bool destroyableAttackable=true;
 template<class T>void Put(void* at,size_t offset,const T& value){memcpy(static_cast<uint8_t*>(at)+offset,&value,sizeof(value));}
 bool __fastcall TerrainKind(void*,void*,int kind){return kind==3;}
@@ -64,6 +66,7 @@ TerrainSupportStatus PhysicsSupport(void*,Vec3 point,TerrainSupportSample& out) 
     if(escapeLedge&&point.x>=-945)out.height=-25;
     out.normal=Normalize(Vec3{-groundSlopeX,1,0});out.spacing=25;
     if(terrainWall&&std::abs(point.x)<100)out.normal={1,0,0};
+    out.attributes=point.x>=spaceAttrMinX?terrainAttributes:0u;
     return TerrainSupportStatus::Valid;
 }
 float SphereDistance(const MapBodySphere& sphere,const Aabb& box) {
@@ -270,5 +273,41 @@ int main() {
           shapeBounds->stats.mismatches==1&&immediateReports==1);
     check(!geometry.ClearBody({-1000,0,0},{3000,0,0})&&
           shapeBounds->stats.mismatches==2&&immediateReports==1);
+    // Per-cell space attribute (0x400) maps without SpaceMap+TerrainKill flags.
+    {
+        geometry=Geometry();haveHazard=false;haveObstacle=false;
+        geometry.spaceAttributes=true;geometry.spaceMap=false;
+        geometry.spaceBounds={{-210,-10000,-200},{260,10000,200}};
+        // Map 29 (B.O.G PvP) scenario: hidden terrain at -3191.5, 0x400 cell.
+        groundY=-3191.5f;terrainAttributes=kTerrainAttrSpace;spaceAttrMinX=-1e9f;
+        check(!geometry.Ground({0,1593.6f,0},1673.6f,-2502.4f,grounded)&&geometry.lastReject==3);
+        check(geometry.InsideSpace({0,1593.6f,0})&&!geometry.InsideSpace({270,1593.6f,0}));
+        check(geometry.RouteStep({-200,1593.6f,0},{200,1593.6f,0},grounded)&&grounded.y==1593.6f);
+        check(geometry.RouteStep({260,1593.6f,0},{200,1593.6f,0},grounded)&&grounded.y==1593.6f);
+        check(!geometry.RouteStep({200,1593.6f,0},{270,1593.6f,0},grounded));
+        haveObstacle=true;
+        Put(obstacle.data(),detail::kSceneAabb,Aabb{{-10,1500,-1000},{10,1700,1000}});
+        Put(obstacleObb.data(),0,Aabb{{-10,1500,-1000},{10,1700,1000}});
+        check(!geometry.RouteStep({-200,1593.6f,0},{200,1593.6f,0},grounded));
+        haveObstacle=false;
+        Put(obstacle.data(),detail::kSceneAabb,Aabb{{-10,0,-1000},{10,300,1000}});
+        Put(obstacleObb.data(),0,Aabb{{-10,0,-1000},{10,300,1000}});
+        haveHazard=true;
+        Put(hazardScene.data(),detail::kSceneAabb,Aabb{{-20,1500,-100},{20,1700,100}});
+        check(!geometry.RouteStep({-200,1593.6f,0},{200,1593.6f,0},grounded));
+        haveHazard=false;
+        groundY=1650.0f;
+        check(!geometry.RouteStep({-200,1593.6f,0},{200,1593.6f,0},grounded));
+        // Map 49 (Colony Dock) scenario: hidden floor at 0.2 while airborne at y=500.
+        groundY=0.2f;
+        check(!geometry.Ground({0,500,0},580,-3596,grounded)&&geometry.lastReject==3);
+        check(geometry.RouteStep({-200,500,0},{200,500,0},grounded)&&grounded.y==500);
+        // Hybrid ground-to-space transition (x < 0 is 0x0 ground, x >= 0 is 0x400 space).
+        groundY=50.0f;spaceAttrMinX=0.0f;
+        check(geometry.RouteStep({-5,50,0},{200,50,0},grounded)&&grounded.y==50);
+        // Open void without 0x400 attribute and without ground remains rejected.
+        groundY=-3191.5f;terrainAttributes=0;spaceAttrMinX=-1e9f;
+        check(!geometry.RouteStep({-200,1593.6f,0},{200,1593.6f,0},grounded));
+    }
     std::printf("%d map geometry checks, %d failures\n",checks,errors);return errors?1:0;
 }

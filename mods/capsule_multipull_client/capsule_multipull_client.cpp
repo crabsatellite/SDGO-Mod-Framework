@@ -35,7 +35,7 @@ void Write(void* ptr, std::size_t offset, T value) noexcept {
     std::memcpy(static_cast<std::uint8_t*>(ptr) + offset, &value, sizeof(value));
 }
 
-using DialogInitFn = void(__thiscall*)(void*);
+using DialogInitFn = void(__thiscall*)(void*, std::uint32_t);
 using UiCallbackFn = std::uint32_t(__stdcall*)(void*, std::uint32_t, const void*, void*);
 using LocalPlayerFn = void*(__cdecl*)();
 
@@ -343,7 +343,10 @@ void __cdecl OnDrawReply(
     if (g_buy_ui.ValidLive()) CloseBuyDialogViaCancel();
 
     const bool canRepeat = IsMachineKindAllowed(g_last_draw_target.machine_kind);
-    g_results_ui.Show(g_ui, reply, canRepeat);
+    const bool shown = g_results_ui.Show(g_ui, reply, canRepeat);
+    if (!shown) {
+        Log(SDGO_LOG_WARN, "multipull results panel failed to show for machine=%u", reply.machine_id);
+    }
     g_results_ui.SetBusy(false);
 
     Log(SDGO_LOG_INFO,
@@ -366,13 +369,24 @@ bool IsNativeCapsuleBusy(LocalPlayerFn local_player) noexcept {
 
 bool BeginMultipull(const ActiveDialogTarget& target, std::uint8_t count) noexcept {
     if (!g_enabled || g_draw_busy || !target.valid || !g_ext_state || !g_ext_send) {
+        Log(SDGO_LOG_WARN,
+            "BeginMultipull rejected early: enabled=%d draw_busy=%d valid=%d ext_state_fn=%d ext_send_fn=%d",
+            g_enabled ? 1 : 0, g_draw_busy ? 1 : 0, target.valid ? 1 : 0,
+            g_ext_state != nullptr ? 1 : 0, g_ext_send != nullptr ? 1 : 0);
         return false;
     }
-    if (!IsMachineKindAllowed(target.machine_kind) || count == 0 ||
-        count > g_cap.max_pull_count || g_ext_state() != 1) {
+    const int extState = g_ext_state();
+    const bool allowed = IsMachineKindAllowed(target.machine_kind);
+    if (!allowed || count == 0 || count > g_cap.max_pull_count || extState != 1) {
+        Log(SDGO_LOG_WARN,
+            "BeginMultipull rejected state: allowed=%d kind=%u machine=%u count=%u max_pull=%u ext_state=%d",
+            allowed ? 1 : 0, static_cast<unsigned>(target.machine_kind), target.machine_id,
+            static_cast<unsigned>(count), static_cast<unsigned>(g_cap.max_pull_count), extState);
         return false;
     }
     if (IsNativeCapsuleBusy(g_local_player)) {
+        Log(SDGO_LOG_WARN, "BeginMultipull rejected: native capsule busy kind=%u machine=%u",
+            static_cast<unsigned>(target.machine_kind), target.machine_id);
         return false;
     }
 
@@ -383,11 +397,17 @@ bool BeginMultipull(const ActiveDialogTarget& target, std::uint8_t count) noexce
     req.expected_currency = target.currency_type;
     req.machine_id = target.machine_id;
     req.expected_unit_price = target.unit_price;
-    if (!GenerateRequestId(&req.request_id)) return false;
+    if (!GenerateRequestId(&req.request_id)) {
+        Log(SDGO_LOG_WARN, "BeginMultipull rejected: GenerateRequestId failed machine=%u", target.machine_id);
+        return false;
+    }
 
     std::array<std::uint8_t, kDrawRequestBytes> payload{};
     std::uint32_t bytes = 0;
-    if (!wire::EncodeDrawRequest(req, payload.data(), payload.size(), &bytes)) return false;
+    if (!wire::EncodeDrawRequest(req, payload.data(), payload.size(), &bytes)) {
+        Log(SDGO_LOG_WARN, "BeginMultipull rejected: EncodeDrawRequest failed machine=%u", target.machine_id);
+        return false;
+    }
 
     const auto prevRequestId = g_pending_request_id;
     const auto prevTarget = g_last_draw_target;
@@ -406,8 +426,16 @@ bool BeginMultipull(const ActiveDialogTarget& target, std::uint8_t count) noexce
         g_last_draw_count = prevCount;
         g_draw_busy = prevBusy;
         g_armed = prevArmed;
+        Log(SDGO_LOG_WARN, "BeginMultipull rejected: g_ext_send failed kind=%u machine=%u ext_state=%d",
+            static_cast<unsigned>(target.machine_kind), target.machine_id, g_ext_state());
         return false;
     }
+
+    Log(SDGO_LOG_INFO,
+        "multipull draw sent: kind=%u machine=%u count=%u currency=%u unit_price=%u",
+        static_cast<unsigned>(target.machine_kind), target.machine_id,
+        static_cast<unsigned>(count), static_cast<unsigned>(target.currency_type),
+        target.unit_price);
 
     if (g_buy_ui.ValidLive()) {
         g_buy_ui.ApplyArmedPreview(count, WalletFor(target.currency_type), false, true);
@@ -444,13 +472,13 @@ void HandleDialogInit(void* dialog, bool is_activity) noexcept {
     UpdateObserverSnapshot();
 }
 
-void __fastcall ActivityDialogInitHook(void* dialog, void*) {
-    g_original_activity_init(dialog);
+void __fastcall ActivityDialogInitHook(void* dialog, void*, std::uint32_t arg) {
+    g_original_activity_init(dialog, arg);
     HandleDialogInit(dialog, true);
 }
 
-void __fastcall OrdinaryDialogInitHook(void* dialog, void*) {
-    g_original_ordinary_init(dialog);
+void __fastcall OrdinaryDialogInitHook(void* dialog, void*, std::uint32_t arg) {
+    g_original_ordinary_init(dialog, arg);
     HandleDialogInit(dialog, false);
 }
 
@@ -461,6 +489,17 @@ std::uint32_t HandleBuyDialogEvent(
     void* control,
     bool is_activity,
     UiCallbackFn original) {
+    if (event == 0x301u && !is_activity && g_buy_ui.SameDialog(dialog) && g_buy_ui.ValidLive()) {
+        g_armed = false;
+        const auto ret = original(dialog, event, name_ptr, control);
+        const ActiveDialogTarget updated = ReadDialogTarget(dialog, false);
+        if (updated.valid) {
+            g_buy_ui.SetTarget(updated);
+            g_buy_ui.UpdateAvailable(IsMachineKindAllowed(updated.machine_kind));
+        }
+        UpdateObserverSnapshot();
+        return ret;
+    }
     if (event == 0x101u && g_buy_ui.SameDialog(dialog) && g_buy_ui.ValidLive()) {
         if (control && control == g_buy_ui.ten_button()) {
             if (g_draw_busy) return 0;
@@ -478,6 +517,10 @@ std::uint32_t HandleBuyDialogEvent(
             if (!ComputeMultipullTotals(target.unit_price, kMaxPullCount, balance,
                                         &totalCost, &sufficient, &rem) ||
                 !sufficient) {
+                Log(SDGO_LOG_WARN,
+                    "multipull confirm rejected balance: machine=%u currency=%u balance=%u unit_price=%u total_cost=%u",
+                    target.machine_id, static_cast<unsigned>(target.currency_type),
+                    balance, target.unit_price, totalCost);
                 g_armed = false;
                 g_buy_ui.ShowErrorBanner(
                     target.currency_type == CurrencyType::coin ? L"代币不足十连" : L"GP不足十连");

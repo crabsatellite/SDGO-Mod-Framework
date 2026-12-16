@@ -915,6 +915,47 @@ int main() {
         Put(movement.data(),4,movement.data()+0x20);Put(movement.data(),8,movement.data()+0xD4);
         CHECK(TransformNotice(notice.data())==0x3344&&deliveredTransform==notice);
         notice[0xE]=0;CHECK(TransformNotice(notice.data())==0x3344&&deliveredTransform==notice);
+
+        // Regression coverage for Mode 6 100Hz transform loop & forced server transforms:
+        // 1) replay==0 confirmation while in D4 with hurtState in {3,4,6} still reuses local receiver.
+        deliverTransformMessage=true;transformMessageType=0x1D;transformMessageMode=1;
+        Put(movement.data(),4,movement.data()+0xD4);Put(movement.data(),8,uint32_t(0));
+        Put(movement.data(),0x2B0,uint32_t(10209));
+        for(uint32_t h:{uint32_t(3),uint32_t(4),uint32_t(6)}) {
+            notice[0xE]=0;localTransformMessages=networkTransformMessages=0;
+            Put(unit,0x9D8,h);Put(movement.data(),0x2C0,uint32_t(0));
+            CHECK(TransformNotice(notice.data())==0x3344);
+            CHECK(localTransformMessages==1&&networkTransformMessages==0);
+            CHECK(Get<uint32_t>(movement.data(),0x2C0)==1&&Get<uint32_t>(movement.data(),8)==0);
+        }
+        // 2) replay==1 outside D4 (move+4!=D4) with hurtState in {1,3,4} preserves replay=1 and routes forced via local receiver.
+        Put(movement.data(),4,movement.data()+0x20);
+        for(uint32_t h:{uint32_t(1),uint32_t(3),uint32_t(4)}) {
+            notice[0xE]=1;localTransformMessages=networkTransformMessages=0;
+            Put(unit,0x9D8,h);Put(movement.data(),0x2C0,uint32_t(0));
+            CHECK(TransformNotice(notice.data())==0x3344);
+            CHECK(deliveredTransform==notice);
+            CHECK(localTransformMessages==1&&networkTransformMessages==0);
+            CHECK(deliveredTransformMessage[0x18]==1&&Get<uint32_t>(movement.data(),0x2C0)==1);
+        }
+        // 3) replay==1 with hurtState==6 stays on generic network receiver.
+        notice[0xE]=1;localTransformMessages=networkTransformMessages=0;
+        Put(unit,0x9D8,uint32_t(6));Put(movement.data(),0x2C0,uint32_t(0));
+        CHECK(TransformNotice(notice.data())==0x3344);
+        CHECK(deliveredTransform==notice);
+        CHECK(localTransformMessages==0&&networkTransformMessages==1);
+        deliverTransformMessage=false;
+        // 4) Standalone UnitNetworkMessage deferred forced transform end (0x31C4==1, Msg1D+19==1) routes to local receiver.
+        Put(unit,0x9D8,uint32_t(1));
+        std::array<uint8_t,0x20> deferredMsg{};
+        Put(deferredMsg.data(),0,uint16_t(0x1D));Put(deferredMsg.data(),0x10,uint32_t(1));
+        Put(deferredMsg.data(),0x14,uint32_t(10209));deferredMsg[0x19]=1;
+        localTransformMessages=networkTransformMessages=0;unit[0x31C4]=1;
+        UnitNetworkMessage(unit,nullptr,deferredMsg.data());
+        CHECK(localTransformMessages==1&&networkTransformMessages==0);
+        localTransformMessages=networkTransformMessages=0;unit[0x31C4]=0;
+        UnitNetworkMessage(unit,nullptr,deferredMsg.data());
+        CHECK(localTransformMessages==0&&networkTransformMessages==1);
     }
     SCENARIO("AI MVP cannot own a player room; native human transfers and no-change results are preserved");
     TestHumanHost();

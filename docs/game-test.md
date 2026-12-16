@@ -174,6 +174,24 @@ Guests join the host's channel/room and complete real 3D Ready before Start. `--
 - Pass `--shop-assertions` and `--shop-display` with `--pages-only` to check stock names, rental/permanent labels, and buy/gift preview cancellation, plus native search (`FilterBtn` after opening search; `AllSerchRadio` alone opens an empty view).
 - For an authorized one-shot purchase (`pages.shop.purchase`), set `[shop] Schema=1` and `Scope=OwnerPurchaseAssertions` with one enabled product, exact option ID/price/currency/validity, matching revisions, a registered account, and direct IPv4 loopback; full acceptance also requires SQL before/after receipts and a fresh login.
 - For collection quota rejection, use the pages-only collection-draw scenario with `CollectionExpectedStatus=6040` in the copied observer and an already-exhausted quota in the isolated database (verifying native purchase rejection, no prize, and unchanged wallet/quota/prize box; keep default `0` for a successful draw/claim).
+- **Capsule draw matrix (`--capsule-draw <spec.json>`):** with `--pages-only` and `--network-policy direct` on an existing loopback account, pass a sealed JSON file (`schema: 1`, `mode` in `fixed`, `coin`, `custom`, `activity`, `multipull_fixed`, `multipull_coin`, `multipull_activity`, `machine_id`, plus `coin_machine_id` for coin modes) to drive each native capsule machine dialog (`buying`, `ccBuy`, activity dialog, or `ModCapsuleTenBtn` 10-pull) and verify real server acknowledgement and result completion (`pages.capsule.draw.<mode>`).
+
+### Pre-release basic gameplay gate (`tools/game_test_release_gate.py`)
+
+Before publishing a formal release locally against an isolated loopback environment (remote CI/CD stays offline and never includes client binaries, server binaries, or test databases), orchestrate all four basic gameplay checks in one `--reuse-client` pipeline:
+
+```powershell
+python tools/game_test_release_gate.py `
+  --gate-config <release-gate.json> `
+  --client-template <client-template> `
+  --stage build/stage/Release `
+  --run-dir build/gametest/release-gate `
+  --account-profile <account.ini> `
+  --target-host 127.0.0.1 `
+  --login-port 5001
+```
+
+Pass `--backend-work`, `--server-stage`, `--startup-xml`, and `--host-pilot-id` when letting the runner start and stop the isolated local backend automatically across phases. The gate fails loudly unless every required sub-gate passes (`fixed`, `coin`, `custom`, `activity`, `collection_draw`, `multipull_*` capsule draws, one-shot real `pages.shop.purchase`, `--mission-mode`, and multi-mode PvP `--mode-sequence 1,3,6,7,9`) and writes `release-gate-summary.json` plus per-step `report.json` / `junit.xml` receipts.
 
 ### Imported units, portraits, and acquisition
 

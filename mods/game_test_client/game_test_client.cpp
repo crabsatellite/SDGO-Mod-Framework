@@ -25,6 +25,7 @@
 #include "blueprint_actions.h"
 #include "unit_acquisition_actions.h"
 #include "capsule_draw_actions.h"
+#include "capsule_matrix_actions.h"
 #include "unit_select_actions.h"
 #include "active_selection_observer.h"
 #include "shop_catalog_actions.h"
@@ -483,6 +484,13 @@ UnitPresentationsActions unitPresentations;
 UnitAcquisitionActions unitAcquisition;
 UnitAcquisitionActions::Config unitAcquisitionConfig{};
 bool unitAcquisitionUiPreviewOnly=false;
+CapsuleMatrixActions capsuleMatrix;
+CapsuleMatrixActions::Config capsuleMatrixConfig{};
+char capsuleMatrixCaseName[64]{};
+int __cdecl RunCapsuleMatrixDraw(const SdgoGameTestContextV1* context) {
+    return capsuleMatrix.Poll(context);
+}
+SdgoGameTestCaseV1 capsuleMatrixCase{"pages.capsule.draw",180000,&RunCapsuleMatrixDraw};
 void PublishQuietSocketReceipt(bool force=false);
 bool battleshipOnly = false, giftRequestsOnly = false, deckOnly = false, pagesOnly = false, friendsOnly = false;
 bool hangarPagesOnly = false;
@@ -830,6 +838,45 @@ bool LoadPlan() {
     if(hangarSortFlag<0 || hangarSortFlag>1)return false;
     hangarSort=hangarSortFlag==1;
     if(hangarSort && !hangarPagesOnly)return false;
+    const bool hasCapsuleDraw = RunKeyPresent(job,L"capsule_draw_sha256");
+    const std::wstring capsuleDrawIni = sdgo_test::directory + L"\\inputs\\capsule-draw.ini";
+    capsuleMatrixConfig = {};
+    if(hasCapsuleDraw) {
+        wchar_t sha[96]{};
+        const DWORD shaLen = GetPrivateProfileStringW(L"run",L"capsule_draw_sha256",L"",sha,96,job.c_str());
+        if(shaLen != 64)return false;
+        for(DWORD i=0;i<64;++i) {
+            const wchar_t c = sha[i];
+            if(!((c>=L'0' && c<=L'9') || (c>=L'a' && c<=L'f')))return false;
+        }
+        if(GetFileAttributesW(capsuleDrawIni.c_str()) == INVALID_FILE_ATTRIBUTES)return false;
+        wchar_t modeName[32]{};
+        GetPrivateProfileStringW(L"capsule",L"mode",L"",modeName,32,capsuleDrawIni.c_str());
+        capsuleMatrixConfig.mode =
+            !wcscmp(modeName,L"fixed") ? CapsuleMatrixActions::kFixed :
+            !wcscmp(modeName,L"coin") ? CapsuleMatrixActions::kCoin :
+            !wcscmp(modeName,L"custom") ? CapsuleMatrixActions::kCustom :
+            !wcscmp(modeName,L"activity") ? CapsuleMatrixActions::kActivity :
+            !wcscmp(modeName,L"multipull_fixed") ? CapsuleMatrixActions::kMultipullFixed :
+            !wcscmp(modeName,L"multipull_coin") ? CapsuleMatrixActions::kMultipullCoin :
+            !wcscmp(modeName,L"multipull_activity") ? CapsuleMatrixActions::kMultipullActivity :
+            CapsuleMatrixActions::kNone;
+        capsuleMatrixConfig.machine_id = GetPrivateProfileIntW(L"capsule",L"machine_id",0,capsuleDrawIni.c_str());
+        capsuleMatrixConfig.coin_machine_id = GetPrivateProfileIntW(L"capsule",L"coin_machine_id",0,capsuleDrawIni.c_str());
+        capsuleMatrixConfig.expected_price = GetPrivateProfileIntW(L"capsule",L"expected_price",0,capsuleDrawIni.c_str());
+        if(capsuleMatrixConfig.mode == CapsuleMatrixActions::kNone || !capsuleMatrixConfig.machine_id)return false;
+        if((capsuleMatrixConfig.mode == CapsuleMatrixActions::kCoin ||
+            capsuleMatrixConfig.mode == CapsuleMatrixActions::kMultipullCoin) &&
+           !capsuleMatrixConfig.coin_machine_id)return false;
+        if(!pagesOnly || !verifyDirectNetwork || !IsLoopbackEndpoint(job) ||
+           collectionDraw || collectionPreviewOnly || activityDrawOnce ||
+           testShopCatalog || testOperatorFlow || pageGroupChars ||
+           unitPagesOnly || unitAcquisitionConfig.machine_kind)return false;
+        sprintf_s(capsuleMatrixCaseName,"pages.capsule.draw.%s",CapsuleMatrixActions::ModeName(capsuleMatrixConfig.mode));
+        capsuleMatrixCase.id = capsuleMatrixCaseName;
+    } else if(GetFileAttributesW(capsuleDrawIni.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        return false;
+    }
     if(collectionDraw && !pagesOnly)return false;
     if(collectionPreviewOnly && (!pagesOnly || collectionDraw))return false;
     if(activityDrawOnce && (!unitPagesOnly || !collectionPreviewOnly || collectionDraw || !testUnitPresentations))return false;
@@ -1136,6 +1183,7 @@ bool LoadPlan() {
     retryCount = static_cast<unsigned>(GetPrivateProfileIntW(L"run", L"retry_count", 1, job.c_str()));
     if (retryCount < 1 || retryCount > 2) return false;
     expectFirstFailure = GetPrivateProfileIntW(L"run", L"expect_first_fail", 0, job.c_str()) != 0;
+    if (capsuleMatrixConfig.mode != CapsuleMatrixActions::kNone && (retryCount != 1 || expectFirstFailure || !importedExistingAccount)) return false;
     if (importedExistingAccount && (retryCount != 1 || expectFirstFailure)) return false;
     if (expectFirstFailure && retryCount != 2) return false;
     if(testOperatorFlow) {
@@ -1182,6 +1230,13 @@ bool LoadPlan() {
 int __cdecl Bootstrap(const SdgoGameTestContextV1* context) {
     nativePopupProbe.ObserveSince(context,nativePopupCursor);
     const uint32_t state = fpsOnly ? fpsActions.State():actions.AppState();
+    static uint32_t lastBootstrapState = UINT32_MAX;
+    if (context && state != lastBootstrapState) {
+        char msg[96]{};
+        sprintf_s(msg, "bootstrap app state=%lu", static_cast<unsigned long>(state));
+        context->Observe(msg);
+        lastBootstrapState = state;
+    }
     if (state == UINT32_MAX || state < 4) return SDGO_GAME_TEST_WAIT;
     if (verifyQuietRuntime) {
         const auto file=sdgo_test::directory+L"\\quiet-verified.ini";
@@ -7498,6 +7553,12 @@ void RegisterPlannedCases() {
             plannedCases.push_back(shopPurchase ? shopPurchaseCase : shopCatalogCase);
             provider.count=static_cast<uint32_t>(plannedCases.size());provider.cases=plannedCases.data();return;
         }
+        if(capsuleMatrixConfig.mode != CapsuleMatrixActions::kNone) {
+            plannedCases.assign(realCases,realCases+3);
+            if(playUnitUid)plannedCases.push_back(playUnitCase);
+            plannedCases.push_back(capsuleMatrixCase);
+            provider.count=static_cast<uint32_t>(plannedCases.size());provider.cases=plannedCases.data();return;
+        }
         if(blueprintConfig.recipe) {
             plannedCases.push_back({"pages.blueprint.book",120000,&BlueprintBook});
             plannedCases.push_back({"pages.blueprint.recipe",120000,&BlueprintRecipe});
@@ -7985,7 +8046,7 @@ SDGO_MOD_ENTRY {
         static_cast<uint16_t>(loaded ? (missionMode?missionMode:RequestedMode()) : 1),
         static_cast<uint32_t>(battleMap),
         passwordIsMd5,randomTeams};
-    const bool bindPageCatalogObservers=pagesOnly && !unitAcquisitionUiPreviewOnly && !ocItemsOnly && sdgo_test::suiteId != "oc-item-list";
+    const bool bindPageCatalogObservers=pagesOnly && !unitAcquisitionUiPreviewOnly && !ocItemsOnly && capsuleMatrixConfig.mode==CapsuleMatrixActions::kNone && sdgo_test::suiteId != "oc-item-list";
     if (!loaded || !actions.Bind(api, mod, config) ||
         (!missionMode && !channels.Bind(api, mod, &actions)) ||
         ((missionMode || roomTitlesOnly || earlyManagementDestination==LoadingNavigationActions::Destination::Mission) &&
@@ -7999,6 +8060,7 @@ SDGO_MOD_ENTRY {
         (blueprintConfig.recipe && !blueprint.Bind(api,mod,&actions,&hangarNavigation,blueprintConfig)) ||
         (testUnitPresentations && !unitPresentations.Bind(api,mod,&hangarNavigation)) ||
         (unitAcquisitionConfig.machine_kind && !unitAcquisition.Bind(api,mod,&hangarNavigation,unitAcquisitionConfig)) ||
+        (capsuleMatrixConfig.mode!=CapsuleMatrixActions::kNone && !capsuleMatrix.Bind(api,mod,&actions,&hangarNavigation,capsuleMatrixConfig)) ||
         (bindPageCatalogObservers && !pages.Bind()) ||
         (bindPageCatalogObservers && !operatorCatalog.Bind(api,mod)) ||
         (bindPageCatalogObservers && !aiCatalog.Bind(api,mod)) ||

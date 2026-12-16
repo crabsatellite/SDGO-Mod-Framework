@@ -645,7 +645,7 @@ public:
                         }
                     }
                     s.exploring = explored;
-                    s.movementIntent = explored;
+                    s.movementIntent = true;
                     s.movementIntentAt = now;
                 } else if (o.missionWingman && TryMissionRegroup(o, s, host)) {
                     EmitLog(s, cfg, host, "mission wingman V-formation regroup");

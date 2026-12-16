@@ -37,8 +37,10 @@ using RouteSearchFn = Vec3*(__thiscall*)(void* navigation, std::uint32_t objectI
                                         Vec3 end, Vec3* unused, std::uint32_t* count);
 using NativeFreeFn = void(__cdecl*)(void* allocation);
 
+constexpr std::uint32_t kTerrainAttrSpace = 0x400u;
+
 enum class TerrainSupportStatus { Missing,Valid,Outside,Invalid };
-struct TerrainSupportSample {float height=0;Vec3 normal{};float spacing=25;};
+struct TerrainSupportSample {float height=0;Vec3 normal{};float spacing=25;std::uint32_t attributes=0;};
 using TerrainSupportFn=TerrainSupportStatus(*)(void*,Vec3,TerrainSupportSample&);
 
 struct NavigationApi {

@@ -633,6 +633,27 @@ namespace
         snapshot.damage.sequence = kAceQueueCapacity + 1;
         ObserveAceServerSnapshot(&snapshot, reinterpret_cast<void*>(1));
         CHECK(g_aceQueueCount == kAceQueueCapacity && g_aceDropped == 1);
+
+        ResetQueue();
+        HANDLE lockedEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        CHECK(lockedEvent != nullptr);
+        auto lockHolder = [](LPVOID param) -> DWORD {
+            EnterCriticalSection(&g_queueLock);
+            SetEvent(static_cast<HANDLE>(param));
+            Sleep(15);
+            LeaveCriticalSection(&g_queueLock);
+            return 0;
+        };
+        HANDLE thread = CreateThread(nullptr, 0, lockHolder, lockedEvent, 0, nullptr);
+        CHECK(thread != nullptr);
+        CHECK(WaitForSingleObject(lockedEvent, 2000) == WAIT_OBJECT_0);
+        ObserveAceServerSnapshot(&snapshot, reinterpret_cast<void*>(1));
+        QueueDamage(DamageEvent{});
+        CHECK(WaitForSingleObject(thread, 2000) == WAIT_OBJECT_0);
+        CloseHandle(thread);
+        CloseHandle(lockedEvent);
+        CHECK(g_aceQueueCount == 1 && g_aceDropped == 0 &&
+              g_damageQueueCount == 1 && g_damageDropped == 0);
     }
 
     bool EmitAceJson()

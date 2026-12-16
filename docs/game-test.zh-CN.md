@@ -174,6 +174,24 @@ python tools/game_test_multiplayer.py --host-run build/cohort/host --peer-run bu
 - `--pages-only` 传入 `--shop-assertions` 与 `--shop-display` 检查现货名称、永久／租赁标签、购买与赠送预览取消以及查询（打开搜索页点击 `FilterBtn`，仅点 `AllSerchRadio` 不算成功）。
 - 授权一次购买（`pages.shop.purchase`）须在断言文件使用 `Schema=1`、`Scope=OwnerPurchaseAssertions`、单个启用商品、当前实际选项与匹配 revision，配已登记账号和 IPv4 直接回环连接，并另留 SQL 前后差异及重登持久化证据。
 - 验证收藏扭蛋限额拒绝时，使用 pages-only 的 collection-draw 场景并在观察组件中设置 `CollectionExpectedStatus=6040`，启动前在隔离库准备好已用尽限额（核对真实拒绝、无奖品且钱包／限额／领取箱不变；成功抽取保留默认 `0`）。
+- **多机型扭蛋矩阵（`--capsule-draw <spec.json>`）：** 配合 `--pages-only` 与 `--network-policy direct` 及已登记回环账号传入封存 JSON（`schema: 1`、`mode` 为 `fixed`/`coin`/`custom`/`activity`/`multipull_fixed`/`multipull_coin`/`multipull_activity`、`machine_id`，币机另配 `coin_machine_id`），逐类驱动原生 `buying`、`ccBuy`、活动确认框或 `ModCapsuleTenBtn` 十连面板并核对服务端 ACK 与结果关闭（`pages.capsule.draw.<mode>`）。
+
+### 发布前本地基础玩法 Gate（`tools/game_test_release_gate.py`）
+
+每次发布正式版前在本地隔离回环环境执行完整基础玩法验收（远程 GitHub CI/CD 仅跑离线构建与契约测试，严禁放入客户端、服务端或测试库）：
+
+```powershell
+python tools/game_test_release_gate.py `
+  --gate-config <release-gate.json> `
+  --client-template <client-template> `
+  --stage build/stage/Release `
+  --run-dir build/gametest/release-gate `
+  --account-profile <account.ini> `
+  --target-host 127.0.0.1 `
+  --login-port 5001
+```
+
+若交由脚本托管隔离后端启停，可补充 `--backend-work`、`--server-stage`、`--startup-xml` 与 `--host-pilot-id`。Gate 要求所有子项全部通过（覆盖 `fixed`、`coin`、`custom`、`activity`、`collection_draw` 与各十连扭蛋机、一次性真实商城购买 `pages.shop.purchase`、任务游玩 `--mission-mode` 以及多模式 PvP `--mode-sequence 1,3,6,7,9`），并输出 `release-gate-summary.json` 及各步 `report.json` / `junit.xml` 存证。
 
 ### 导入机体、动作截图与获取方式
 

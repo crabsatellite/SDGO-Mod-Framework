@@ -97,6 +97,30 @@ public:
         TerrainSupportSample sampled{};
         sampled.spacing=(std::max)(1.0f,(std::min)(25.0f,(std::min)(layout.spacingX,layout.spacingZ)*0.25f));
         if(!Invoke(layout.terrain,point,sampled))return TerrainSupportStatus::Invalid;
+        uint32_t attrPtr=0;
+        int32_t attrWidth=0,attrHeight=0;
+        if(!detail::Read(layout.terrain,0x18,attrPtr)||
+           !detail::Read(layout.terrain,0x64,attrWidth)||
+           !detail::Read(layout.terrain,0x68,attrHeight))return TerrainSupportStatus::Invalid;
+        if(attrPtr!=0||attrWidth!=0||attrHeight!=0) {
+            uint8_t* attrTable=nullptr;
+            if(!detail::ReadPointer(layout.terrain,0x18,attrTable)||
+               attrWidth<=0||attrWidth>4096||attrHeight<=0||attrHeight>4096||
+               !detail::Readable(attrTable,size_t(attrWidth)*size_t(attrHeight)*sizeof(uint32_t)))
+                return TerrainSupportStatus::Invalid;
+            const double halfX=double(layout.spacingX)*layout.width*0.5;
+            const double halfZ=double(layout.spacingZ)*layout.height*0.5;
+            const double ax=(double(point.x)+halfX)*0.03125;
+            const double az=(halfZ-double(point.z))*0.03125;
+            if(!std::isfinite(ax)||!std::isfinite(az))return TerrainSupportStatus::Invalid;
+            int32_t ix=static_cast<int32_t>(ax);
+            int32_t iz=static_cast<int32_t>(az);
+            if(ix<0)ix=0;else if(ix>=attrWidth)ix=attrWidth-1;
+            if(iz<0)iz=0;else if(iz>=attrHeight)iz=attrHeight-1;
+            const size_t attrIndex=size_t(iz)*size_t(attrWidth)+size_t(ix);
+            if(!detail::Read(attrTable,attrIndex*sizeof(uint32_t),sampled.attributes))
+                return TerrainSupportStatus::Invalid;
+        }
         output=sampled;return TerrainSupportStatus::Valid;
     }
 };

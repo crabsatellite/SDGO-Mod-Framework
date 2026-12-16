@@ -168,5 +168,40 @@ int main() {
               originalRayScene==scene.data()&&originalRayArgument==&ray&&detail::g_readableRegionCache==nullptr,
               "unsupported ray layout retains the exact native query and caller scope");
     }
+    {
+        Reset();
+        std::array<uint32_t,4> attrs{kTerrainAttrSpace,0u,0x800u,kTerrainAttrSpace|0x1u};
+        Put(terrain.data(),0x18,attrs.data());
+        Put(terrain.data(),0x64,int32_t(2));
+        Put(terrain.data(),0x68,int32_t(2));
+        // Terrain spans [-100, 100] in X and Z (width=2, height=2, spacing=100).
+        // Cell x = clamp((x + 100) * 0.03125, 0, 1); z = clamp((100 - z) * 0.03125, 0, 1).
+        check(sampler.Sample(document.data(),{-100,0,100},out)==TerrainSupportStatus::Valid&&out.attributes==kTerrainAttrSpace,
+              "attribute sampler resolves top-left cell space flag (0x400)");
+        check(sampler.Sample(document.data(),{-50,0,100},out)==TerrainSupportStatus::Valid&&out.attributes==0u,
+              "attribute sampler resolves exact 32-unit cell boundary");
+        check(sampler.Sample(document.data(),{-100,0,50},out)==TerrainSupportStatus::Valid&&out.attributes==0x800u,
+              "attribute sampler resolves row-major Z indexing");
+        check(sampler.Sample(document.data(),{50,0,-50},out)==TerrainSupportStatus::Valid&&out.attributes==(kTerrainAttrSpace|0x1u),
+              "attribute sampler clamps upper X and lower Z indices safely");
+        auto attrPage=static_cast<uint32_t*>(VirtualAlloc(nullptr,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+        check(attrPage!=nullptr,"attribute protection fixture allocates page");
+        if(attrPage) {
+            attrPage[0]=kTerrainAttrSpace;
+            Put(terrain.data(),0x18,attrPage);
+            DWORD priorAttr=0;
+            VirtualProtect(attrPage,4096,PAGE_NOACCESS,&priorAttr);
+            check(sampler.Sample(document.data(),{},out)==TerrainSupportStatus::Invalid,
+                  "unreadable attribute table fails closed instead of silently zeroing flags");
+            VirtualProtect(attrPage,4096,priorAttr,&priorAttr);
+            VirtualFree(attrPage,0,MEM_RELEASE);
+        }
+        Reset();
+        Put(terrain.data(),0x18,attrs.data());
+        Put(terrain.data(),0x64,int32_t(0));
+        Put(terrain.data(),0x68,int32_t(2));
+        check(sampler.Sample(document.data(),{},out)==TerrainSupportStatus::Invalid,
+              "invalid attribute table dimensions fail closed when pointer is non-null");
+    }
     std::printf("%d native support checks, %d failures\n",checks,failures);return failures?1:0;
 }

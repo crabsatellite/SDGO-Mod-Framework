@@ -496,6 +496,12 @@ if(BUILD_TESTING)
     add_test(NAME game_test_multiplayer_delay_offline COMMAND "${Python3_EXECUTABLE}"
              -m unittest discover -s tests -p test_game_test_multiplayer_delay.py -v)
     set_tests_properties(game_test_multiplayer_delay_offline PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" TIMEOUT 30)
+    add_test(NAME game_test_capsule_matrix_offline COMMAND "${Python3_EXECUTABLE}"
+             -m unittest discover -s tests -p test_game_test_capsule_matrix.py -v)
+    set_tests_properties(game_test_capsule_matrix_offline PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" TIMEOUT 30)
+    add_test(NAME game_test_release_gate_offline COMMAND "${Python3_EXECUTABLE}"
+             -m unittest discover -s tests -p test_game_test_release_gate.py -v)
+    set_tests_properties(game_test_release_gate_offline PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" TIMEOUT 30)
 endif()
 sdgo_add_mod(login_recovery SERVER DESCRIPTION "native authenticated stale login recovery"
              SOURCES mods/login_recovery/login_recovery.cpp FILES symbols.fragment.ini)

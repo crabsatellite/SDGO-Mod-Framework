@@ -1058,18 +1058,21 @@ battle_ai::native::MapGeometry MapGeometryFor(uint8_t* unit) {
     uint16_t version=0;
     uint8_t space=0,killFloor=0;
     float playX=0,playZ=0;
-    // CTerrain::LoadBinary reads the version-33 Space Map field at +0x138
-    // and the separate Terrain Kill field at +0xCE.
+    // CTerrain::LoadBinary reads the version-33 Space Map field at +0x138,
+    // Terrain Kill at +0xCE, and per-cell AttrTable flags (+0x400 = space).
     using battle_ai::native::detail::Read;
     if(battle_ai::native::detail::ReadPointer(geometry.document,0x82C0,terrain)&&
-       Read(terrain,4,version)&&version>=33&&Read(terrain,0x138,space)&&space==1&&
-       Read(terrain,0xCE,killFloor)&&killFloor==1&&
+       Read(terrain,4,version)&&
        Read(terrain,0x78,playX)&&Read(terrain,0x7C,playZ)&&
        playX>0&&playX<=1&&playZ>0&&playZ<=1&&
        g_terrainSupport.Bounds(geometry.document,geometry.spaceBounds)) {
-        geometry.spaceMap=true;
         geometry.spaceBounds.min.x*=playX;geometry.spaceBounds.max.x*=playX;
         geometry.spaceBounds.min.z*=playZ;geometry.spaceBounds.max.z*=playZ;
+        geometry.spaceAttributes=true;
+        if(version>=33&&Read(terrain,0x138,space)&&space==1&&
+           Read(terrain,0xCE,killFloor)&&killFloor==1) {
+            geometry.spaceMap=true;
+        }
     }
     const auto actor=g_actors.find(unit);
     geometry.deferDestroyables=actor!=g_actors.end()&&actor->second.breachAvailable;
@@ -1877,12 +1880,13 @@ bool InstallGeometryPath(uint8_t* unit,Actor& actor,battle_ai::native::MapGeomet
     }
     if(path.empty())return false;
     const Vec3 here=Position(unit);size_t nearest=0;double best=1e30;
+    const float yTolerance=geometry.InsideSpace(here)?60.0f:5.0f;
     TransportWalkingContext walking{&geometry,&actor};
     for(size_t i=0;i<path.size();++i) {
         const double distance=battle_ai::Length(path[i]-here);Vec3 reached{};
         const bool entrance=actor.transport.active&&battle_ai::Length(path[i]-actor.transport.entry)<1;
         const auto step=entrance?&MapEntranceStep:&MapWalkingStep;
-        if(distance<best&&distance<=800&&step(&walking,here,path[i],reached)&&std::abs(reached.y-path[i].y)<=5) {nearest=i;best=distance;}
+        if(distance<best&&distance<=800&&step(&walking,here,path[i],reached)&&std::abs(reached.y-path[i].y)<=yTolerance) {nearest=i;best=distance;}
     }
     if(best==1e30) {
         // An open-set path can briefly advance beyond the motor's joinable
@@ -3003,10 +3007,12 @@ bool LoadGeometryRoute(uint8_t* unit,Actor& actor,Vec3 destination,bool force=fa
     const Vec3 here=Position(unit);
     // A space chase can close horizontally at its own height. Ordinary paths
     // still resolve the destination's own floor.
-    const float ceiling=geometry.spaceMap?here.y+60:destination.y+80;
-    const float floor=geometry.spaceMap?here.y-20:destination.y-4096;
+    const bool spaceMode=geometry.InsideSpace(here)||geometry.InsideSpace(destination);
+    const float ceiling=spaceMode?here.y+60:destination.y+80;
+    const float floor=spaceMode?here.y-20:destination.y-4096;
     if(!geometry.Ground(destination,ceiling,floor,goal)) {
-        if(geometry.lastReject!=3||!geometry.InsideSpace(here)||!geometry.InsideSpace(destination))return false;
+        if(geometry.lastReject!=3||!geometry.InsideSpace(destination)||
+           !geometry.InsideSpaceBounds(here))return false;
         goal={destination.x,here.y,destination.z};
     }
     auto& trip=actor.transport;
@@ -3025,7 +3031,8 @@ bool LoadGeometryRoute(uint8_t* unit,Actor& actor,Vec3 destination,bool force=fa
         return FollowPath(unit,actor)&&(!actor.path.empty()||trip.active);
     }
     Vec3 changed=goal-actor.mapSearch.Goal();const float verticalChange=std::abs(changed.y);changed.y=0;
-    if(!actor.geometryOwned||battle_ai::Length(changed)>100||verticalChange>5||actor.mapSearch.State()==Status::Unreachable||
+    const float maxVerticalChange=spaceMode?60.0f:5.0f;
+    if(!actor.geometryOwned||battle_ai::Length(changed)>100||verticalChange>maxVerticalChange||actor.mapSearch.State()==Status::Unreachable||
        (force&&actor.mapSearch.State()!=Status::Pending)) {
         actor.path.clear();BeginGeometrySearch(unit,actor,geometry,goal);
         actor.hasIssuedGoal=false;
@@ -4059,8 +4066,11 @@ int RunCppPolicyTick(uint8_t* unit) {
             auto geometry=MapGeometryFor(u);
             if(!geometry.Valid()) return true;
             Vec3 grounded{};
-            return geometry.Ground(pt,pt.y+120.0f,pt.y-4096.0f,grounded)&&
-                   geometry.ClearBody(Position(u),{pt.x,grounded.y,pt.z},true);
+            if(geometry.Ground(pt,pt.y+120.0f,pt.y-4096.0f,grounded))
+                return geometry.ClearBody(Position(u),{pt.x,grounded.y,pt.z},true);
+            if(geometry.lastReject==3&&geometry.InsideSpace(pt))
+                return geometry.RouteStep(Position(u),pt,grounded);
+            return false;
         } __except(EXCEPTION_EXECUTE_HANDLER) { return true; }
     };
     host.aerialGeom.ctx=unit;

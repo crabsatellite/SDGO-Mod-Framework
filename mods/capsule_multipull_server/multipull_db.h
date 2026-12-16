@@ -399,9 +399,13 @@ inline void AssignUtf16Name(const std::wstring& src, DrawItem* dst) noexcept {
     dst->name_code_units = static_cast<std::uint8_t>(count);
 }
 
+inline std::atomic<bool>& MultipullSchemaVerifiedFlag() noexcept {
+    static std::atomic<bool> verified{false};
+    return verified;
+}
+
 inline bool EnsureMultipullSchema(MultipullSession& session) noexcept {
-    static std::atomic<bool> g_schemaVerified{false};
-    if (g_schemaVerified.load(std::memory_order_acquire)) {
+    if (MultipullSchemaVerifiedFlag().load(std::memory_order_acquire)) {
         return true;
     }
     const std::wstring sql =
@@ -424,9 +428,7 @@ inline bool EnsureMultipullSchema(MultipullSession& session) noexcept {
         L"ReplyPayload varbinary(1200) NOT NULL,"
         L"CreatedUtc datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),"
         L"CONSTRAINT PK_CapsuleMultipullRequests PRIMARY KEY CLUSTERED(AccountNumber, RequestId));";
-    if (!session.Execute(sql)) return false;
-    g_schemaVerified.store(true, std::memory_order_release);
-    return true;
+    return session.Execute(sql);
 }
 
 inline std::uint8_t BuildCapabilityMask(
@@ -553,7 +555,13 @@ inline DrawReply ExecuteDrawTransaction(
     const std::wstring& billing_db,
     const ServerSettings& settings,
     std::uint32_t account,
-    const DrawRequest& req) noexcept {
+    const DrawRequest& req,
+    const char** fail_stage = nullptr) noexcept {
+    if (fail_stage) *fail_stage = nullptr;
+    auto failDb = [&](const char* stage) noexcept {
+        if (fail_stage) *fail_stage = stage;
+        return MakeErrorReply(req, MultipullResult::db_error);
+    };
     if (!settings.enabled) return MakeErrorReply(req, MultipullResult::disabled);
     if (!account || !req.machine_id || !req.count ||
         req.count > settings.max_pull_count || req.count > kMaxPullCount ||
@@ -567,20 +575,23 @@ inline DrawReply ExecuteDrawTransaction(
     }
 
     MultipullSession session(45);
-    if (!session.Open(game_database)) return MakeErrorReply(req, MultipullResult::db_error);
+    if (!session.Open(game_database)) return failDb("open");
 
     OleDbTransaction tx(session.TransactionInterface());
-    if (!tx.Begin()) return MakeErrorReply(req, MultipullResult::db_error);
+    if (!tx.Begin()) return failDb("tx_begin");
 
-    // Force an active transaction before DDL/applock so SQLOLEDB binds @@TRANCOUNT == 1.
+    // SQLOLEDB defers BEGIN TRANSACTION until a statement reads a table;
+    // touch sys.objects first so @@TRANCOUNT == 1 before DDL/applock.
     if (!session.Execute(
             L"SET NOCOUNT ON; SET XACT_ABORT ON; "
-            L"IF OBJECT_ID(N'dbo.tbl_Users', N'U') IS NULL OR @@TRANCOUNT <> 1 "
+            L"DECLARE @obj int; "
+            L"SELECT @obj=object_id FROM sys.objects WHERE object_id=OBJECT_ID(N'dbo.tbl_Users', N'U'); "
+            L"IF @obj IS NULL OR @@TRANCOUNT <> 1 "
             L"RAISERROR('Native database transaction unavailable', 16, 1);")) {
-        return MakeErrorReply(req, MultipullResult::db_error);
+        return failDb("tx_materialize");
     }
 
-    if (!EnsureMultipullSchema(session)) return MakeErrorReply(req, MultipullResult::db_error);
+    if (!EnsureMultipullSchema(session)) return failDb("ensure_schema");
 
     // Serialize per-account multipull requests & purchases.
     if (!session.Execute(
@@ -588,7 +599,7 @@ inline DrawReply ExecuteDrawTransaction(
             L"EXEC @al = sys.sp_getapplock @Resource=N'sdgo.capsule_multipull.account." +
             Num(account) + L"',@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=5000;"
             L"IF @al < 0 RAISERROR('Account multipull lock busy', 16, 1);")) {
-        return MakeErrorReply(req, MultipullResult::db_error);
+        return failDb("applock");
     }
 
     const std::wstring reqIdHex = HexLiteral(req.request_id.data(), req.request_id.size());
@@ -600,15 +611,15 @@ inline DrawReply ExecuteDrawTransaction(
             L"FROM sdgo_capsule_multipull.Requests WITH(UPDLOCK, HOLDLOCK) "
             L"WHERE AccountNumber=" + Num(account) + L" AND RequestId=" + reqIdHex + L";",
             &sets)) {
-        return MakeErrorReply(req, MultipullResult::db_error);
+        return failDb("replay_select");
     }
     if (!sets.empty() && !sets[0].empty()) {
         const auto& row = sets[0][0];
-        if (row.size() < 6) return MakeErrorReply(req, MultipullResult::db_error);
+        if (row.size() < 6) return failDb("replay_parse");
         std::int64_t mk = 0, mid = 0, pr = 0, cur = 0, cnt = 0;
         if (!ParseI64(row[0], &mk) || !ParseI64(row[1], &mid) ||
             !ParseI64(row[2], &pr) || !ParseI64(row[3], &cur) || !ParseI64(row[4], &cnt)) {
-            return MakeErrorReply(req, MultipullResult::db_error);
+            return failDb("replay_parse");
         }
         if (mk != static_cast<std::int64_t>(req.machine_kind) ||
             mid != static_cast<std::int64_t>(req.machine_id) ||
@@ -621,10 +632,11 @@ inline DrawReply ExecuteDrawTransaction(
         DrawReply replayed{};
         if (!DecodeHexString(row[5], &savedBytes) ||
             !wire::DecodeDrawReply(savedBytes.data(), savedBytes.size(), &replayed)) {
-            return MakeErrorReply(req, MultipullResult::db_error);
+            return failDb("replay_decode");
         }
         replayed.flags |= kFlagReplay;
-        tx.Commit();
+        if (!tx.Commit()) return failDb("tx_commit");
+        MultipullSchemaVerifiedFlag().store(true, std::memory_order_release);
         return replayed;
     }
 
@@ -646,7 +658,7 @@ inline DrawReply ExecuteDrawTransaction(
         L"WHERE Singleton=1 AND SchemaVersion=3 AND Enabled=1 AND MachineID=" + Num(req.machine_id) +
         L" AND PriceGP BETWEEN 1 AND 1000000000) THEN 1 ELSE 0 END;";
     if (!session.Query(precheckSql, &sets) || sets.size() != 5 || sets[0].empty()) {
-        return MakeErrorReply(req, MultipullResult::db_error);
+        return failDb("precheck");
     }
     if (sets[3].empty() || sets[3][0].size() < 3) {
         return MakeErrorReply(req, MultipullResult::machine_unavailable);
@@ -661,7 +673,7 @@ inline DrawReply ExecuteDrawTransaction(
         !ParseI64(sets[3][0][1], &dbType) ||
         !ParseI64(sets[3][0][2], &dbDisable) ||
         sets[4].empty() || !ParseI64(sets[4][0][0], &isCollection)) {
-        return MakeErrorReply(req, MultipullResult::db_error);
+        return failDb("precheck");
     }
 
     if (dbDisable != 0 || dbPrice <= 0) {
@@ -710,14 +722,14 @@ inline DrawReply ExecuteDrawTransaction(
                 L"SELECT @r AS rval,@b AS bal;",
                 &sets) ||
             sets.empty() || sets[0].empty() || sets[0][0].size() < 2) {
-            return MakeErrorReply(req, MultipullResult::db_error);
+            return failDb("gp_deduct");
         }
         std::int64_t rval = -1, bal = 0;
         if (!ParseI64(sets[0][0][0], &rval) || !ParseI64(sets[0][0][1], &bal)) {
-            return MakeErrorReply(req, MultipullResult::db_error);
+            return failDb("gp_deduct");
         }
         if (rval == 3) return MakeErrorReply(req, MultipullResult::insufficient_gp);
-        if (rval != 0) return MakeErrorReply(req, MultipullResult::db_error);
+        if (rval != 0) return failDb("gp_deduct");
         if (bal >= 0 && bal <= 0x7FFFFFFFLL) remainingGp = static_cast<std::uint32_t>(bal);
     } else {
         sets.clear();
@@ -729,14 +741,14 @@ inline DrawReply ExecuteDrawTransaction(
                 L"SELECT @r AS rval,@b AS bal;",
                 &sets) ||
             sets.empty() || sets[0].empty() || sets[0][0].size() < 2) {
-            return MakeErrorReply(req, MultipullResult::db_error);
+            return failDb("coin_deduct");
         }
         std::int64_t rval = -1, bal = 0;
         if (!ParseI64(sets[0][0][0], &rval) || !ParseI64(sets[0][0][1], &bal)) {
-            return MakeErrorReply(req, MultipullResult::db_error);
+            return failDb("coin_deduct");
         }
         if (rval == 1 || rval == 3) return MakeErrorReply(req, MultipullResult::insufficient_coin);
-        if (rval != 0) return MakeErrorReply(req, MultipullResult::db_error);
+        if (rval != 0) return failDb("coin_deduct");
         if (bal >= 0 && bal <= 0x7FFFFFFFLL) remainingCoin = static_cast<std::uint32_t>(bal);
     }
 
@@ -765,24 +777,24 @@ inline DrawReply ExecuteDrawTransaction(
                     L"SELECT @rc AS rc;",
                     &sets) ||
                 sets.empty()) {
-                return MakeErrorReply(req, MultipullResult::db_error);
+                return failDb("draw_collection");
             }
             const auto& rcRows = sets.back();
             std::int64_t rc = -1;
             if (rcRows.empty() || rcRows[0].empty() || !ParseI64(rcRows[0][0], &rc)) {
-                return MakeErrorReply(req, MultipullResult::db_error);
+                return failDb("draw_collection");
             }
             if (rc == 6006) return MakeErrorReply(req, MultipullResult::quota_exceeded);
             if (rc == 3) return MakeErrorReply(req, MultipullResult::pool_exhausted);
             if (rc != 0 || sets.size() < 2 || sets[0].empty() || sets[0][0].size() < 3) {
-                return MakeErrorReply(req, MultipullResult::db_error);
+                return failDb("draw_collection");
             }
             std::int64_t serial = 0, cat = 0, amt = 0;
             if (!ParseI64(sets[0][0][0], &serial) ||
                 !ParseI64(sets[0][0][1], &cat) ||
                 !ParseI64(sets[0][0][2], &amt) ||
                 serial <= 0 || cat <= 0 || amt <= 0) {
-                return MakeErrorReply(req, MultipullResult::db_error);
+                return failDb("draw_collection");
             }
             item.serial = static_cast<std::uint64_t>(serial);
             item.item_category = static_cast<std::uint32_t>(cat);
@@ -798,20 +810,20 @@ inline DrawReply ExecuteDrawTransaction(
                     L"SELECT @rc AS rc,@serial AS serial,@cat AS cat,@amt AS amt;",
                     &sets) ||
                 sets.empty() || sets[0].empty() || sets[0][0].size() < 4) {
-                return MakeErrorReply(req, MultipullResult::db_error);
+                return failDb("draw_activity");
             }
             std::int64_t rc = -1, serial = 0, cat = 0, amt = 0;
             if (!ParseI64(sets[0][0][0], &rc) ||
                 !ParseI64(sets[0][0][1], &serial) ||
                 !ParseI64(sets[0][0][2], &cat) ||
                 !ParseI64(sets[0][0][3], &amt)) {
-                return MakeErrorReply(req, MultipullResult::db_error);
+                return failDb("draw_activity");
             }
             if (rc == 3 || rc == 1003 || rc == 1004 || rc == 9999) {
                 return MakeErrorReply(req, MultipullResult::pool_exhausted);
             }
             if (rc != 0 || cat <= 0 || amt <= 0) {
-                return MakeErrorReply(req, MultipullResult::db_error);
+                return failDb("draw_activity");
             }
             item.item_category = static_cast<std::uint32_t>(cat);
             item.amount = static_cast<std::uint32_t>(amt);
@@ -824,11 +836,11 @@ inline DrawReply ExecuteDrawTransaction(
                         L"@retVal=@gr OUTPUT,@retGP=@gb OUTPUT; SELECT @gr AS gr,@gb AS gb;",
                         &sets) ||
                     sets.empty() || sets[0].empty() || sets[0][0].size() < 2) {
-                    return MakeErrorReply(req, MultipullResult::db_error);
+                    return failDb("draw_activity");
                 }
                 std::int64_t gr = -1, gb = 0;
                 if (!ParseI64(sets[0][0][0], &gr) || !ParseI64(sets[0][0][1], &gb) || gr != 0) {
-                    return MakeErrorReply(req, MultipullResult::db_error);
+                    return failDb("draw_activity");
                 }
                 if (gb >= 0 && gb <= 0x7FFFFFFFLL) reply.remaining_gp = static_cast<std::uint32_t>(gb);
                 const std::uint64_t nextBonus =
@@ -839,7 +851,7 @@ inline DrawReply ExecuteDrawTransaction(
                 item.serial = 0;
                 item.delivery_kind = DeliveryKind::direct_gp;
             } else {
-                if (serial <= 0) return MakeErrorReply(req, MultipullResult::db_error);
+                if (serial <= 0) return failDb("draw_activity");
                 item.serial = static_cast<std::uint64_t>(serial);
                 item.delivery_kind = DeliveryKind::dropbox;
             }
@@ -854,25 +866,25 @@ inline DrawReply ExecuteDrawTransaction(
                     L"SELECT @rc AS rc;",
                     &sets) ||
                 sets.empty()) {
-                return MakeErrorReply(req, MultipullResult::db_error);
+                return failDb("draw_capsule");
             }
             const auto& rcRows = sets.back();
             std::int64_t rc = -1;
             if (rcRows.empty() || rcRows[0].empty() || !ParseI64(rcRows[0][0], &rc)) {
-                return MakeErrorReply(req, MultipullResult::db_error);
+                return failDb("draw_capsule");
             }
             if (rc == 3) return MakeErrorReply(req, MultipullResult::hangar_full);
             if (rc == 1003 || rc == 1004 || rc == 9999) {
                 return MakeErrorReply(req, MultipullResult::pool_exhausted);
             }
             if (rc != 0 || sets.size() < 2 || sets[0].empty() || sets[0][0].size() < 2) {
-                return MakeErrorReply(req, MultipullResult::db_error);
+                return failDb("draw_capsule");
             }
             std::int64_t userUnitNum = 0, unitId = 0;
             if (!ParseI64(sets[0][0][0], &userUnitNum) ||
                 !ParseI64(sets[0][0][1], &unitId) ||
                 userUnitNum <= 0 || unitId <= 0) {
-                return MakeErrorReply(req, MultipullResult::db_error);
+                return failDb("draw_capsule");
             }
             item.serial = static_cast<std::uint64_t>(userUnitNum);
             item.item_category = 0;
@@ -888,7 +900,7 @@ inline DrawReply ExecuteDrawTransaction(
     std::uint32_t encodedBytes = 0;
     if (!wire::EncodeDrawReply(reply, encoded.data(), encoded.size(), &encodedBytes) ||
         encodedBytes == 0 || encodedBytes > 1200) {
-        return MakeErrorReply(req, MultipullResult::db_error);
+        return failDb("encode_reply");
     }
 
     const std::wstring payloadHex = HexLiteral(encoded.data(), encodedBytes);
@@ -901,10 +913,11 @@ inline DrawReply ExecuteDrawTransaction(
             Num(req.expected_unit_price) + L"," +
             Num(static_cast<std::int64_t>(req.expected_currency)) + L"," +
             Num(req.count) + L"," + payloadHex + L");")) {
-        return MakeErrorReply(req, MultipullResult::db_error);
+        return failDb("insert_receipt");
     }
 
-    if (!tx.Commit()) return MakeErrorReply(req, MultipullResult::db_error);
+    if (!tx.Commit()) return failDb("tx_commit");
+    MultipullSchemaVerifiedFlag().store(true, std::memory_order_release);
     return reply;
 }
 
