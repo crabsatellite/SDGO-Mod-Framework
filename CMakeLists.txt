@@ -803,8 +803,8 @@ sdgo_add_mod(oc_custom_server SERVER DESCRIPTION "over-custom six-stat enhanceme
 sdgo_add_mod(oc_custom_battle SERVER DESCRIPTION "over-custom six-stat enhancement (Battle)"
              SOURCES mods/oc_custom_battle/oc_custom_battle.cpp)
 sdgo_add_mod(oc_custom_client DESCRIPTION "over-custom six-stat enhancement (client)"
-             SOURCES mods/oc_custom_client/oc_custom_client.cpp mods/oc_custom_client/original_ui.cpp mods/oc_custom_client/radar.cpp mods/oc_custom_client/room_marks.cpp mods/oc_custom_client/g1_native.cpp mods/oc_custom_client/factory_l10n.cpp mods/oc_custom_client/unit_information.cpp
-             LIBS user32)
+             SOURCES mods/oc_custom_client/oc_custom_client.cpp mods/oc_custom_client/original_ui.cpp mods/oc_custom_client/radar.cpp mods/oc_custom_client/experience_panel.cpp mods/oc_custom_client/room_marks.cpp mods/oc_custom_client/g1_native.cpp mods/oc_custom_client/factory_l10n.cpp mods/oc_custom_client/unit_information.cpp
+             LIBS user32 comctl32)
 
 
 # Private feature libraries; no room metadata or gameplay state enters the core.
@@ -1940,8 +1940,8 @@ if(BUILD_TESTING)
     add_test(NAME oc_information_server_offline COMMAND oc_information_server_test)
     set_tests_properties(oc_information_server_offline PROPERTIES TIMEOUT 30)
     add_executable(oc_unit_information_test tests/oc_unit_information_test.cpp
-                   mods/oc_custom_client/unit_information.cpp mods/oc_custom_client/original_ui.cpp mods/oc_custom_client/radar.cpp)
-    target_link_libraries(oc_unit_information_test PRIVATE sdgo_api user32)
+                   mods/oc_custom_client/unit_information.cpp mods/oc_custom_client/original_ui.cpp mods/oc_custom_client/radar.cpp mods/oc_custom_client/experience_panel.cpp)
+    target_link_libraries(oc_unit_information_test PRIVATE sdgo_api user32 comctl32)
     sdgo_strict(oc_unit_information_test)
     add_test(NAME oc_unit_information_offline COMMAND oc_unit_information_test)
     set_tests_properties(oc_unit_information_offline PROPERTIES TIMEOUT 30)
@@ -1955,16 +1955,21 @@ if(BUILD_TESTING)
     add_library(oc_item_list_probe SHARED EXCLUDE_FROM_ALL tests/oc_item_list_probe.cpp)
     target_link_libraries(oc_item_list_probe PRIVATE sdgo_api)
     sdgo_strict(oc_item_list_probe)
+    add_executable(experience_test tests/experience_test.cpp)
+    target_link_libraries(experience_test PRIVATE sdgo_api)
+    sdgo_strict(experience_test)
+    add_test(NAME experience_offline COMMAND experience_test)
+
     add_executable(oc_item_selection_test tests/oc_item_selection_test.cpp)
     target_link_libraries(oc_item_selection_test PRIVATE sdgo_api)
     sdgo_strict(oc_item_selection_test)
     add_test(NAME oc_item_selection_offline COMMAND oc_item_selection_test)
 
     add_executable(oc_inventory_queue_test tests/oc_inventory_queue_test.cpp
-                   mods/oc_custom_client/original_ui.cpp mods/oc_custom_client/radar.cpp
+                   mods/oc_custom_client/original_ui.cpp mods/oc_custom_client/radar.cpp mods/oc_custom_client/experience_panel.cpp
                    mods/oc_custom_client/room_marks.cpp mods/oc_custom_client/g1_native.cpp
                    mods/oc_custom_client/factory_l10n.cpp mods/oc_custom_client/unit_information.cpp)
-    target_link_libraries(oc_inventory_queue_test PRIVATE sdgo_api user32)
+    target_link_libraries(oc_inventory_queue_test PRIVATE sdgo_api user32 comctl32)
     sdgo_strict(oc_inventory_queue_test)
     add_test(NAME oc_inventory_queue_offline COMMAND oc_inventory_queue_test)
     set_tests_properties(oc_inventory_queue_offline PROPERTIES TIMEOUT 30)

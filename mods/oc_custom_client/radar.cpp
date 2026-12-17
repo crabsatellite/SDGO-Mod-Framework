@@ -1,4 +1,5 @@
 #include "radar.h"
+#include "experience_panel.h"
 
 #include <windows.h>
 #include <d3d9.h>
@@ -69,6 +70,7 @@ bool g_was_visible = false;
 volatile LONG g_frames = 0;
 void* const* g_renderer = nullptr;
 
+void* g_model_dialog = nullptr;
 void* g_model = nullptr; // the factory's CUIMulti3DRender
 void* g_page = nullptr;
 bool g_after_model = false;
@@ -219,8 +221,12 @@ void __fastcall RenderHook(void* self, void*, void* argument) {
         if (self == g_page && g_page && Read<std::uint8_t>(self, kVisible)) InterlockedIncrement(&g_page_draws);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
-    g_render(self, argument);
+    // The factory queues its model, name and pedestal for later passes. While
+    // editing, reserve this dialog's area for the panel before any are queued.
+    if (self != g_model_dialog || !experience::Open()) g_render(self, argument);
     __try {
+        if (self == g_model_dialog && g_page && !g_hide_page && Read<std::uint8_t>(g_page, kVisible))
+            experience::Draw(Device(),g_page,argument);
 
         if (self == g_dialog) {
             if (g_after_model && ModelDrawn()) return; // drawn after the model instead
@@ -398,7 +404,10 @@ bool SetReplacedPage(void* dialog) noexcept {
     return true;
 }
 
-void SetModelControl(void* control) noexcept { g_model = control; }
+void SetModelControl(void* control, void* dialog) noexcept {
+    g_model = control;
+    g_model_dialog = dialog && Adopt(dialog,nullptr) ? dialog : nullptr;
+}
 
 void SetDrawOrder(bool after_model, bool hide_page) noexcept {
     g_after_model = after_model;

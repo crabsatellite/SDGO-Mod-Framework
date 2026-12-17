@@ -74,7 +74,7 @@ const Shape& Current() noexcept;
 
 // Draw order (game thread).
 bool SetReplacedPage(void* dialog) noexcept;                  // native page in the OC tab's slot (adopted)
-void SetModelControl(void* control) noexcept;                 // the factory's unit model control
+void SetModelControl(void* control, void* dialog = nullptr) noexcept;                 // the factory's unit model control
 void SetDrawOrder(bool after_model, bool hide_page) noexcept; // per frame
 void AfterModelDraw(void* control) noexcept;                  // from the CUIMulti3DRender draw hook
 std::uint32_t AfterModelFrames() noexcept;                    // charts drawn after the unit model

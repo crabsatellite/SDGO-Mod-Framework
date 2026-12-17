@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "oc_session.h"
+#include "experience.h"
 #include "sdgo/oc_custom_protocol.h"
 #include "sdgo/sdgo_api.h"
 
@@ -1428,6 +1429,7 @@ std::int32_t HandleMode(std::uint8_t* reply, std::uint32_t* produced) {
     // Advertise implemented capabilities independently of that readiness state:
     // clients retain this reply, while EX requests still require a valid session.
     mode.flags = (SchemaReady() ? kModeFlagSchemaReady : 0u) |
+                 (mode.enabled ? kModeFlagExperience : 0u) |
                  (mode.oc_mode ? kModeFlagEx : 0u) |
                  (g_settings.enabled && g_settings.room_mode ? kModeFlagRoomRule : 0u) |
                  (g_settings.enabled && g_settings.room_mode && g_settings.g1 ? kModeFlagG1 : 0u);
@@ -1488,6 +1490,23 @@ std::int32_t __cdecl ExtensionHandler(void*, std::uint32_t actor, std::uint16_t 
     *produced = 0;
     const auto wrapped = static_cast<Command>(command);
     if (wrapped == Command::mode) return HandleMode(reply, produced);
+    if (wrapped == Command::experience && g_settings.enabled) {
+        xp::Request request;
+        xp::Reply result;
+        if (reply_capacity < xp::replyBytes || !xp::Read(payload, payload_bytes, request))
+            return static_cast<std::int32_t>(WireStatus::invalid_argument);
+        Session session(20);
+        if (!game_database || !session.Open(game_database) || !ValidateConnection(game_database, session) ||
+            !server::Experience(session, g_billing_db, actor, request, result)) {
+            Log(SDGO_LOG_ERROR, "experience transaction unavailable action=%d unit=%llu",
+                static_cast<int>(request.action), static_cast<unsigned long long>(request.before.uid));
+            return static_cast<std::int32_t>(WireStatus::database_unavailable);
+        }
+        xp::Write(reply, result);
+        *produced = static_cast<std::uint32_t>(xp::replyBytes);
+        if (result.result == xp::Result::ok && request.action == xp::Action::apply) RefreshUserInfo(actor);
+        return static_cast<std::int32_t>(WireStatus::success);
+    }
     if (!g_settings.enabled || !(g_settings.oc_mode || g_settings.room_mode))
         return static_cast<std::int32_t>(WireStatus::disabled);
     if (wrapped == Command::g1_rules) return HandleG1Rules(payload, payload_bytes, reply, produced);

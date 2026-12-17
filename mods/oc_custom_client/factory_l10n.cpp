@@ -210,6 +210,12 @@ bool Visible(void* control) noexcept {
 }
 
 std::size_t SkinCount(void* control) noexcept {
+    // During a factory transition the exit-control slot may still be unbound.
+    MEMORY_BASIC_INFORMATION region{};
+    if (!control || !VirtualQuery(control,&region,sizeof(region)) || region.State!=MEM_COMMIT ||
+        (region.Protect & (PAGE_NOACCESS|PAGE_GUARD)) ||
+        static_cast<const BYTE*>(control)+kSkinsEnd+sizeof(void*) >
+            static_cast<const BYTE*>(region.BaseAddress)+region.RegionSize) return 0;
     __try {
         const auto begin = Read<std::uintptr_t>(control, kSkinsBegin);
         const auto end = Read<std::uintptr_t>(control, kSkinsEnd);

@@ -33,6 +33,19 @@ Each owned unit keeps its own OC profile (normal points for speed, HP, attack, d
 
 ## Player factory and room walkthrough
 
+### EXP transfer
+
+Open **经验值转换** in the factory. The left panel shows the active unit's level and progress. Its two buttons separate spending full cans from filling empty ones. Single-can transfers remain available.
+
+- **批量使用经验罐** lets you gain one level, target a specific level with the level controls or reach the normal cap of 12. Automatic selection minimizes excess EXP first and can count second. Remaining EXP carries into the new level. A shortfall appears if your inventory cannot cover the target.
+- To combine sizes manually, enter counts for the 200, 1,000, 1,500 and 5,000 EXP rows or use their plus and minus buttons. Check the projected level, progress and quantities before confirming. Rentals and units already at the normal cap cannot use the batch action. EX follows the game's event rules.
+- **填充空经验罐** fills whole cans at one GB per EXP. Two 200 cans and one 1,000 can cost 1,400 GB. Check the total and remaining balance before payment. Full cans go into inventory for any eligible unit. M currency, capsule coins and stored EXP remain untouched.
+- Choose **返回修改** to edit a selection. The server rechecks ownership, balance, growth costs and stocks. If they change, review the updated values and select again.
+
+![Selecting cans, reviewing costs and previewing a level increase](experience-cans-demo.webp)
+
+Update WorldServer before clients and enable the OC and friend-gift transport modules on both sides. All three enhancement modes support this page. The new buttons stay hidden on older servers. The server's growth table supplies the thresholds.
+
 ### Factory **`终极强化`** (Over Custom) tab
 
 Set the unit you want to enhance as your active unit and enter the factory (**`整备室`**). When the server runs `oc` or `room` mode, the factory becomes a dual-system factory with the **`终极强化`** tab right after **`特殊扩张`**. Every other native tab keeps its own layout and data.

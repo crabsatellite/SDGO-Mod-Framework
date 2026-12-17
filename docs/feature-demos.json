@@ -2,6 +2,16 @@
   "schema_version": 1,
   "demos": [
     {
+      "id": "experience-cans",
+      "path": "docs/experience-cans-demo.webp",
+      "since": "1.17.6",
+      "mods": ["oc_custom_client", "oc_custom_server"],
+      "title_zh": "经验罐选量、费用核对与升级预览",
+      "title_en": "Selecting cans, reviewing costs and previewing a level increase",
+      "guide_zh": "docs/over-custom.zh-CN.md",
+      "guide_en": "docs/over-custom.md"
+    },
+    {
       "id": "capsule-multipull",
       "path": "docs/capsule-multipull.webp",
       "since": "1.17.5",

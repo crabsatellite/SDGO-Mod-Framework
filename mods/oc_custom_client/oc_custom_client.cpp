@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "display_text.h"
+#include "experience_panel.h"
 #include "factory_l10n.h"
 #include "g1_native.h"
 #include "item_selection.h"
@@ -319,6 +320,7 @@ struct State {
     Carrier carrier{};
     bool mode_known = false;
     bool server_oc_mode = false;
+    bool experience_available = false;
     bool room_rule = false; // "room" mode: the room title decides OC or the custom skills
     bool mode_reply_seen = false; // the mode reply's flags (G改 1.0) were read, not only a record carrier
     bool profile_present = false;
@@ -971,6 +973,8 @@ void __cdecl OnReply(void*, std::uint16_t command, std::int32_t status, const st
             s.mode_known = true;
             s.server_oc_mode = mode.enabled && mode.oc_mode;
             s.room_rule = mode.enabled && (mode.flags & kModeFlagRoomRule) != 0;
+            s.experience_available = mode.enabled && (mode.flags & kModeFlagExperience) != 0;
+            LogF(SDGO_LOG_INFO, "factory experience capability=%u", s.experience_available ? 1u : 0u);
             s.ex_available = mode.enabled && (mode.flags & kModeFlagEx) != 0;
             g_g1.available = s.room_rule && (mode.flags & kModeFlagG1) != 0;
             s.mode_reply_seen = true;
@@ -1660,6 +1664,67 @@ bool RoomPlaysOc() {
     return g_room_view.known && g_room_view.system == RoomSystem::oc;
 }
 
+using RefreshFactory = void(__thiscall*)(void*);
+RefreshFactory g_experience_refresh{}, g_inventory_refresh{};
+bool g_inventory_pending = false;
+bool SetControlText(void* control, const ui::NativeString* text) noexcept;
+
+void SetExperienceCaption(void* component, std::size_t offset, const std::wstring& value) {
+    auto* control = Read<void*>(component,offset);
+    if (!control || Read<void*>(control,0x15C) != g_ui.page_dialog()) return;
+    const auto text = ui::ViewOf(value);
+    SetControlText(control,&text);
+}
+
+// The client's local growth table can differ from World. Keep this display
+// local to the current unit and page, leaving all shared grid records alone.
+void ShowExperience(const xp::Stock& stock) {
+    if (!g_ui.Alive() || !PageActive() || !UpgradeTabSelected() || g_state_data.unit_uid!=stock.uid ||
+        stock.level<1 || stock.level>xp::cap) return;
+    auto* component = g_ui.component();
+    if (Read<std::uint64_t>(component,kPageRecord+8)!=stock.uid) return;
+    const int cost = stock.costs[stock.level-1];
+    if (cost<=0) return;
+    const int rate = static_cast<int>((std::min)(100LL,100LL*stock.exp/cost));
+    SetExperienceCaption(component,0x38,std::to_wstring(stock.exp)+L"/"+std::to_wstring(cost)+
+                         L" ("+std::to_wstring(rate)+L"%)");
+    // Both native progress sprites use the same normalized clip fraction.
+    for (auto offset : {0x3C,0x40}) {
+        auto* control = Read<void*>(component,offset);
+        if (!control || Read<void*>(control,0x15C)!=g_ui.page_dialog()) continue;
+        const auto skins = Read<void**>(control,0x1A4);
+        if (!skins || Read<void**>(control,0x1A8)<=skins || !*skins) continue;
+        if (auto* sprite = Read<void*>(*skins)) PutValue<float>(sprite,0x138,rate/100.f);
+    }
+}
+
+void UpdateExperience(const xp::Stock& stock, xp::Action action) {
+    if (action == xp::Action::inspect) { ShowExperience(stock); return; }
+    g_inventory_pending = true;
+    if (g_profile && *g_profile && action == xp::Action::fill)
+        PutValue<std::uint32_t>(*g_profile, 0x18F, static_cast<std::uint32_t>(stock.gb));
+    if (action == xp::Action::apply) {
+        HMODULE gift = GetModuleHandleW(L"friend_unit_gift_client.dll");
+        const auto sync = gift ? reinterpret_cast<sdgo::friend_unit_gift::ClientQueueUnitSyncFn>(
+            GetProcAddress(gift, SDGO_FRIEND_UNIT_GIFT_CLIENT_QUEUE_UNIT_SYNC_EXPORT)) : nullptr;
+        if (sync) sync(stock.uid);
+        if (g_state_data.unit_uid == stock.uid) {
+            if (g_profile && *g_profile && Read<std::uint64_t>(*g_profile,kProfileActiveRecord+8)==stock.uid &&
+                g_ui.Alive() && PageActive() && UpgradeTabSelected()) {
+                auto* record = *g_profile + kProfileActiveRecord;
+                PutValue<std::uint8_t>(record,16,static_cast<std::uint8_t>(stock.level));
+                PutValue<std::uint32_t>(record,0x84,static_cast<std::uint32_t>(stock.exp));
+                g_state_data.record_level = static_cast<std::uint8_t>(stock.level);
+                g_experience_refresh(static_cast<std::uint8_t*>(g_ui.component()) - kPageComponent);
+            }
+            RefreshActiveUnit();
+            if (g_state_data.server_oc_mode) g_state_data.queued = Pending::profile;
+        }
+    }
+    ShowExperience(stock);
+    LogF(SDGO_LOG_INFO, "experience settled action=%d level=%d progress=%d", static_cast<int>(action), stock.level, stock.exp);
+}
+
 void CALLBACK Tick(HWND, UINT, UINT_PTR, DWORD) {
     if (g_tick_active || GetCurrentThreadId() != g_ui_thread) return;
     g_tick_active = true;
@@ -1668,6 +1733,7 @@ void CALLBACK Tick(HWND, UINT, UINT_PTR, DWORD) {
         RefreshRoomView();
         if (g_ui.Loaded() && !g_ui.Alive()) {
             ForgetHidden(); // the page and its siblings are gone
+            experience::Page(0, g_send, g_state, UpdateExperience);
             radar::Forget();
             g_ui.Detach();
         }
@@ -1703,6 +1769,10 @@ void AttachUnsafe() {
         return;
     }
     AdoptRecord(g_ui.component());
+    SetExperienceCaption(g_ui.component(),0x2C,L"等级");
+    SetExperienceCaption(g_ui.component(),0x34,L"经验值");
+    if (!experience::Attach(g_ui.page_dialog(),g_bindings))
+        Log(SDGO_LOG_ERROR,"experience captions unavailable on the factory upgrade page");
     // The current page keeps its unit-view buttons along y 590..612 where the
     // OC-era layout put the reset bar; the allocation window sits 40 px higher.
     if (void* over = g_ui.window_dialog(ui::window_over)) {
@@ -1780,6 +1850,10 @@ void __fastcall PageUpdateHook(void* owner, void*) {
             // page would have.
             else if (OcTabPending() && g_ui.Alive()) Render();
             g_ui.AdvancePageSlide();
+            const bool show = g_state_data.experience_available && g_ui.Alive() && PageActive() &&
+                              UpgradeTabSelected() && !g_oc_page_shown && !OcTabPending();
+            if (show && g_app && g_app()) experience::BindInput(Read<HWND>(g_app(),0x3c));
+            experience::Page(show ? g_state_data.unit_uid : 0, g_send, g_state, UpdateExperience);
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_ui.Detach();
@@ -1805,7 +1879,7 @@ bool DispatchClick(void* service, std::uint32_t event, void* control) {
 }
 
 void __stdcall PageCallbackHook(void* service, std::uint32_t event, std::uintptr_t second, void* control) {
-    if (DispatchClick(service, event, control)) return;
+    if (experience::Open() || DispatchClick(service, event, control)) return;
     g_callback_original(service, event, second, control);
 }
 
@@ -2436,7 +2510,7 @@ std::array<InventorySeen, 4> g_inventories{};
 using InventoryDragStart = void(__thiscall*)(void*, void*);
 InventoryDragStart g_inventory_drag_start_original = nullptr;
 void __fastcall InventoryDragStartHook(void* service, void*, void* message) {
-    if (g_oc_page_shown) return;
+    if (g_oc_page_shown || experience::Open()) return;
     g_inventory_drag_start_original(service, message);
 }
 
@@ -2444,6 +2518,11 @@ void __fastcall InventoryUpdateHook(void* service, void*) {
     g_inventory_update_original(service);
     __try {
         if (Read<void*>(service) != g_inventory_vtable) return;
+        if (g_inventory_pending && Read<std::uint8_t>(service,0xE4) && PageActive() && UpgradeTabSelected() &&
+            Read<int>(service,0x178) != -1 && Read<int>(service,0x178) != 1 && !Read<int>(service,0x184)) {
+            g_inventory_pending = false;
+            g_inventory_refresh(service);
+        }
         const auto now = GetTickCount64();
         InventorySeen* slot = nullptr;
         for (auto& seen : g_inventories)
@@ -2567,7 +2646,7 @@ void FindModelDialog(void* service) noexcept {
         void* control = dialogs[index] ? FindControl(dialogs[index], &native, 16) : nullptr;
         if (!control) continue;
         found = true;
-        radar::SetModelControl(control);
+        radar::SetModelControl(control,dialogs[index]);
         LogF(SDGO_LOG_INFO, "oc draw order: unit model control %p found; the chart draws after it", control);
         return;
     }
@@ -2650,6 +2729,7 @@ void WatchFrame() noexcept {
 }
 
 void __fastcall Multi3DDrawHook(void* control, void*) {
+    if (experience::Open() && radar::ModelControl(control)) return;
     g_multi3d_draw_original(control);
     radar::AfterModelDraw(control);
     if (radar::ModelControl(control)) WatchFrame();
@@ -2660,7 +2740,7 @@ void __fastcall Multi3DDrawHook(void* control, void*) {
 void ApplyFactoryActions(void* service) noexcept {
     __try {
         if (!service || Read<void*>(service) != g_factory_vtable) return;
-        if (!g_oc_page_shown) {
+        if (!g_oc_page_shown && !experience::Open()) {
             RestoreFactoryActions();
             return;
         }
@@ -3823,6 +3903,9 @@ SDGO_MOD_ENTRY {
         !api->HookCode(mod, "oc_custom.client_upgrade_update", reinterpret_cast<void*>(&PageUpdateHook),
                        reinterpret_cast<void**>(&g_update_original)))
         return 0;
+    g_experience_refresh = reinterpret_cast<RefreshFactory>(api->Symbol(mod, "oc_custom.client_experience_refresh"));
+    g_inventory_refresh = reinterpret_cast<RefreshFactory>(api->Symbol(mod, "oc_custom.client_inventory_refresh"));
+    if (!g_experience_refresh || !g_inventory_refresh) return 0;
     g_inventory_vtable = api->Symbol(mod, "oc_custom.client_inventory_vtable");
     if (!api->HookCode(mod, "oc_custom.client_inventory_drag_start", reinterpret_cast<void*>(&InventoryDragStartHook),
                        reinterpret_cast<void**>(&g_inventory_drag_start_original))) return 0;

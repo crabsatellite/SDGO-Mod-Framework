@@ -74,6 +74,7 @@ inline constexpr std::uint32_t kModeFlagRoomRule = 1u << 1;
 // Room mode also offers G改 1.0 rooms: the World Mod loaded a G改 1.0 rule set.
 inline constexpr std::uint32_t kModeFlagG1 = 1u << 2;
 inline constexpr std::uint32_t kModeFlagEx = 1u << 3;
+inline constexpr std::uint32_t kModeFlagExperience = 1u << 4;
 // This retained item is named EX ability modifier in the compatible client.
 // Its newer native type (9) is not the old OC type (5); the Mod owns its use.
 inline constexpr std::uint32_t kExSettingItem = 3240013;
@@ -249,11 +250,12 @@ enum class Command : std::uint16_t {
     g1_reset = 0x100D,      // empty the loadout, charging the reset GP
     ex_info = 0x100E,       // selected EX ability and available setting kits
     ex_set = 0x100F,        // confirmed EX selection
+    experience = 0x1011,   // inspect inventory, apply full cans or fill empty cans with GB
     information = 0x1010,  // read-only public build; never creates or changes a profile
 };
 
 inline constexpr std::uint16_t kFirstCommand = 0x1000;
-inline constexpr std::uint16_t kLastCommand = 0x1010;
+inline constexpr std::uint16_t kLastCommand = 0x1011;
 
 inline friend_unit_gift::Command Wrap(Command command) noexcept {
     return static_cast<friend_unit_gift::Command>(
