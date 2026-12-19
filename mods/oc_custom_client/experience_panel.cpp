@@ -4,6 +4,7 @@
 #include <windowsx.h>
 #include <commctrl.h>
 #include <d3d9.h>
+#include <cmath>
 #include <string>
 
 namespace sdgo::oc_custom::client::experience {
@@ -12,7 +13,8 @@ using namespace xp;
 using std::wstring;
 using std::to_wstring;
 constexpr int width = 472, height = 498;
-constexpr int entryX = 16, entryY = 296, entryW = 216, entryH = 86;
+// Coordinates within the native left-hand upgrade dialog (0799).
+constexpr int entryX = 16, entryY = 196, entryW = 216, entryH = 86;
 constexpr int panelX = 276, panelY = 114;
 constexpr UINT_PTR hook = 0x58504341;
 enum Control {
@@ -24,8 +26,9 @@ struct Panel {
     std::uint64_t uid{};
     bool open{}, fill{}, ready{}, confirm{}, queued{}, waiting{}, dirty{true};
     int focus{-1}, hover{}, pressed{}, target{};
-    bool replace{};
+    bool replace{}, ownsPress{};
     ULONGLONG lastDraw{}, reviewAt{};
+    std::uint32_t view{}, sentView{};
     Stock stock{};
     Counts counts{};
     Request sent{};
@@ -40,6 +43,47 @@ HWND window{};
 friend_unit_gift::ClientExtensionSendFn sender{};
 friend_unit_gift::ClientExtensionStateFn transport{};
 Update update{};
+void* root{};
+void* const* modalManager{};
+
+template<class T> T& Field(void* control, int offset) {
+    return *reinterpret_cast<T*>(static_cast<BYTE*>(control)+offset);
+}
+
+bool NativeModalOpen() noexcept {
+    __try {
+        return modalManager && *modalManager && Field<std::uint32_t>(*modalManager,0x58) != 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return true;
+    }
+}
+bool PageVisible() noexcept {
+    __try {
+        return root && Field<BYTE>(root,0x162);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool PageResting() noexcept {
+    // The native left-hand dialog comes to rest at the left edge.
+    __try {
+        return PageVisible() && std::abs(Field<float>(root,0x148)) < 1.f;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+struct Frame {
+    float x, y;
+    int width, height;
+    bool Contains(float px, float py) const noexcept {
+        return px >= x && py >= y && px < x+width && py < y+height;
+    }
+};
+Frame FrameOnPage() noexcept {
+    return p.open ? Frame{panelX,panelY,width,height} :
+        Frame{Field<float>(root,0x148)+entryX,Field<float>(root,0x14C)+entryY,entryW,entryH};
+}
+void HideTextItems() noexcept;
 
 wstring Num(int n) {
     auto text = to_wstring(n);
@@ -71,6 +115,7 @@ void __cdecl Received(void*, std::uint16_t command, std::int32_t status, const s
     Reply reply;
     if (status != static_cast<int>(friend_unit_gift::WireStatus::success) ||
         !xp::Read(payload, bytes, reply) || reply.after.uid != p.sent.before.uid) {
+        if (!p.open || p.view != p.sentView || p.uid != p.sent.before.uid) return;
         Reset();
         p.ready = false;
         p.note = L"未收到有效回执，请刷新核对后再操作";
@@ -78,7 +123,7 @@ void __cdecl Received(void*, std::uint16_t command, std::int32_t status, const s
     }
     const auto action = p.sent.action;
     if (update && reply.result == Result::ok) update(reply.after, action);
-    if (p.uid != reply.after.uid || !p.open) return;
+    if (p.uid != reply.after.uid || !p.open || p.view != p.sentView) return;
     p.stock = reply.after;
     p.ready = true;
     Reset();
@@ -97,12 +142,12 @@ void Select(int level) {
 void Press(int id) {
     p.dirty = true;
     p.focus = -1;
-    if (id == closePanel && !p.waiting) { Close(); return; }
+    if (id == closePanel) { Close(); return; }
     if ((p.waiting || p.queued) && p.open) return;
     if (id == use || id == charge || id == reload) {
         Reset();
         if (id != reload) p.fill = id == charge;
-        if (!p.open || !p.ready || id == reload) { p.queued = !p.waiting; p.ready = false; }
+        if (!p.open || !p.ready || id == reload) { p.queued = true; p.ready = false; }
         p.open = true;
         return;
     }
@@ -148,7 +193,7 @@ void Press(int id) {
 struct Hit { int id, x, y, w, h; };
 std::array<Hit,40> hits{};
 int populated = 0;
-int At(int x, int y) {
+int At(float x, float y) {
     for (int i = 0; i < populated; ++i) {
         const auto& b = hits[i];
         if (x >= b.x && y >= b.y && x < b.x+b.w && y < b.y+b.h) return b.id;
@@ -159,61 +204,84 @@ LRESULT CALLBACK Input(HWND hwnd, UINT msg, WPARAM key, LPARAM pos, UINT_PTR, DW
     if (msg == WM_NCDESTROY) {
         RemoveWindowSubclass(hwnd, Input, hook);
         window = nullptr;
-        Close();
+        Detach();
+        return DefSubclassProc(hwnd,msg,key,pos);
     }
     if (msg == WM_KILLFOCUS || msg == WM_CANCELMODE) {
         p.focus = -1;
         p.pressed = none;
+        p.ownsPress = false;
         p.dirty = true;
     }
-    if (p.uid && p.lastDraw && GetTickCount64() - p.lastDraw < 1500) {
-        if (p.open && msg == WM_KEYDOWN && key == VK_ESCAPE) {
-            if (!p.waiting && !p.queued) { if (p.confirm) Press(back); else Press(closePanel); }
+    const bool down = msg == WM_LBUTTONDOWN || msg == WM_LBUTTONDBLCLK;
+    const bool up = msg == WM_LBUTTONUP;
+    if (!p.uid || !p.lastDraw || GetTickCount64()-p.lastDraw >= 250 ||
+        !PageResting() || NativeModalOpen()) {
+        if (up && p.ownsPress) {
+            p.ownsPress = false;
+            p.pressed = none;
             return 0;
         }
-        if (p.open && p.focus >= 0 && (msg == WM_CHAR || msg == WM_KEYDOWN || msg == WM_KEYUP)) {
-            if (msg == WM_KEYDOWN) {
-                auto& n = p.counts[p.focus];
-                if (key >= VK_NUMPAD0 && key <= VK_NUMPAD9) key = key-VK_NUMPAD0+'0';
-                if (key >= '0' && key <= '9') {
-                    const int wanted = (p.replace ? 0 : n)*10 + static_cast<int>(key-'0');
-                    n = (std::min)(wanted, p.Available(p.focus));
-                    p.note = n != wanted ? L"数量已调整到可用库存上限" : L"";
-                    p.replace = false;
-                } else if (key == VK_BACK || key == VK_DELETE) {
-                    n = key == VK_DELETE || p.replace ? 0 : n/10;
-                    p.replace = false;
-                    p.note.clear();
-                } else if (key == VK_TAB) {
-                    p.focus = (p.focus+1)%4;
-                    p.replace = true;
-                } else if (key == VK_RETURN) p.focus = -1;
-                p.dirty = true;
-            }
-            return 0;
+        return DefSubclassProc(hwnd,msg,key,pos);
+    }
+    if (p.open && msg == WM_KEYDOWN && key == VK_ESCAPE) {
+        if (p.confirm && !p.waiting && !p.queued) Press(back);
+        else Close();
+        return 0;
+    }
+    if (p.open && p.focus >= 0 && (msg == WM_CHAR || msg == WM_KEYDOWN || msg == WM_KEYUP)) {
+        const bool digit = (key >= '0' && key <= '9') ||
+            (msg != WM_CHAR && key >= VK_NUMPAD0 && key <= VK_NUMPAD9);
+        if (!digit && key != VK_BACK && key != VK_DELETE && key != VK_TAB && key != VK_RETURN)
+            return DefSubclassProc(hwnd,msg,key,pos);
+        if (msg == WM_KEYDOWN) {
+            auto& n = p.counts[p.focus];
+            if (key >= VK_NUMPAD0 && key <= VK_NUMPAD9) key = key-VK_NUMPAD0+'0';
+            if (digit) {
+                const int wanted = (p.replace ? 0 : n)*10 + static_cast<int>(key-'0');
+                n = (std::min)(wanted, p.Available(p.focus));
+                p.note = n != wanted ? L"数量已调整到可用库存上限" : L"";
+                p.replace = false;
+            } else if (key == VK_BACK || key == VK_DELETE) {
+                n = key == VK_DELETE || p.replace ? 0 : n/10;
+                p.replace = false;
+                p.note.clear();
+            } else if (key == VK_TAB) {
+                p.focus = (p.focus+1)%4;
+                p.replace = true;
+            } else if (key == VK_RETURN) p.focus = -1;
+            p.dirty = true;
         }
-        if (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) {
-            RECT client{};
-            if (GetClientRect(hwnd,&client) && client.right && client.bottom) {
-                int x = MulDiv(GET_X_LPARAM(pos),1024,client.right) - (p.open ? panelX : entryX);
-                int y = MulDiv(GET_Y_LPARAM(pos),768,client.bottom) - (p.open ? panelY : entryY);
-                const int id = At(x,y);
-                if (p.hover != id) { p.hover = id; p.dirty = true; }
-                if (p.open || id || p.pressed) {
-                    if (msg == WM_LBUTTONDBLCLK && p.confirm) return 0;
-                    if (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONDBLCLK) {
-                        p.pressed = id;
-                        p.dirty = true;
-                    }
-                    if (msg == WM_LBUTTONUP) {
-                        const bool valid = id && id == p.pressed;
-                        p.pressed = none;
-                        if (valid) { Press(id); populated = 0; p.hover = none; }
-                        else p.focus = -1;
-                        p.dirty = true;
-                    }
-                    if (msg != WM_MOUSEMOVE) return 0;
+        return 0;
+    }
+    if (msg == WM_MOUSEMOVE || down || up) {
+        RECT client{};
+        if (GetClientRect(hwnd,&client) && client.right > 0 && client.bottom > 0) {
+            const float x = GET_X_LPARAM(pos)*1024.f/client.right;
+            const float y = GET_Y_LPARAM(pos)*768.f/client.bottom;
+            const Frame frame = FrameOnPage();
+            const bool inside = frame.Contains(x,y);
+            const int id = inside ? At(x-frame.x,y-frame.y) : none;
+            if (p.hover != id) { p.hover = id; p.dirty = true; }
+            if (down) {
+                if (p.open && !inside) {
+                    // Let native navigation receive the original down/up pair.
+                    Close();
+                } else if (p.open || id != none) {
+                    p.ownsPress = true;
+                    p.pressed = msg == WM_LBUTTONDBLCLK && p.confirm ? none : id;
+                    p.dirty = true;
+                    return 0;
                 }
+            }
+            if (up && p.ownsPress) {
+                const bool execute = id != none && id == p.pressed;
+                p.ownsPress = false;
+                p.pressed = none;
+                if (execute) { Press(id); populated = 0; p.hover = none; }
+                else p.focus = -1;
+                p.dirty = true;
+                return 0;
             }
         }
     }
@@ -235,10 +303,15 @@ struct Caption {
 std::array<Caption,48> captions{};
 std::size_t used{};
 ui::Bindings api{};
-void* root{};
 
-template<class T> T& Field(void* control, int offset) {
-    return *reinterpret_cast<T*>(static_cast<BYTE*>(control)+offset);
+void HideTextItems() noexcept {
+    if (!root) return;
+    __try {
+        for (const auto& item : captions)
+            if (auto* control = item.control)
+                Field<BYTE>(control,0x162)=Field<BYTE>(control,0x163)=0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
 }
 DWORD Argb(Color c) { return D3DCOLOR_XRGB(GetRValue(c),GetGValue(c),GetBValue(c)); }
 void ShowTextItems() {
@@ -264,8 +337,8 @@ struct Canvas {
         if (text.empty() || used==captions.size()) return;
         auto& item=captions[used++];
         auto* c=item.control;
-        const int ax=(p.open?panelX:entryX)+x-static_cast<int>(Field<float>(root,0x148));
-        const int ay=(p.open?panelY:entryY)+y+(h-14)/2-static_cast<int>(Field<float>(root,0x14C));
+        const int ax=(p.open ? panelX-static_cast<int>(Field<float>(root,0x148)) : entryX)+x;
+        const int ay=(p.open ? panelY-static_cast<int>(Field<float>(root,0x14C)) : entryY)+y+(h-14)/2;
         const int alignment=align==DT_CENTER?2:align==DT_RIGHT?3:0;
         if (item.text==text && item.color==color && item.width==w && item.align==alignment &&
             item.x==ax && item.y==ay) return;
@@ -281,7 +354,7 @@ struct Canvas {
     }
     void Button(int id,int x,int y,int w,int h,const wstring& text,bool enabled=true,
                 Color accent=cyan,bool primary=false,int=14) const {
-        enabled = enabled && (!p.open || (!p.queued && !p.waiting));
+        enabled = enabled && (id == closePanel || !p.open || (!p.queued && !p.waiting));
         if (enabled) hits[populated++] = {id,x,y,w,h};
         const bool over = enabled && id==p.hover;
         const bool active = primary && (enabled || p.confirm);
@@ -407,10 +480,10 @@ struct Canvas {
 
 } // namespace
 
-bool Attach(void* page,const ui::Bindings& bindings) {
-    root=nullptr;
+bool Attach(void* page,const ui::Bindings& bindings,void* const* nativeModalManager) {
+    Detach();
+    modalManager=nativeModalManager;
     api=bindings;
-    captions={};
     if (!page || !api.add || !api.find || !api.text) return false;
     for (std::size_t i=0;i<captions.size();++i) {
         const wstring key=L"ExpCaption"+to_wstring(i);
@@ -429,17 +502,29 @@ bool Attach(void* page,const ui::Bindings& bindings) {
     Close();
     return true;
 }
-bool Open() { return p.open; }
+bool Open() { return p.open && PageResting() && !NativeModalOpen(); }
 void Close() {
+    ++p.view;
     Reset();
     p.open = p.ready = p.queued = false;
+    p.lastDraw = 0;
     populated = 0;
     p.hover = p.pressed = none;
+    HideTextItems();
+}
+void Detach() {
+    root = nullptr;
+    modalManager = nullptr;
+    captions = {};
+    p.uid = 0;
+    p.ownsPress = false;
+    Close();
 }
 
 void Page(std::uint64_t uid, friend_unit_gift::ClientExtensionSendFn send,
           friend_unit_gift::ClientExtensionStateFn state, Update onUpdate) {
     if (!root) uid=0;
+    if (p.open && (!PageResting() || NativeModalOpen())) Close();
     if (uid != p.uid) {
         Close();
         p.uid = uid;
@@ -461,6 +546,7 @@ void Page(std::uint64_t uid, friend_unit_gift::ClientExtensionSendFn send,
     std::uint8_t buf[requestBytes]{};
     xp::Write(buf,r);
     p.sent = r;
+    p.sentView = p.view;
     p.waiting = true;
     p.queued = false;
     if (!sender(static_cast<std::uint16_t>(Command::experience),buf,sizeof(buf),Received,nullptr)) {
@@ -479,20 +565,18 @@ void BindInput(void* handle) {
 }
 
 void Draw(IDirect3DDevice9* device,void* page,void*) {
-    if (!p.uid || !window || !device || !root || root!=page) return;
+    if (!root || root!=page) return;
+    if (!p.uid || !window || !device || !PageVisible() || NativeModalOpen()) {
+        p.lastDraw=0;
+        HideTextItems();
+        return;
+    }
     D3DVIEWPORT9 v{};
     if (FAILED(device->GetViewport(&v)) || !v.Width || !v.Height) return;
     const float sx=v.Width/1024.f, sy=v.Height/768.f;
-    const float x=v.X+(p.open?panelX:entryX)*sx-.5f, y=v.Y+(p.open?panelY:entryY)*sy-.5f;
+    const auto frame=FrameOnPage();
+    const float x=v.X+frame.x*sx-.5f, y=v.Y+frame.y*sy-.5f;
     static Canvas c{};
-    static int previousX{}, previousY{};
-    const int parentX=static_cast<int>(Field<float>(root,0x148));
-    const int parentY=static_cast<int>(Field<float>(root,0x14c));
-    if (parentX!=previousX || parentY!=previousY) {
-        previousX=parentX;
-        previousY=parentY;
-        p.dirty=true;
-    }
     if (p.dirty || c.left!=x || c.top!=y || c.sx!=sx || c.sy!=sy) {
         used=0;
         populated=0;

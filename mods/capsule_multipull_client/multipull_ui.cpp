@@ -96,6 +96,54 @@ bool CopySkinsFromButton(const UiBindings& ui, void* target, void* source,
     return HasThreeSkins(target);
 }
 
+struct TextItems {
+    std::uint8_t** first{};
+    std::size_t count{};
+    const std::uint8_t* At(std::size_t index) const noexcept {
+        if (index < count && first[index]) return first[index];
+        return count ? first[0] : nullptr;
+    }
+};
+
+TextItems ButtonTextItems(void* control) noexcept {
+    auto** first = Read<std::uint8_t**>(control, 0x190);
+    const auto begin = reinterpret_cast<std::uintptr_t>(first);
+    const auto end = Read<std::uintptr_t>(control, 0x194);
+    if (!begin || end < begin || end-begin > 16*sizeof(void*) ||
+        (end-begin)%sizeof(void*) != 0) return {};
+    return {first, (end-begin)/sizeof(void*)};
+}
+
+void StyleButtonCaption(const UiBindings& ui, void* button, void* style,
+                        std::wstring_view caption) noexcept {
+    const auto source = ButtonTextItems(style);
+    const auto native = View(caption);
+    const auto depth = Read<float>(style,0x150);
+    if (Read<float>(button,0x150) != depth) {
+        Write<float>(button,0x150,depth);
+        ui.refresh(button);
+        native_ui::FitSkins(button);
+    }
+    const int width = Read<int>(button, 0x154);
+    const int height = Read<int>(button, 0x158);
+    const int styleWidth = Read<int>(style,0x154);
+    const int styleHeight = Read<int>(style,0x158);
+    for (std::size_t i = 0; i < std::max<std::size_t>(3,source.count); ++i) {
+        const auto* text = source.At(i);
+        if (text && styleWidth > 0 && styleHeight > 0) {
+            const int left = MulDiv(static_cast<int>(Read<float>(text,0x48)),width,styleWidth);
+            const int top = static_cast<int>(Read<float>(text,0x4C)) + (height-styleHeight)/2;
+            const int textWidth = std::max(1,MulDiv(Read<int>(text,0x50),width,styleWidth));
+            ui.text_item(button,static_cast<int>(i),&native,left,top,textWidth,Read<int>(text,0x54),
+                         Read<std::uint32_t>(text,0x58),Read<std::uint32_t>(text,0x5C),
+                         Read<std::uint8_t>(text,0x64),Read<std::uint32_t>(text,0x6C),Read<int>(text,0x68));
+        } else {
+            ui.text_item(button,static_cast<int>(i),&native,4,std::max(0,(height-14)/2),
+                         std::max(1,width-8),14,0xFF8FDCFFu,0xFF000000u,0,1,2);
+        }
+    }
+}
+
 const wchar_t* RankTag(std::uint8_t rank, DeliveryKind delivery) noexcept {
     if (delivery == DeliveryKind::direct_gp) return L"[GP]";
     switch (rank) {
@@ -248,7 +296,7 @@ void* UiBindings::CreateClonedButton(
                 HasThreeSkins(existing)) {
                 native_ui::Place(existing, refresh, x, y, width, height);
                 native_ui::FitSkins(existing);
-                SetControlText(existing, caption);
+                StyleButtonCaption(*this, existing, skin_source, caption);
                 return existing;
             }
             return nullptr;
@@ -265,7 +313,7 @@ void* UiBindings::CreateClonedButton(
         if (!CopySkinsFromButton(*this, btn, skin_source, false)) return nullptr;
         native_ui::Place(btn, refresh, x, y, width, height);
         if (!native_ui::FitSkins(btn)) return nullptr;
-        SetControlText(btn, caption);
+        StyleButtonCaption(*this, btn, skin_source, caption);
         return btn;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return nullptr;
@@ -345,32 +393,26 @@ void UiBindings::SetControlText(
             static_caption(control, &cap);
             return;
         }
-        std::uint32_t color = default_color;
-        std::uint32_t shadow = 0xFF000000u;
-        std::uint32_t font = 1;
-        auto** first = Read<std::uint8_t**>(control, 0x190);
-        auto** last = Read<std::uint8_t**>(control, 0x194);
-        const auto begin = reinterpret_cast<std::uintptr_t>(first);
-        const auto end = reinterpret_cast<std::uintptr_t>(last);
-        const std::size_t layers =
-            first && last && end >= begin && end - begin <= 64 * sizeof(void*) &&
-            (end - begin) % sizeof(void*) == 0
-                ? (end - begin) / sizeof(void*)
-                : 0;
-        if (layers && *first) {
-            shadow = Read<std::uint32_t>(*first, 0x5C);
-            font = Read<std::uint32_t>(*first, 0x6C);
-        }
-        const auto empty = View(L"");
-        for (std::size_t i = 1; i < layers; ++i) {
-            text_item(control, static_cast<int>(i), &empty, 0, 0, 1, 12,
-                      color, shadow, 0, font, align);
-        }
+        const auto styles = ButtonTextItems(control);
         const auto native = View(value);
-        text_item(control, 0, &native, 4, std::max(0, (Read<int>(control, 0x158) - 13) / 2),
-                  std::max(1, Read<int>(control, 0x154) - 8),
-                  14,
-                  color, shadow, 0, font, align);
+        const int width = Read<int>(control, 0x154);
+        const int height = Read<int>(control, 0x158);
+        for (std::size_t i = 0; i < std::max<std::size_t>(1,styles.count); ++i) {
+            // Keep each native state's styling. Updating the count or status must
+            // not remove the label when the cursor enters the button.
+            const auto* text = styles.At(i);
+            const auto slot = static_cast<int>(i);
+            if (text && styles.count >= 3 && Read<void*>(control) == button_vtable) {
+                text_item(control,slot,&native,static_cast<int>(Read<float>(text,0x48)),
+                          static_cast<int>(Read<float>(text,0x4C)),Read<int>(text,0x50),Read<int>(text,0x54),
+                          Read<std::uint32_t>(text,0x58),Read<std::uint32_t>(text,0x5C),
+                          Read<std::uint8_t>(text,0x64),Read<std::uint32_t>(text,0x6C),Read<int>(text,0x68));
+            } else {
+                text_item(control,slot,&native,4,std::max(0,(height-13)/2),std::max(1,width-8),14,
+                          default_color,text ? Read<std::uint32_t>(text,0x5C) : 0xFF000000u,0,
+                          text ? Read<std::uint32_t>(text,0x6C) : 1,align);
+            }
+        }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
@@ -536,18 +578,19 @@ void BuyDialogUi::UpdateAvailable(bool allowed) noexcept {
     place(buy_btn_, show ? row_.buy_x : original_buy_x_, show ? row_.buy_w : original_buy_w_);
     place(cancel_btn_, show ? row_.cancel_x : original_cancel_x_, show ? row_.cancel_w : original_cancel_w_);
     native_ui::Place(ten_btn_, ui_->refresh, row_.ten_x, row_.y, row_.ten_w, row_.height);
-    ui_->SetControlText(ten_btn_, L"连抽");
     if (show) {
         ui_->SetControlText(buy_btn_, L"购买", 0xFF8FDCFFu, 2);
         ui_->SetControlText(cancel_btn_, L"取消", 0xFF8FDCFFu, 2);
     }
+    StyleButtonCaption(*ui_,ten_btn_,buy_btn_,L"连抽");
+    StyleButtonCaption(*ui_,back_btn_,cancel_btn_,L"返回");
     ui_->SetControlState(ten_btn_, show, show);
     ui_->SetControlState(notice_, false, false);
 }
 
 void BuyDialogUi::SetCount(std::uint8_t count, std::wstring_view reason) noexcept {
     if (!allowed_ || !ui_) return;
-    if (count) ui_->SetControlText(ten_btn_, L"连抽" + std::to_wstring(count) + L"次");
+    if (count) StyleButtonCaption(*ui_,ten_btn_,buy_btn_,L"连抽" + std::to_wstring(count) + L"次");
     else ui_->SetControlText(ten_btn_, reason, 0xFFABBDCBu, 2);
     ui_->SetControlState(ten_btn_, true, count != 0);
     if (!count && reason != L"查询次数中")
@@ -608,7 +651,7 @@ void BuyDialogUi::ApplyArmedPreview(
                                 &totalCost, &sufficient, &remainder)) {
         return;
     }
-    ui_->SetControlText(ten_btn_, sufficient ? L"确认抽" + std::to_wstring(pull_count) + L"次" : L"余额不足");
+    StyleButtonCaption(*ui_,ten_btn_,buy_btn_,sufficient ? L"确认抽" + std::to_wstring(pull_count) + L"次" : L"余额不足");
     ui_->SetControlState(ten_btn_, true, sufficient);
     if (cost_static_) {
         ui_->SetControlText(cost_static_, std::to_wstring(totalCost) + currency, 0xFFFFFFFFu, 3);

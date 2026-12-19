@@ -6,6 +6,8 @@ Open an ordinary GP, coin, activity or collection capsule. **Buy** draws once. *
 
 ![Preview the count and price, check reward cards and return to the machine](capsule-multipull.webp)
 
+The batch-draw and confirmation buttons use the purchase dialog’s native hover and pressed styles and keep the current draw count visible.
+
 ## Buying and collecting rewards
 
 1. The count is limited by the balance, unit price, server cap and remaining collection quota, up to 10. With 12 of 15 weekly draws used and enough GP, the button offers three draws.

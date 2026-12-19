@@ -37,6 +37,8 @@ Each owned unit keeps its own OC profile (normal points for speed, HP, attack, d
 
 Open **经验值转换** in the factory. The left panel shows the active unit's level and progress. Its two buttons separate spending full cans from filling empty ones. Single-can transfers remain available.
 
+The two EXP-can actions slide in with the original side panel. You can close the editor with its close button or Esc, switch factory tabs, or use the upper-right return button directly. Leaving discards the current preview. The server settles requests that have already been submitted.
+
 - **批量使用经验罐** lets you gain one level, target a specific level with the level controls or reach the normal cap of 12. Automatic selection minimizes excess EXP first and can count second. Remaining EXP carries into the new level. A shortfall appears if your inventory cannot cover the target.
 - To combine sizes manually, enter counts for the 200, 1,000, 1,500 and 5,000 EXP rows or use their plus and minus buttons. Check the projected level, progress and quantities before confirming. Rentals and units already at the normal cap cannot use the batch action. EX follows the game's event rules.
 - **填充空经验罐** fills whole cans at one GB per EXP. Two 200 cans and one 1,000 can cost 1,400 GB. Check the total and remaining balance before payment. Full cans go into inventory for any eligible unit. M currency, capsule coins and stored EXP remain untouched.

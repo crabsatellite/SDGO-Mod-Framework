@@ -1733,7 +1733,7 @@ void CALLBACK Tick(HWND, UINT, UINT_PTR, DWORD) {
         RefreshRoomView();
         if (g_ui.Loaded() && !g_ui.Alive()) {
             ForgetHidden(); // the page and its siblings are gone
-            experience::Page(0, g_send, g_state, UpdateExperience);
+            experience::Detach();
             radar::Forget();
             g_ui.Detach();
         }
@@ -1771,7 +1771,8 @@ void AttachUnsafe() {
     AdoptRecord(g_ui.component());
     SetExperienceCaption(g_ui.component(),0x2C,L"等级");
     SetExperienceCaption(g_ui.component(),0x34,L"经验值");
-    if (!experience::Attach(g_ui.page_dialog(),g_bindings))
+    if (!experience::Attach(g_ui.page_dialog(),g_bindings,
+                            reinterpret_cast<void* const*>(g_api->Symbol(g_mod,"hangar.modal_manager_global"))))
         Log(SDGO_LOG_ERROR,"experience captions unavailable on the factory upgrade page");
     // The current page keeps its unit-view buttons along y 590..612 where the
     // OC-era layout put the reset bar; the allocation window sits 40 px higher.
@@ -1856,6 +1857,7 @@ void __fastcall PageUpdateHook(void* owner, void*) {
             experience::Page(show ? g_state_data.unit_uid : 0, g_send, g_state, UpdateExperience);
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        experience::Detach();
         g_ui.Detach();
     }
     SetLastError(error);
@@ -1879,7 +1881,13 @@ bool DispatchClick(void* service, std::uint32_t event, void* control) {
 }
 
 void __stdcall PageCallbackHook(void* service, std::uint32_t event, std::uintptr_t second, void* control) {
-    if (experience::Open() || DispatchClick(service, event, control)) return;
+    __try {
+        if (experience::Open() && control && service &&
+            g_ui.component() == static_cast<std::uint8_t*>(service)+kPageComponent &&
+            Read<void*>(control,0x15C) == g_ui.page_dialog()) return;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    if (DispatchClick(service, event, control)) return;
     g_callback_original(service, event, second, control);
 }
 
@@ -2552,6 +2560,10 @@ void* g_header_vtable = nullptr;
 void* g_header = nullptr;
 ULONGLONG g_header_tick = 0;
 bool g_title_applied = false;
+void* g_oc_title_control = nullptr;
+std::wstring g_title_before_oc;
+std::wstring g_oc_title;
+
 constexpr std::size_t kHeaderTitle = 0xC8;
 constexpr std::size_t kHeaderPendingTab = 0xCC;
 
@@ -2559,7 +2571,10 @@ void __fastcall HeaderUpdateHook(void* service, void*) {
     g_header_update_original(service);
     __try {
         if (Read<void*>(service) != g_header_vtable) return;
-        if (g_header != service) g_title_applied = false;
+        if (g_header != service) {
+            g_title_applied = false;
+            g_oc_title_control = nullptr;
+        }
         g_header = service;
         g_header_tick = GetTickCount64();
         l10n::PatchTexts();
@@ -2579,7 +2594,7 @@ FactoryUpdate g_factory_preview_input_original = nullptr;
 std::uint32_t g_preview_blocked = 0, g_preview_forwarded = 0;
 void __fastcall FactoryPreviewInputHook(void* service, void*) {
     if (Read<void*>(service) == g_factory_vtable && g_ui.Alive() &&
-        (g_ui.Visible("challenge") || g_ui.Visible("confirm") || g_ui.Visible("ex"))) {
+        (experience::Open() || g_ui.Visible("challenge") || g_ui.Visible("confirm") || g_ui.Visible("ex"))) {
         // This routine reads raw mouse input independently of native hit testing.
         // Cancel an existing drag too: closing the modal must not resume it.
         PutValue<std::uint32_t>(service, 0x3F4, 0);
@@ -2804,18 +2819,44 @@ bool SetControlText(void* control, const ui::NativeString* text) noexcept {
     }
 }
 
+bool ReadHeaderCaption(void* title, wchar_t (&output)[128]) noexcept {
+    __try {
+        const auto name = Read<ui::NativeString>(title,0x21C);
+        const wchar_t* text = name.capacity < 8 ? name.data.small : name.data.pointer;
+        if (!text || !name.length || name.length >= std::size(output) || name.length > name.capacity) return false;
+        std::wmemcpy(output,text,name.length);
+        output[name.length]=L'\0';
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 void ApplyOcTitle(bool oc_tab) noexcept {
     void* title = nullptr;
-    const int state = oc_tab ? HeaderTitle(&title) : 0;
-    // A native title still pending (the switch into this slot) lands first.
+    const int state = HeaderTitle(&title);
     if (!oc_tab || state == 1) {
+        // Re-selecting the same native slot can leave the Mod's OC caption
+        // behind. Restore just the string this Mod replaced.
+        if (!oc_tab && state == 2 && title == g_oc_title_control) {
+            wchar_t visible[128]{};
+            if (ReadHeaderCaption(title,visible) && g_oc_title == visible) {
+                const auto original = ui::ViewOf(g_title_before_oc);
+                SetControlText(title,&original);
+            }
+        }
         g_title_applied = false;
+        g_oc_title_control = nullptr;
         return;
     }
     if (state != 2 || g_title_applied) return;
-    const auto text = Text(126631, L"终极强化");
-    const auto native = ui::ViewOf(text);
-    g_title_applied = SetControlText(title, &native);
+    wchar_t original[128]{};
+    if (!ReadHeaderCaption(title,original)) return;
+    g_title_before_oc = original;
+    g_oc_title = Text(126631,L"终极强化");
+    const auto native = ui::ViewOf(g_oc_title);
+    g_title_applied = SetControlText(title,&native);
+    g_oc_title_control = g_title_applied ? title : nullptr;
 }
 
 // Map node: left, parent, right, key (std::wstring, 0x1C bytes) at +0x0C,
@@ -3003,6 +3044,7 @@ void ExitOcMode() {
     radar::Set(hidden);
     g_oc_page_shown = false;
     RestoreFactoryActions();
+    ApplyOcTitle(false);
     SetTabLook(false);
     __try {
         g_ui.HideAll();
@@ -3312,6 +3354,7 @@ bool MenuAccepts(void* service, const char* when) noexcept {
 void __stdcall TabCallbackHook(void* service, std::uint32_t event, std::uintptr_t second, void* control) {
     if (control && control == g_tab.button && service == g_tab.service) {
         if (event == kRadioEvent && MenuAccepts(service, "OC tab click")) {
+            if (experience::Open()) experience::Close();
             if (!g_tab.requested && !g_tab.mode) StartSwitchWatch();
             g_tab.requested = true;
             g_state_data.owned_wanted = true; // the ITEM box lists the current holdings
@@ -3336,6 +3379,7 @@ void __stdcall TabCallbackHook(void* service, std::uint32_t event, std::uintptr_
     }
     if (event == kRadioEvent && service == g_tab.service) {
         if (!MenuAccepts(service, "native tab click")) return;
+        if (experience::Open() && control != g_tab.unit_up) experience::Close();
         ExitOcMode();
         if (IsTabRadio(control)) g_tab.selected = control;
         ++g_tab_clicks_accepted;
