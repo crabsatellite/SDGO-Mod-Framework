@@ -2,6 +2,16 @@
   "schema_version": 1,
   "demos": [
     {
+      "id": "quest-gifts",
+      "path": "docs/quest-gifts.webp",
+      "since": "1.17.9",
+      "mods": ["quest_gifts_server", "quest_gifts_client"],
+      "title_zh": "在 Manager 中查找任务、切换礼物盒并恢复原生领取",
+      "title_en": "Finding a quest, enabling gifts and restoring native delivery in Manager",
+      "guide_zh": "docs/quest-gifts.zh-CN.md",
+      "guide_en": "docs/quest-gifts.md"
+    },
+    {
       "id": "native-display-results",
       "path": "docs/native-display-results.webp",
       "since": "1.17.8",

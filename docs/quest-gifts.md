@@ -6,6 +6,8 @@ Server owners can route individual quest rewards to the native gift mailbox. Pla
 
 > Quest submission and gift collection were inspired by community creator **[孤独的厨二](https://space.bilibili.com/17327084)** and independently implemented using native multiplayer quests and gift mail.
 
+![Finding a quest, enabling gifts and restoring native delivery in Manager](quest-gifts.webp)
+
 ## Setup
 
 1. First install and enable **任务领取 · 礼物显示** through the server owner’s client package or update. Older clients can show blank rows with no claim button.
