@@ -243,6 +243,14 @@ bool ValidateReferences(void* grid) {
                     return false;
                 }
             }
+        } else if (entry.kind == kUnitQuestType) {
+            const auto item = U32(entry.bytes.data() + kUnitQuestReward);
+            const auto* reward = ReferenceRecord(grid, item, kItemCategoryType);
+            if (!reward || !ReferenceExists(grid, U32(reward + 105), kUnitType)) {
+                g_api->Log(g_mod, SDGO_LOG_ERROR, "quest %lu has unavailable unit reward %lu",
+                           static_cast<unsigned long>(entry.id), static_cast<unsigned long>(item));
+                return false;
+            }
         } else if (entry.kind == kUnitIndexType) {
             const uint32_t unit=U32(entry.bytes.data()+kUnitIndexRefOffset);
             if (!ReferenceExists(grid,unit,kUnitType)) {

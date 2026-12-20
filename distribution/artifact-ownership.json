@@ -181,6 +181,12 @@
       "target": "server",
       "purpose": "Generic exact RGB cosmetic schema; player appearance rows remain server-side"
     },
+    "mods/quest_gifts_server/quest_gifts.sql": {
+      "ownership": "framework",
+      "kind": "schema",
+      "target": "server",
+      "purpose": "Generic opt-in quest claim routing with atomic native gift mail and receipts"
+    },
     "mods/pilot_equipment_server/pilot_schema.sql": {
       "ownership": "framework",
       "kind": "schema",

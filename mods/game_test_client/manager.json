@@ -192,6 +192,19 @@
       "activation": "restart_required"
     },
     {
+      "id": "first_automatic_weapon_slot",
+      "key": "FirstAutomaticWeaponSlot",
+      "label": "首次自动变形触发武器（1 至 3 号）",
+      "type": "integer",
+      "default": 2,
+      "minimum": 1,
+      "maximum": 3,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "developer",
+      "activation": "restart_required"
+    },
+    {
       "id": "battle_player_special",
       "key": "BattlePlayerSpecial",
       "label": "测试进程原生必杀技输入（SP 满后经映射输入选择并发动）",

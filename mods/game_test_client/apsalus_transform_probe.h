@@ -290,7 +290,14 @@ inline int Poll(const SdgoGameTestContextV1* context, const SdgoApi* api, SdgoMo
                 return SDGO_GAME_TEST_FAIL;
             }
             if (mode == 0) {
-                constexpr int rangedSlot = 1;
+                // Some timed forms are triggered by a third-slot discharge.
+                // Keep the normal selection, fire and acknowledgement paths.
+                static const int triggerSlot = api->SettingInt(mod, "FirstAutomaticWeaponSlot", 2);
+                if (triggerSlot < 1 || triggerSlot > 3) {
+                    context->Assert(0, "automatic trigger must be an ordinary weapon slot");
+                    return SDGO_GAME_TEST_FAIL;
+                }
+                const int rangedSlot = id == path.ids[0] ? triggerSlot - 1 : 1;
                 battle_ai::native::Capabilities caps{};
                 if (battle_ai::native::ReadCapabilities(unit, caps) && caps.selectedSlot != rangedSlot) {
                     input.HoldGameplay(14u + rangedSlot, false);
@@ -319,7 +326,7 @@ inline int Poll(const SdgoGameTestContextV1* context, const SdgoApi* api, SdgoMo
             }
             return SDGO_GAME_TEST_WAIT;
         }
-        if (awaitingAutomatic) for (const unsigned action : {0u, 9u, 10u, 15u}) input.HoldGameplay(action, false);
+        if (awaitingAutomatic) for (const unsigned action : {0u, 9u, 10u, 14u, 15u, 16u}) input.HoldGameplay(action, false);
         // In the isolated input desktop, the accepted request can remain
         // queued behind a walking state after the preceding control test.
         // Continue the same original FSM dispatch used above; do not replace

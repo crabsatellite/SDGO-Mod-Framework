@@ -42,6 +42,7 @@ data = bundled_example_datas(root) + [(str(root/'manager/static'),'manager/stati
         (str(root/'manager/engines/hangar/gb.sql'),'manager/engines/hangar'),
         (str(root/'manager/engines/hangar/guard.sql'),'manager/engines/hangar'),
         (str(root/'manager/engines/hangar/blueprint_cleanup.sql'),'manager/engines/hangar'),
+        (str(root/'mods/quest_gifts_server/quest_gifts.sql'),'mods/quest_gifts_server'),
         (str(root/'mods/pilot_equipment_server/pilot_schema.sql'),'mods/pilot_equipment_server'),
         (str(library),'manager/engines/shop'),
         (str(root/'owner/rewards/policy.example.json'),'owner/rewards'),

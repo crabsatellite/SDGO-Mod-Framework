@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "display_text.h"
+#include "room_snapshot.h"
 #include "experience_panel.h"
 #include "factory_l10n.h"
 #include "g1_native.h"
@@ -1572,7 +1573,6 @@ void TraceActiveRecord() {
 // left; there only a different or unknown room is read anew. Without the app
 // getter, the waiting-room title bar's per-frame update marks the menu side.
 constexpr std::size_t kProfileRoom = 0xEC;
-constexpr std::size_t kRoomTitleLength = 0x79, kRoomTitle = 0x7A, kRoomTitleMax = 20;
 
 struct RoomView {
     std::uint8_t* room = nullptr;
@@ -1580,7 +1580,6 @@ struct RoomView {
     RoomSystem system = RoomSystem::parts;
 };
 RoomView g_room_view;
-bool g_room_view_kept_logged = false; // once per room
 bool g_titlebar_hooked = false;       // the waiting-room title bar refreshes the view
 using AppFn = std::uint8_t*(__cdecl*)();
 AppFn g_app = nullptr;                // CGameApp getter (game.app)
@@ -1591,18 +1590,6 @@ std::uint8_t* CurrentRoomData() noexcept {
         return g_profile && *g_profile ? Read<std::uint8_t*>(*g_profile, kProfileRoom) : nullptr;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return nullptr;
-    }
-}
-
-std::uint32_t NativeRoomTitle(const std::uint8_t* room, char* text) noexcept {
-    __try {
-        const std::uint32_t length = room[kRoomTitleLength];
-        if (length > kRoomTitleMax) return 0;
-        std::memcpy(text, room + kRoomTitle, length);
-        text[length] = 0;
-        return length;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return 0;
     }
 }
 
@@ -1619,15 +1606,6 @@ void RefreshRoomView(bool waiting_room = false) {
         g_room_view = RoomView{};
         return;
     }
-    char title[SDGO_ROOM_TITLE_MAX_UTF8_BYTES + 1] = {};
-    std::uint32_t length = FullRoomTitle(title, sizeof(title));
-    const bool full = length != 0;
-    if (!full) length = NativeRoomTitle(room, title);
-    if (!length && !title[0]) {
-        if (g_room_view.room != room) g_room_view = RoomView{room, false, RoomSystem::parts};
-        return;
-    }
-    const RoomSystem system = RoomSystemOfTitle(g_api, title, length);
     const bool same = g_room_view.room == room && g_room_view.known;
     std::uint32_t state = UINT32_MAX;
     __try {
@@ -1636,25 +1614,30 @@ void RefreshRoomView(bool waiting_room = false) {
         state = UINT32_MAX;
     }
     const bool menu = state != UINT32_MAX ? sdgo::inventory::IsMenuState(state) : (!g_titlebar_hooked || waiting_room);
-    if (same && !menu) {
-        if (g_room_view.system != system && !g_room_view_kept_logged) {
-            g_room_view_kept_logged = true;
-            char line[200];
-            std::snprintf(line, sizeof(line),
-                          "oc room view keeps system=%s in app state %u; the %s title (%u bytes) now reads %s",
-                          RoomSystemName(g_room_view.system), state, full ? "full" : "native", length,
-                          RoomSystemName(system));
-            Log(SDGO_LOG_INFO, line);
-        }
+    // Loading and combat may recycle the native title storage. Keep the
+    // confirmed rule for this room until the next menu update.
+    if (same && !menu) return;
+    char title[SDGO_ROOM_TITLE_MAX_UTF8_BYTES + 1] = {};
+    std::uint32_t length = FullRoomTitle(title, sizeof(title));
+    const bool full = length != 0;
+    if (!full && !sdgo::oc_custom::SnapshotTitle(room, title, length)) {
+        // An invalidated room must not lend its cached rule to a new room
+        // even if the allocator reuses the same address.
+        if (g_room_view.known) Log(SDGO_LOG_INFO, "oc room title retired during room transition");
+        g_room_view = RoomView{};
         return;
     }
+    if (!length && !title[0]) {
+        if (g_room_view.room != room) g_room_view = RoomView{room, false, RoomSystem::parts};
+        return;
+    }
+    const RoomSystem system = RoomSystemOfTitle(g_api, title, length);
     if (!same || g_room_view.system != system) {
         char line[200];
         std::snprintf(line, sizeof(line), "oc room view system=%s room=%p source=%s%s", RoomSystemName(system), room,
                       full ? "full" : "native", waiting_room ? " (waiting room)" : "");
         Log(SDGO_LOG_INFO, line);
     }
-    if (!same || menu) g_room_view_kept_logged = false;
     g_room_view = RoomView{room, true, system};
 }
 

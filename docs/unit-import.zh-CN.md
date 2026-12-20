@@ -111,3 +111,11 @@ Manager 默认开启**「自动登记默认演示预设」**。当服主配置�
 - **名称编码限制**：服务端 `varchar` 内部名必须为 ASCII；中文名写入客户端 UTF-16 记录与 `tbl_UnitNames.NameCN`（含 NUL 上限：机体/武器/物品 `+5`/`+105`/`+205` 限 `50` 单元；技能 `+5` 限 `50` 单元，`+531` 原生详情首段显示限 `100` 单元、完整说明槽位校验跨度 `300` 单元；kind 34 `性能`/`使用` 位于 `+0xD6`/`+0x19E` 各限 `100` 单元）。
 - **设计图、形态图许可与脚本**：`sdgo.unit-blueprint-client-templates/2`、`SDGOUA2` 宿主许可、`SDGOPR1` 初始化脚本、`owner.units.effect_resources` 与 `owner.units.batch_server` 详见[原生机体包接口](unit-import-protocol.zh-CN.md)。
 - **GameTest 验证与原生头像截取**：在独立测试环境使用 `tools/game_test.py`（开启 `UnitPresentations=1`、`CaptureNativeFrames=1`、`UnitPortraits=1`，再用 `python -m tools.game_test_portraits --run-dir build/game-test-runs/unit-check --unit <root-unit-id> --output build/native-unit-portraits/new-unit` 截取；详见[原生测试说明](game-test.zh-CN.md)）。
+
+## 一次性对战任务的机体奖励
+
+内容作者可在机体目录里追加类型为 `0x33` 的任务记录。客户端在注册前核对原生任务编号、文字、对战条件和奖励引用。奖励必须指向已登记的机体物品，目标机体也必须存在。已有编号不会被替换。
+
+配套服务端定义由服主单独部署。只分发客户端记录不会设置服务器进度或发放机体。默认由服务端按原生规则发放。服主也可为指定任务开启[礼物盒领取](quest-gifts.zh-CN.md)。
+
+> 对战累计解锁机体的交互体验参考 B 站作者 **[孤独的厨二](https://space.bilibili.com/17327084)** 的设计，并按原生客户端的目录注册流程独立重写。

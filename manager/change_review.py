@@ -16,6 +16,11 @@ class ReviewRequired(ValueError):
 
 def operation(provider,method,path):
     if method!='POST':return None
+    if provider=='quest_gifts' and path in ('/api/install','/api/route'):
+        return {'title':'安装任务礼物盒组件' if path=='/api/install' else '切换任务奖励领取方式',
+                'effects':['只维护独立的发奖规则与过程，保留原生任务及发奖过程',
+                           '保存配置不会发放奖励。已寄出的礼物与历史回执保持不变。'],
+                'kind':'fixed_catalog'}
     if provider=='stickers'and path=='/api/stickers/native/apply-server':
         return {'title':'应用自定义贴纸定义','effects':['写入所选自定义贴纸的服务端定义（仅更新本项目添加的编号）','保留玩家已有纹章、商城、奖励与原版贴纸；重启服务端后生效'],'kind':'fixed_catalog'}
     if provider=='units'and re.fullmatch(r'/api/units/drafts/[0-9a-f]{32}/confirm',path):
@@ -86,7 +91,7 @@ class ChangeReviews:
                     value=storage.read_json(path)
                     state=operations.activation(ini,value['id'])
                     prefix=value['action'].split(':')[0].split('.')[0]
-                    title={'units':'机体目录','unit_catalog':'机体目录','operators':'副官目录','operator_catalog':'副官目录','capsules':'扭蛋目录','capsule_catalog':'扭蛋目录','collection_capsule':'收藏扭蛋规则'}.get(prefix,'服务端数据变更')
+                    title={'units':'机体目录','unit_catalog':'机体目录','quest_gifts':'任务领取','operators':'副官目录','operator_catalog':'副官目录','capsules':'扭蛋目录','capsule_catalog':'扭蛋目录','collection_capsule':'收藏扭蛋规则'}.get(prefix,'服务端数据变更')
                     rows.append({'id':value['id'],'title':title,'status':state['status'],
                                  'message':state.get('message',''),'nodes':state.get('nodes',[]),'effects':value['effects']})
             except (OSError,ValueError,KeyError):continue

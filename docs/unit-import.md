@@ -111,3 +111,11 @@ Confirming an import **never grants units, lists shop offers, or adds gacha slot
 - **Text & encoding**: Native SQL `varchar` internal names must be ASCII; Chinese display names write to client UTF-16 records and `tbl_UnitNames.NameCN` (checked via readback; UTF-16 NUL limits: `50` units at `+5`/`+105`/`+205` for units/weapons/items, `50` at `+5` and `100` for the primary visible description at `+531` within the `300`-unit validated description span for skills, `100` at `+0xD6`/`+0x19E` for kind-34 `性能`/`使用`).
 - **Blueprint templates, form-graph authority & scripts**: Full record formats, `sdgo.unit-blueprint-client-templates/2`, `SDGOUA2` battle-definition authority, `SDGOPR1` scripts, `owner.units.effect_resources`, and `owner.units.batch_server` Python APIs are documented in [unit-import-protocol.zh-CN.md](unit-import-protocol.zh-CN.md).
 - **GameTest checks & portrait captures**: Run `tools/game_test.py` against isolated test environments (`UnitPresentations=1`, `CaptureNativeFrames=1`, `UnitPortraits=1` with `python -m tools.game_test_portraits --run-dir build/game-test-runs/unit-check --unit <root-unit-id> --output build/native-unit-portraits/new-unit`; see [native testing guide](game-test.md)).
+
+## One-time PvP unit rewards
+
+Content authors can append a `0x33` quest record to the unit catalog. The client checks the quest ID, text, PvP conditions and reward references before registration. The item must refer to a registered unit. Existing IDs are never replaced.
+
+The owner deploys the matching server definition separately. A client record alone cannot advance progress or grant a unit. The server uses the native claim flow by default. Owners may enable [gift mail](quest-gifts.md) for selected quests.
+
+> The PvP unit unlock workflow was inspired by community creator **[孤独的厨二](https://space.bilibili.com/17327084)** and reimplemented independently through native catalog registration.

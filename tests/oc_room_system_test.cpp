@@ -5,6 +5,7 @@
 #include "sdgo/oc_room_system.h"
 
 #include <cstring>
+#include "../mods/oc_custom_client/room_snapshot.h"
 
 namespace oc = sdgo::oc_custom;
 
@@ -25,6 +26,25 @@ void Expect(const char* title, oc::RoomSystem expected) {
 } // namespace
 
 int main() {
+    SCENARIO("room title snapshots never dereference retired room storage");
+    auto* room = static_cast<std::uint8_t*>(VirtualAlloc(nullptr,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+    CHECK(room);
+    char text[21]{};
+    std::uint32_t length = 0;
+    room[0x79] = 20;
+    std::memcpy(room + 0x7a, "1234567890123456 !oc", 20);
+    CHECK(oc::SnapshotTitle(room, text, length));
+    CHECK(length == 20 && text[20] == 0);
+    Expect(text, oc::RoomSystem::oc);
+    room[0x79] = 21;
+    CHECK(!oc::SnapshotTitle(room, text, length) && !length && !text[0]);
+    DWORD prior = 0;
+    CHECK(VirtualProtect(room,4096,PAGE_NOACCESS,&prior));
+    SetLastError(1234);
+    CHECK(!oc::SnapshotTitle(room, text, length));
+    CHECK(!length && !text[0] && GetLastError() == 1234);
+    CHECK(VirtualFree(room,0,MEM_RELEASE));
+    CHECK(!oc::SnapshotTitle(nullptr, text, length));
     SCENARIO("each command selects its system and no command keeps G改 2.0");
     Expect("gt1a2b !ai e2 a1 !oc", oc::RoomSystem::oc);
     Expect("gt1a2b !ai e2 a1 !g1", oc::RoomSystem::g1);

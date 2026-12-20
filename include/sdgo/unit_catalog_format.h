@@ -20,6 +20,7 @@ constexpr uint32_t kSkillParameterType = 79;
 constexpr uint32_t kAffiliationType = 20;
 constexpr uint32_t kBlueprintType = 0x21;
 constexpr uint32_t kItemCategoryType = 0x22;
+constexpr uint32_t kUnitQuestType = 0x33;
 constexpr uint32_t kUnitIndexType = 0x55;
 constexpr size_t kUnitBytes = 4976;
 constexpr size_t kWeaponBytes = 1871;
@@ -32,6 +33,8 @@ constexpr size_t kAffiliationBytes = 106;
 constexpr uint32_t kAffiliationFirstKey = 125501;
 constexpr size_t kBlueprintBytes = 1197;
 constexpr size_t kItemCategoryBytes = 614;
+constexpr size_t kUnitQuestBytes = 1756;
+constexpr size_t kUnitQuestReward = 147;
 constexpr size_t kUnitIndexBytes = 614;
 constexpr uint32_t kUnitIndexFirstId = 0x375BE1;
 constexpr size_t kUnitIndexRefOffset = 6;
@@ -121,6 +124,7 @@ inline size_t ExpectedBytes(uint32_t kind) {
     case kAffiliationType: return kAffiliationBytes;
     case kBlueprintType: return kBlueprintBytes;
     case kItemCategoryType: return kItemCategoryBytes;
+    case kUnitQuestType: return kUnitQuestBytes;
     case kUnitIndexType: return kUnitIndexBytes;
     default: return 0;
     }
@@ -381,6 +385,16 @@ private:
                     }
                 }
             }
+        } else if (entry.kind == kUnitQuestType) {
+            const auto* row = entry.bytes.data();
+            if (row[5] != 1 || U32(row + 6) || row[110] || row[111] || row[112] != 2 || row[113] != 1 ||
+                !U32(row + 114) || U32(row + 114) > 0x7fffffff || !U32(row + 140) || U32(row + 140) > 65535 || row[144] ||
+                row[146] != 1 || U32(row + kUnitQuestReward)/100000 != 11 ||
+                U32(row + 151) != 1 || row[155] != 7 ||
+                !ValidateUtf16Text(row + 10, 100) || !ValidateUtf16Text(row + 156, 800) ||
+                !ValidateUtf16Text(row + 956, 800)) return Fail(error, "invalid unit quest");
+            for (size_t j = 118; j < 140; ++j)
+                if (row[j]) return Fail(error, "unexpected unit quest restrictions");
         } else if (entry.kind == kUnitIndexType) {
             if (entry.id<kUnitIndexFirstId || entry.bytes[5]>1 ||
                     !U32(entry.bytes.data()+kUnitIndexRefOffset) ||

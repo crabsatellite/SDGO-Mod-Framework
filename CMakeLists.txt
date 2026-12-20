@@ -848,6 +848,8 @@ sdgo_add_mod(damage_numbers DESCRIPTION "floating real HP damage numbers"
 sdgo_add_mod(motion_echo DESCRIPTION "native 3D motion afterimages"
              SOURCES mods/motion_echo/motion_echo.cpp
              FILES symbols.fragment.ini)
+sdgo_add_mod(quest_gifts_server SERVER DESCRIPTION "routed native quest claims to gift mail"
+             SOURCES mods/quest_gifts_server/quest_gifts.cpp FILES symbols.fragment.ini quest_gifts.sql)
 sdgo_add_mod(pilot_equipment_server SERVER DESCRIPTION "server reusable pilot equipment ownership, SkillPartID protection triggers, and extension RPCs"
              SOURCES mods/pilot_equipment_server/pilot_equipment_server.cpp LIBS ole32 oleaut32 uuid FILES pilot_schema.sql)
 sdgo_add_mod(pilot_equipment_client DESCRIPTION "client reusable pilot equipment UI and battle awakening voice/cut-in banner"
