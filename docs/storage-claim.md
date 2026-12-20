@@ -4,6 +4,8 @@
 
 `storage_claim` adds an **`一键领取`** (Claim all) button beside the two tabs in the game's native **`保管库`** (Storage), letting you collect every page of the selected tab with a single confirmation. No server Mod, database access or running **SDGO Mod Manager** in the background is needed.
 
+Gift claims continue only after a matching gift or message ID is acknowledged. This includes [quest gifts](quest-gifts.md).
+
 | Item | Details |
 |---|---|
 | Who configures it | Players (received via the owner's client package, or imported in Manager) |

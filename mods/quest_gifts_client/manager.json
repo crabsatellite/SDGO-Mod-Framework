@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "distribution": "public",
+  "id": "quest_gifts_client",
+  "title": "任务领取 · 礼物显示",
+  "category": "gameplay",
+  "hosts": ["client"],
+  "presentation": "configurable",
+  "settings": [],
+  "description": "在保管库的礼物页显示任务奖励的名称、图标与领取按钮。领取后才能在库存中使用。",
+  "mechanism": "只为任务礼物标记生成保管库展示记录，沿用客户端已安装的物品资料。普通礼物保持原有显示方式。"
+}

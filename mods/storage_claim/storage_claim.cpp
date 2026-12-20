@@ -285,6 +285,9 @@ Key ReplyKey(Tab tab,const uint8_t* data,Key expected,bool giftClaim=false) {
     else {
         key.id=Read<uint32_t>(data,6);
         if(giftClaim) {
+            // A native success can identify the actual gift-box entry instead
+            // of its message. Match all 64 bits of the sole pending request.
+            if(expected.stamp && Read<uint64_t>(data,6)==expected.stamp)return expected;
             const uint32_t high=Read<uint32_t>(data,10);
             const uint32_t sign=(static_cast<int32_t>(static_cast<uint32_t>(expected.id))<0)?UINT32_MAX:0;
             if(high!=sign)key.id=UINT64_MAX;

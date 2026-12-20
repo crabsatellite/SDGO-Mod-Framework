@@ -7,7 +7,7 @@
   "hosts": ["world"],
   "presentation": "configurable",
   "provider": "quest_gifts",
-  "description": "将服主选定的任务奖励发到玩家的礼物邮件。请先在「任务领取」中安装配套数据库对象、选择任务，再启用并重启 World。",
+  "description": "将选定的任务奖励发到保管库的礼物页。先更新客户端礼物显示功能，在「任务领取」安装数据库组件并选择任务，再启用并重启 World。",
   "mechanism": "在原生任务提交时检查任务状态，将礼物、邮件、领取状态和回执一并提交。未选中的任务沿用原生发奖。",
   "settings": []
 }

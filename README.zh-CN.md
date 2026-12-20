@@ -72,7 +72,7 @@
 | [机体外观](docs/unit-appearance.zh-CN.md) <!-- catalog: `unit_appearance_client`、`unit_appearance_server` --> | 涂装支持原生色卡与 RGB 模式，纹章页可编辑最多 20 层贴花（支持拐角贴合、磨损、排序与可配置消耗），并同步到房间和战斗 |
 | [收藏扭蛋](docs/collection-capsule.zh-CN.md) <!-- catalog: `collection_capsule` --> | 优先补图鉴的活动机台；服主可设除外名单，图鉴获取说明随实际奖池自动更新；价格和次数可配置，默认每周 15 次 |
 | [扭蛋连抽](docs/capsule-multipull.zh-CN.md) <!-- catalog: `capsule_multipull_client`、`capsule_multipull_server` --> | 按余额和收藏剩余次数显示可抽数量，确认总价后一次抽 1–10 次，逐张查看奖励和去向，连抽按钮沿用原生购买按钮的悬停样式。 |
-| [任务领取与礼物盒](docs/quest-gifts.zh-CN.md) <!-- catalog: `quest_gifts_server` --> | **Beta** · 服主按任务选择原生领取或系统礼物邮件，核对已寄出数量，保留原有任务进度规则 |
+| [任务领取与礼物盒](docs/quest-gifts.zh-CN.md) <!-- catalog: `quest_gifts_client`、`quest_gifts_server` --> | 服主按任务选择原生领取或系统礼物邮件，核对已寄出数量，保留原有任务进度规则 |
 | [可重复使用机师装备](docs/pilot-equipment.zh-CN.md) <!-- catalog: `pilot_equipment_client`、`pilot_equipment_server` --> | 在游戏内机体详情页为任意已持有机体自由装配或调换服主配置的机师技能，对局结算自动保留且拆机不丢机师，触发觉醒时同步播放语音与 HUD 切入立绘 |
 | [战斗贡献奖励](docs/battle-rewards.zh-CN.md) <!-- catalog: `battle_rewards` --> | 按贡献发放 GB/MB，可配置人数倍率与按账号去重的聚会奖励 |
 | [每日双倍时间](docs/daily-rewards.zh-CN.md) <!-- catalog: `daily_rewards` --> | 每天固定时段（默认 18:00–22:00）战斗 GB 和经验翻倍 |

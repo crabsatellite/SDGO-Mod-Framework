@@ -16,6 +16,11 @@ class ReviewRequired(ValueError):
 
 def operation(provider,method,path):
     if method!='POST':return None
+    if provider=='quest_gifts' and path=='/api/register':
+        return {'title':'登记配套机体任务',
+                'effects':['仅在服务器追加尚未使用的任务编号，不覆盖现有任务或修改进度',
+                           '不会发奖。首次登记后沿用原生领取方式，可单独切换为礼物盒。'],
+                'kind':'fixed_catalog'}
     if provider=='quest_gifts' and path in ('/api/install','/api/route'):
         return {'title':'安装任务礼物盒组件' if path=='/api/install' else '切换任务奖励领取方式',
                 'effects':['只维护独立的发奖规则与过程，保留原生任务及发奖过程',

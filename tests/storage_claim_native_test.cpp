@@ -88,6 +88,16 @@ void Run(){for(int n=0;n<1000 && (g_batch.Busy() || g_batch.Outstanding());++n){
 }
 int main() {
     using namespace fixture;
+    {
+        const Key expected{19,0x100000037ull};
+        std::array<uint8_t,18> answer{};
+        storage_fixture::Put(answer.data(),6,expected.stamp);
+        assert(ReplyKey(Tab::Gifts,answer.data(),expected,true)==expected);
+        storage_fixture::Put<uint64_t>(answer.data(),6,0x200000037ull);
+        assert(!(ReplyKey(Tab::Gifts,answer.data(),expected,true)==expected));
+        storage_fixture::Put<uint64_t>(answer.data(),6,19);
+        assert(ReplyKey(Tab::Gifts,answer.data(),expected,true)==expected);
+    }
     fixture::Setup();auto* button=Pointer(L"ModStorageClaimAll");assert(storage_fixture::Get<uint8_t>(button,0x168)==0);
     assert(children.at(L"ModStorageClaimAll")->skins.size()==3 && storage_fixture::Get<float>(button,0x148)==291.0f && storage_fixture::Get<float>(button,0x14C)==64.0f);
     // No extra text line: the claim button's own caption carries the state.
