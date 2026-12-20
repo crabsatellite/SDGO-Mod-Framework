@@ -2,7 +2,9 @@
 
 [简体中文](acquisition-sources.zh-CN.md) · [Back to the feature index](../README.md)
 
-`acquisition_sources` summarizes where each unit and blueprint can currently be obtained right inside the game's native **`机体一览`** (Unit encyclopedia) acquisition box, combining live capsule machines, shop offers, blueprint synthesis and adjutant drops.
+`acquisition_sources` summarizes where each unit and blueprint can currently be obtained right inside the game's native **`机体一览`** (Unit encyclopedia) acquisition box, combining quest rewards, live capsule machines, shop offers, blueprint synthesis and adjutant drops.
+
+The game’s built-in quest reward section shows the quest title and rank. Manager also shows the objective for active quests that directly reward a unit. For paired PvP quests, open **任务 → 对战** and select the named quest. The game and Manager follow the quest item to its unit, including records installed through custom unit packages. This is a source hint, independent of delivery through [Storage → Gifts](quest-gifts.md). Keep client and server definitions in sync. Personal eligibility and completion are shown on the quest page.
 
 ![Unit encyclopedia: hover to read shop and adjutant blueprint sources](acquisition-sources-demo.webp)
 

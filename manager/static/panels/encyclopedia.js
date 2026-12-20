@@ -77,7 +77,7 @@ export async function mount(root,ctx){
  const clientSel=document.createElement('select'),acctSel=document.createElement('select');
  const rankSel=document.createElement('select'),attrSel=document.createElement('select'),ownedSel=document.createElement('select');
  const queryInput=document.createElement('input');
- queryInput.placeholder='机体名称、编号、武器名或类型…';
+ queryInput.placeholder='机体、编号、武器或任务名…';
  for(const c of clients)clientSel.add(new Option(`${c.name} (${c.path})`,c.id));
  acctSel.add(new Option('全图鉴（不关联账号）',''));
  for(const a of accounts)acctSel.add(new Option(`${a.pilot} (#${a.account_number})`,String(a.account_number)));
@@ -209,7 +209,10 @@ export async function mount(root,ctx){
 
   detailCard.append(e('h3','获得途径'));
   const srcList=detail.sources||[];
-  detailCard.append(e('p',srcList.length?srcList.join(' ｜ '):'暂未记录在当前客户端商店/扭蛋/设计图来源中。','muted'));
+  const quests=srcList.filter(s=>s.startsWith('任务'));
+  const other=srcList.filter(s=>!s.startsWith('任务'));
+  for(const task of quests)detailCard.append(e('p',task));
+  if(other.length||!quests.length)detailCard.append(e('p',other.length?other.join(' ｜ '):'当前客户端未记录任务、商城、扭蛋或设计图来源。','muted'));
 
   const formIds=new Set(forms.map(f=>f.id));
   const labels={activity:'活动扭蛋机',custom:'自定义扭蛋机',fixed:'普通扭蛋机'};
@@ -264,7 +267,7 @@ export async function mount(root,ctx){
    if(ow==='owned'&&!item.owned)return false;
    if(ow==='unowned'&&item.owned!==false)return false;
    if(q){
-    const hay=[String(item.id),item.name,item.english,...(item.forms||[]).map(String),...(item.form_names||[]),...(item.form_english||[]),...(item.weapon_names||[]),...(item.weapon_types||[])].join('\n').toLowerCase();
+    const hay=[String(item.id),item.name,item.english,...(item.forms||[]).map(String),...(item.form_names||[]),...(item.form_english||[]),...(item.weapon_names||[]),...(item.weapon_types||[]),...(item.sources||[]).filter(s=>s.startsWith('任务'))].join('\n').toLowerCase();
     if(!hay.includes(q))return false;
    }
    return true;

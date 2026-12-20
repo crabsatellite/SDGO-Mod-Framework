@@ -121,10 +121,21 @@ class EncyclopediaTests(unittest.TestCase):
             idx_row = bytearray(614)
             struct.pack_into("<IBBII", idx_row, 0, 3628001, 0, 1, 10001, 200001)
 
+            from owner.units.unit_quests import encode as quest_record
+            quest = quest_record(92001, 20019999, 3, 1100008, "挑战", "完成三局", "试炼")
+            inactive = bytearray(quest)
+            struct.pack_into("<I", inactive, 0, 92002)
+            inactive[5] = 0
+            _pack_u16_str(inactive, 10, 100, "停用")
+            category = bytearray(614)
+            struct.pack_into("<I", category, 0, 1100008)
+            struct.pack_into("<I", category, 105, 10002)
             png_buf = io.BytesIO()
             Image.new("RGBA", (32, 32), (255, 0, 0, 255)).save(png_buf, format="PNG")
             zdx, zpk, _ = build_archive(
                 {
+                    "gdrs/0088.gdt": _encrypt_gdt([quest, bytes(inactive)], 1756),
+                    "gdrs/0031.gdt": _encrypt_gdt([bytes(category)], 614),
                     "gdrs/0093.gdt": bytes(radar_raw),
                     "gdrs/0237.gdt": _encrypt_gdt([u1, u2], UNIT_SIZE),
                     "gdrs/0067.gdt": _encrypt_gdt([w1, w2, w4], WEAPON_SIZE),
@@ -181,6 +192,8 @@ class EncyclopediaTests(unittest.TestCase):
             self.assertEqual(f0["skills"][1]["data"]["hp_threshold"], 50)
             self.assertEqual(f0["weapons"][0]["data"]["pierce_rate"], 50)
             self.assertEqual(f0["weapons"][1]["data"]["stun_final"], 1000)
+            self.assertEqual([s for s in detail["sources"] if s.startswith("任务")],
+                             ["任务 > 对战《挑战》 完成三局"])
             self.assertTrue(any("普通扭蛋机 1 号" in s for s in detail["sources"]))
             self.assertEqual(detail["blueprints"][0]["repay_point"], 650)
 
@@ -198,6 +211,8 @@ class EncyclopediaTests(unittest.TestCase):
             Image.new("RGBA", (32, 32), (0, 0, 255, 255)).save(new_png, format="PNG")
             zdx2, zpk2, _ = build_archive(
                 {
+                    "gdrs/0088.gdt": _encrypt_gdt([quest, bytes(inactive)], 1756),
+                    "gdrs/0031.gdt": _encrypt_gdt([bytes(category)], 614),
                     "gdrs/0093.gdt": bytes(radar_raw),
                     "gdrs/0237.gdt": _encrypt_gdt([u1, u2], UNIT_SIZE),
                     "gdrs/0067.gdt": _encrypt_gdt([w1, w2, w4], WEAPON_SIZE),

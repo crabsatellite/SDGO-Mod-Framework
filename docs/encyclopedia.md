@@ -2,7 +2,9 @@
 
 [简体中文](encyclopedia.zh-CN.md) · [Back to the feature index](../README.md)
 
-The **Unit Encyclopedia** (**`机体图鉴`**) in **SDGO Mod Manager** reads directly from your selected client's `GPackData` tables (`0237.gdt`, `0067.gdt`, `0007.gdt`, `0253.gdt`, `0093.gdt`, `0029.gdt`, `0220.gdt`) and installed catalog sidecars without launching the game or touching any database.
+[Quest sources](acquisition-sources.md) automatically list the quest name and objective for the unit family, including its other forms. Search for a quest by name to find the matching units.
+
+The **Unit Encyclopedia** (**`机体图鉴`**) in **SDGO Mod Manager** reads directly from your selected client's `GPackData` tables (`0237.gdt`, `0067.gdt`, `0007.gdt`, `0253.gdt`, `0093.gdt`, `0029.gdt`, `0031.gdt`, `0088.gdt`, `0220.gdt`) and installed catalog sidecars without launching the game or touching any database.
 
 
 ## Find units by weapon

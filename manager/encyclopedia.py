@@ -297,6 +297,26 @@ def _pool_previews(folder: Path) -> dict[int, list[dict]]:
         return {}
 
 
+def _add_quest_sources(out, quests, categories, units):
+    """Match active quest rewards to their target units through item categories."""
+    from owner.units.codec import _tolerant_utf16
+    for qid, row in sorted(quests.items()):
+        if (len(row) != 1756 or not qid or struct.unpack_from("<I", row)[0] != qid or
+                row[4] or row[5] != 1 or row[146] != 1):
+            continue
+        count = struct.unpack_from("<I", row, 140)[0]
+        category, amount = struct.unpack_from("<II", row, 147)
+        unit = categories.get(category)
+        if not count or not amount or category // 100000 != 11 or unit not in units:
+            continue
+        name = _tolerant_utf16(row, 10, 100).strip()
+        if not name:
+            continue
+        goal = _tolerant_utf16(row, 156, 800).strip() or f"目标次数 {count}"
+        location = "任务 > 对战" if row[113] == 1 and row[155] == 7 else "任务"
+        out.setdefault(unit, []).append(f"{location}《{name}》 {' '.join(goal.split())}")
+
+
 class _CatalogSnapshot:
     def __init__(self, root: Path):
         from owner.units.assets import Baseline, SKILL_FILES, UNIT_FILES, WEAPON_FILES, _decode_gdt
@@ -370,6 +390,17 @@ class _CatalogSnapshot:
                         root_seen.add(ruid)
                         root_units.append(ruid)
 
+        quests, categories = {}, {}
+        quest_raw = read_gdt_overlaid("gdrs/0088.gdt")
+        if quest_raw:
+            for row in _decode_gdt(quest_raw, expected_size=1756):
+                quests[struct.unpack_from("<I", row)[0]] = row
+        category_raw = read_gdt_overlaid("gdrs/0031.gdt")
+        if category_raw:
+            for row in _decode_gdt(category_raw, expected_size=614):
+                if not row[4]:
+                    categories[struct.unpack_from("<I", row)[0]] = struct.unpack_from("<I", row, 105)[0]
+
         for cat_rel in ("sdgo/mods/unit_catalog/presets/catalog.bin", "sdgo/mods/unit_catalog/catalog.bin"):
             cat_path = root / cat_rel
             if not cat_path.is_file():
@@ -383,6 +414,10 @@ class _CatalogSnapshot:
                     skills[rid] = _decode_skill_record(raw)
                 elif kind == 33 and len(raw) == 1197 and raw[4] == 0:
                     blueprints[rid] = decode_blueprint(raw)
+                elif kind == 34 and len(raw) == 614 and not raw[4]:
+                    categories[rid] = struct.unpack_from("<I", raw, 105)[0]
+                elif kind == 51 and len(raw) == 1756:
+                    quests[rid] = raw
                 elif kind == 85 and len(raw) == 614 and raw[4] == 0 and raw[5] == 1:
                     ruid = struct.unpack_from("<I", raw, 6)[0]
                     if ruid > 0 and ruid not in root_seen:
@@ -405,6 +440,7 @@ class _CatalogSnapshot:
 
         # Build acquisition sources map per unit_id
         acq_map: dict[int, list[str]] = {}
+        _add_quest_sources(acq_map, quests, categories, units)
         _read_capsule_acquisition(root / "sdgo/mods/capsule_catalog/capsule-acquisition.bin", acq_map)
         _read_collection_acquisition(root / "sdgo/mods/capsule_catalog/collection-acquisition.bin", acq_map)
         _read_sdgoas1_sources(root / "sdgo/mods/shop_localization/acquisition-sources.bin", acq_map, "商店")
@@ -701,6 +737,8 @@ class Encyclopedia(Provider):
             _safe_mtime_ns(root / "sdgo/mods/capsule_catalog/collection-acquisition.bin"),
             _safe_mtime_ns(root / "sdgo/mods/shop_localization/acquisition-sources.bin"),
             _safe_mtime_ns(root / "sdgo/mods/operator_catalog/acquisition-sources.bin"),
+            _safe_mtime_ns(root / "sdgo/mods/capsule_catalog/data/0031.gdt"),
+            _safe_mtime_ns(root / "sdgo/mods/capsule_catalog/data/0088.gdt"),
             _safe_mtime_ns(root / "sdgo/mods/capsule_catalog/data/0033.gdt"),
             _safe_mtime_ns(root / "sdgo/mods/capsule_catalog/data/0155.gdt"),
         )

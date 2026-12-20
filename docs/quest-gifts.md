@@ -2,6 +2,8 @@
 
 [简体中文](quest-gifts.zh-CN.md) · [Feature index](../README.md)
 
+[Acquisition sources](acquisition-sources.md) show the matching quest in the game. Manager also shows the objective using the installed quest and item records.
+
 Server owners can route individual quest rewards to the native gift mailbox. Players accept, track and submit quests on the original quest page. A successful submission sends one system gift. Open **Storage → Gifts** and select the claim button to receive the item. Other quests keep their original delivery behavior.
 
 > Quest submission and gift collection were inspired by community creator **[孤独的厨二](https://space.bilibili.com/17327084)** and independently implemented using native multiplayer quests and gift mail.
