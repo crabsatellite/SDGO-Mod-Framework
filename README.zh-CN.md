@@ -87,7 +87,7 @@
 | 功能 | 简介 |
 |---|---|
 | [FPS 上限](docs/fps-limit.zh-CN.md) <!-- catalog: `fps_limit` --> | 提高渲染帧率上限，保留原生游戏速度 |
-| [原生无边框显示](docs/native-display.zh-CN.md) <!-- catalog: `native_display` --> | **Beta** · 宽屏战斗渲染、可选 2×/4× 离屏 MSAA 抗锯齿、独立 HUD 缩放与自定义本地界面贴图 |
+| [原生无边框显示](docs/native-display.zh-CN.md) <!-- catalog: `native_display` --> | 固定无边框窗口、等比菜单、宽屏战斗和胜利演出、可选 2×/4× 离屏 MSAA 抗锯齿、独立 HUD 缩放与自定义本地界面贴图 |
 | [战斗飘血真实伤害数值](docs/damage-numbers.zh-CN.md) <!-- catalog: `damage_numbers` --> | 在战斗中实时读取机体真实血量扣除并弹出上浮飘血伤害数值（高额金字突出，可选自伤、友军受击与回血显示） |
 | [战斗三维运动残影特效](docs/motion-echo.zh-CN.md) <!-- catalog: `motion_echo` --> | 在 Trans-Am、MEPE、超级模式、光之翼与仅己方可见隐身状态下抓取即时 3D 动作网格与矩阵绘制渐变运动残影 |
 | [机库管理](docs/hangar-manager.zh-CN.md) <!-- catalog: `hangar_manager` --> | 整理机库、预览并兑换重复机体（支持导入机体，同步进度与缺页补查），并在服主面板批量清理重复／已有机体设计图返还 GB |
@@ -97,7 +97,7 @@
 | [原版贴纸名称汉化](docs/sticker-localization.zh-CN.md) <!-- catalog: `sticker_localization` --> | 独立开关汉化原版贴纸名称及全部精确商城分类，保留自定义名称和未知条目 |
 | [原生界面中文汉化](docs/ui-localization.zh-CN.md) <!-- catalog: `ui_localization` --> | 汉化原版泰文／韩文按钮、活动获得说明与较长系统提示，保留简单英语和原版图片；自定义内容随内容包分发 |
 | [机体获得方式](docs/acquisition-sources.zh-CN.md) <!-- catalog: `acquisition_sources` --> | 汇总已应用的扭蛋、商城和副官来源，以及设计图合成与取得方式；各功能可选联动 |
-| [机体图鉴](docs/encyclopedia.zh-CN.md) | 在 SDGO Mod Manager 内只读浏览客户端全部机体、多形态切换、六维雷达图、武装、叠加技能、设计图配方与获取途径 |
+| [机体图鉴](docs/encyclopedia.zh-CN.md) | 按机体或武器反查所有形态，收藏常用机体，查看六维雷达、技能、设计图和奖池配置占比 |
 | [长房名](docs/room-titles.zh-CN.md) <!-- catalog: `room_titles`、`room_titles_agent`、`room_titles_server` --> | 普通、AI、队伍及任务房的建房、设置和改名入口支持最长 128 字 |
 | [登录机体展示](docs/login-showcase.zh-CN.md) <!-- catalog: `login_showcase` --> | 选择登录页面展示哪些机体：按等级、全部、最近注册或指定名单，默认 SS/SR/SU |
 

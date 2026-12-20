@@ -68,6 +68,7 @@ private:
     uint64_t resolveCount_ = 0;
 };
 
+void SetMenuViewport(const RECT* viewport) noexcept;
 bool InstallOffscreenMsaa(const SdgoApi* api, SdgoMod* mod, const char* msaaValue) noexcept;
 
 } // namespace native_display

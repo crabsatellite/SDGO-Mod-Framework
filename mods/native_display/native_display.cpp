@@ -36,7 +36,7 @@ Size preset{};
 Size battleRender{};
 RECT bounds{};
 RECT displayBounds{};
-RECT menuArea{};
+RECT menuViewport{};
 int Width(const RECT& rect) { return rect.right - rect.left; }
 int Height(const RECT& rect) { return rect.bottom - rect.top; }
 int RenderWidth() { return menuCanvas ? menuWidth : battleRender.width; }
@@ -79,16 +79,17 @@ bool SelectBounds(HWND window) {
     if (battleRender.width > 3840 || battleRender.height > 2160) return false;
     const bool fits = battleRender.width <= desktop.width && battleRender.height <= desktop.height;
     displayBounds = Centered(area, fits ? battleRender : Fit(area, battleRender));
-    menuArea = fits ? displayBounds : area;
+    const RECT target{0, 0, battleRender.width, battleRender.height};
+    menuViewport = Centered(target, Fit(target, {menuWidth, menuHeight}));
     return !IsRectEmpty(&displayBounds);
 }
 
 void SelectCanvas(bool menu) {
     menuCanvas = menu;
-    // The menu is laid out as a clipped 4:3 composition. The whole game
-    // window presents that original composition at this fitted size.
-    bounds = menu ? Centered(menuArea, Fit(menuArea, {menuWidth, menuHeight})) : displayBounds;
-    native_display::SetSpriteCanvas(RenderWidth(), RenderHeight(), !menu);
+    // Keep one physical target. Only the layout and its pointer mapping change.
+    bounds = displayBounds;
+    native_display::SetMenuViewport(menu ? &menuViewport : nullptr);
+    native_display::SetSpriteCanvas(battleRender.width, battleRender.height, !menu);
 }
 
 LONG CanvasCoordinate(LONG value, int logical, LONG actual) {
@@ -102,8 +103,22 @@ void __stdcall MapRenderPoint(HWND window, POINT* point) {
     RECT client{};
     if (GetClientRect(window, &client) && client.right > 0 && client.bottom > 0) {
         const int width = RenderWidth(), height = RenderHeight();
-        if (client.right != width) point->x = CanvasCoordinate(point->x, width, client.right);
-        if (client.bottom != height) point->y = CanvasCoordinate(point->y, height, client.bottom);
+        if (menuCanvas) {
+            // Map through the physical back buffer first. Points in the bars
+            // remain outside the canvas, including just left of the origin.
+            point->x = CanvasCoordinate(CanvasCoordinate(point->x, battleRender.width, client.right) -
+                menuViewport.left, width, Width(menuViewport));
+            point->y = CanvasCoordinate(CanvasCoordinate(point->y, battleRender.height, client.bottom) -
+                menuViewport.top, height, Height(menuViewport));
+        } else {
+            point->x = CanvasCoordinate(point->x, width, client.right);
+            point->y = CanvasCoordinate(point->y, height, client.bottom);
+            const float scale = native_display::ResultScale();
+            if (scale > 1) {
+                point->x = width / 2 + static_cast<LONG>((point->x - width / 2) / scale);
+                point->y = height / 2 + static_cast<LONG>((point->y - height / 2) / scale);
+            }
+        }
     }
     SetLastError(error);
 }
@@ -197,7 +212,7 @@ bool __fastcall Init(void* self, void*, HWND window, int w, int h, bool vsync, D
     }
     gameWindow = window;
     ApplyNativeLayout();
-    const bool initialized = originalInit(self, window, RenderWidth(), RenderHeight(), vsync, flags & ~1u);
+    const bool initialized = originalInit(self, window, battleRender.width, battleRender.height, vsync, flags & ~1u);
     if (initialized) {
         renderer = self;
         hostApi->Log(ownerMod, SDGO_LOG_INFO, "native display menu %dx%d in borderless %dx%d; battle preset %dx%d",
@@ -210,7 +225,10 @@ bool __fastcall Change(void* self, void*, bool windowed, int w, int h, bool vsyn
     if (!renderer || self != renderer || !IsWindow(gameWindow) || placing)
         return originalChange(self, windowed, w, h, vsync, force);
     const bool previous = menuCanvas;
-    SelectCanvas(w == menuWidth && h == menuHeight);
+    const int state = Field<int>(0x4a0);
+    // Entering combat (state 21) may itself request 1024x768. On the way
+    // out the renderer restores the menu *before* the app leaves state 22.
+    SelectCanvas(w == menuWidth && h == menuHeight && state != 21);
     RECT current{};
     if (!IsIconic(gameWindow) &&
         (!GetWindowRect(gameWindow, &current) || !EqualRect(&current, &bounds) ||
@@ -220,10 +238,14 @@ bool __fastcall Change(void* self, void*, bool windowed, int w, int h, bool vsyn
         return originalChange(self, windowed, w, h, vsync, force);
     }
     ApplyNativeLayout();
-    const bool result = originalChange(self, true, RenderWidth(), RenderHeight(), vsync, force);
-    hostApi->Log(ownerMod, SDGO_LOG_INFO, "native display %s %dx%d in borderless %dx%d, force=%u result=%u",
+    const bool result = originalChange(self, true, battleRender.width, battleRender.height, vsync, force);
+    if (!result) {
+        SelectCanvas(previous);
+        ApplyNativeLayout();
+    }
+    hostApi->Log(ownerMod, SDGO_LOG_INFO, "native display %s %dx%d in borderless %dx%d, force=%u result=%u state=%d request=%dx%d",
         menuCanvas ? "menu" : "battle", RenderWidth(), RenderHeight(), Width(bounds), Height(bounds),
-        static_cast<unsigned>(force), static_cast<unsigned>(result));
+        static_cast<unsigned>(force), static_cast<unsigned>(result), state, w, h);
     return result;
 }
 

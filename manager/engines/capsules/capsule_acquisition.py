@@ -146,6 +146,32 @@ def encode(catalog, item_rows, *, activity_rows=None):
                 raise ValueError('A unit reward category has conflicting references')
             categories[category] = unit
     sources = defaultdict(dict)
+    previews = []
+
+    def preview(machine, kind, rewards):
+        # Count sequence entries, including non-unit items in the denominator.
+        # Custom-machine odds depend on choices and mileage, never infer them.
+        counts = defaultdict(int)
+        total = 0
+        for uid, count in rewards:
+            if type(count) is int and count > 0:
+                total += count
+                if uid:
+                    counts[uid] += count
+        if not counts:
+            return
+        mid = machine['id']
+        number = (activity_numbers.get(mid) if kind == 'activity' and activity_numbers is not None
+                  else display_number(mid, kind))
+        previews.append({'kind': kind, 'machine_id': mid, 'display_number': number,
+                         'name': str(machine.get('name', '')).strip(),
+                         'total': total if kind != 'custom' else None,
+                         'units': [{'unit_id': uid, 'count': n if kind != 'custom' else None}
+                                   for uid, n in counts.items()]})
+
+    for machine in catalog.get('fixed_machines', []):
+        if machine.get('enabled') and not machine.get('retired'):
+            preview(machine, 'fixed', ((s['unit_id'], s['weight']) for s in machine['slots']))
 
     def add(unit, kind, machine):
         if type(unit) is not int or not 0 < unit <= 9999999:
@@ -170,6 +196,8 @@ def encode(catalog, item_rows, *, activity_rows=None):
     for machine in catalog.get('activity_machines', []):
         if machine.get('retired', False) or machine.get('enabled') is False:
             continue
+        preview(machine, 'activity', ((categories.get(r['category_id']), r.get('entries', 0))
+                                      for r in machine['pool'] if r.get('amount', 0) > 0))
         for reward in machine['pool']:
             if reward.get('entries', 0) > 0 and reward.get('amount', 0) > 0:
                 unit = categories.get(reward['category_id'])
@@ -178,6 +206,8 @@ def encode(catalog, item_rows, *, activity_rows=None):
     for machine in catalog.get('custom_machines', []):
         if machine.get('retired', False) or machine.get('enabled') is False:
             continue
+        preview(machine, 'custom', ((c.get('unit_id'), c.get('basic_weight', 0))
+                                    for c in machine.get('candidates', [])))
         for candidate in machine.get('candidates', []):
             if candidate.get('basic_weight', 0) > 0:
                 add(candidate.get('unit_id'), 'custom', machine)
@@ -208,5 +238,5 @@ def encode(catalog, item_rows, *, activity_rows=None):
                            len(short) // 2) + display + full + short
         entries.append({'unit_id': unit, 'text': text, 'legacy_text': legacy, 'brief': brief,
                         'sources': sorted(values, key=lambda r: (r['kind'], r['machine_id']))})
-    return bytes(raw), {'schema_version': 2, 'unit_count': len(entries), 'entries': entries,
+    return bytes(raw), {'schema_version': 2, 'unit_count': len(entries), 'entries': entries, 'previews': previews,
                        'scope': 'completed-product capsule sources; existing sources and blueprint fields retained'}

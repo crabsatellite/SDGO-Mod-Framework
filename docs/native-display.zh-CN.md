@@ -1,9 +1,9 @@
-# 原生无边框显示（Beta）
+# 原生无边框显示
 
 [English](native-display.md) · [返回功能目录](../README.zh-CN.md)
 
 > [!NOTE]
-> **Beta 功能：** 原生无边框显示与本地图片高清替换目前处于 **Beta** 阶段。随时在 Manager 中关闭「原生无边框显示」并重启游戏，即可恢复游戏原有的显示设置。
+> 随时在 Manager 中关闭「原生无边框显示」并重启游戏，即可恢复游戏原有的显示设置。
 
 在 **SDGO Mod Manager** 中为战斗设置渲染分辨率和战斗 HUD 大小，还可以把静态界面原图在本地放大或替换为高清 PNG，全部在本地完成，不需要服务端配合。
 
@@ -11,7 +11,9 @@
 |---|---|
 | 配置方 | 玩家（纯本地客户端配置） |
 | 生效位置 | 客户端（`native_display`） |
-| 当前状态 | **Beta** |
+| 当前状态 | **Stable** |
+
+![无边框显示下的机体演出与结算面板](native-display-results.webp)
 
 ## 分辨率与战斗 HUD 设置
 
@@ -38,7 +40,7 @@
 - **战斗 HUD 大小：**
   - `auto` 在 `2160p` 下将固定战斗 HUD（状态栏、小地图、武器栏、瞄准标记及文字）放大到 `150%`，在 `1440p` 及以下沿用原大小。
   - 也可以固定选择 `125%`、`150%`，或选 `off` 关闭 HUD 放大。
-- **登录与大厅：** 登录和大厅沿用居中的 4:3 画布，鼠标指针映射到当前活动画布。提高战斗分辨率会增加显存和渲染耗时。
+- **登录与大厅：** 无边框窗口从登录到回房保持相同尺寸。旧菜单等比居中，宽屏两侧留黑，鼠标以可见区域为准。结算机体按独立的 3D 视口渲染。提高战斗分辨率会增加显存和渲染耗时。
 
 ## 本地图片高清预览
 
@@ -65,6 +67,8 @@
   - 战斗 HUD 缩放挂钩 `hud_team`、`hud_deathmatch`、`hud_mission`、`hud_grid`、`hud_leader`、`hud_base`、`hud_observer`、`hud_deathmatch_observer`，按屏幕固定边缘/角落锚点对 `D3DMATRIX` 施加 `hudScale`。
 - **大小与数量限制：** 本地预览解码支持不超过 `32 MiB`、单边 `4096` 像素的 PNG；**「2. 应用到游戏」**限制每张 PNG 不超过 `16 MiB`（`kMaxPngBytes`）、原图单边不超过 `2048` 像素（放大后不超过 `4096` 像素），驻留上限 `kMaxAtlases = 24`、`kMaxTextureBytes = 96 MiB`。
 - **离屏 D3D9 MSAA 抗锯齿（`off`、`2x`、`4x`）：** 开启 `2×` 或 `4×`（`D3DMULTISAMPLE_2_SAMPLES` / `D3DMULTISAMPLE_4_SAMPLES`）时，战斗帧渲染到离屏多重采样颜色目标（`CreateRenderTarget`）与深度模板表面（`CreateDepthStencilSurface`），并在后处理 `postprocess_begin` 与 `Present` 前通过 `StretchRect` 解析回后备缓冲；设备发生 `Reset` 或 `Release` 前自动清理全部离屏表面，防止设备重置失败或显存泄漏。
+
+菜单和结算界面的文字与面板在目标缓冲区中直接绘制。3D 模型单独调整视口，沿用原生动作。原始贴图的细节仍取决于素材分辨率。
 
 ## 致谢
 

@@ -88,7 +88,7 @@ Everyday frame-rate, display, hangar and claim controls.
 | Feature | Overview |
 |---|---|
 | [FPS cap](docs/fps-limit.md) <!-- catalog: `fps_limit` --> | Raise the rendering ceiling while keeping native gameplay speed |
-| [Native borderless display](docs/native-display.md) <!-- catalog: `native_display` --> | **Beta** · Native widescreen battles, optional 2×/4× offscreen MSAA, independent HUD sizing, and custom local UI artwork |
+| [Native borderless display](docs/native-display.md) <!-- catalog: `native_display` --> | A consistent window for menus, widescreen battles and results, optional 2×/4× offscreen MSAA, independent HUD sizing, and custom local UI artwork |
 | [Floating damage numbers](docs/damage-numbers.md) <!-- catalog: `damage_numbers` --> | Display floating real HP damage numbers (normal, heavy gold crit, optional self/ally/heal) above units in battle using the native digit atlas |
 | [3D motion afterimages](docs/motion-echo.md) <!-- catalog: `motion_echo` --> | Render live 3D pose-captured afterimages during Trans-Am, MEPE, Hyper Mode, Wings of Light, and local-only stealth states |
 | [Hangar manager](docs/hangar-manager.md) <!-- catalog: `hangar_manager` --> | Sort and exchange duplicate units (including imported units), track refresh progress with slow-connection recovery, and batch-clean duplicate or owned-unit blueprints for GB in the owner panel |
@@ -98,7 +98,7 @@ Everyday frame-rate, display, hangar and claim controls.
 | [Chinese sticker names](docs/sticker-localization.md) <!-- catalog: `sticker_localization` --> | Independent localization of stock sticker names and all exact stock shop labels; authored and unknown names stay unchanged |
 | [Chinese native interface text](docs/ui-localization.md) <!-- catalog: `ui_localization` --> | Translate stock Thai/Korean controls, acquisition descriptions and longer system messages; retain simple English and original artwork; custom text stays in content packages |
 | [Unit acquisition sources](docs/acquisition-sources.md) <!-- catalog: `acquisition_sources` --> | Combine applied capsule, shop and adjutant sources with blueprint synthesis and acquisition; integrations are optional |
-| [Unit Encyclopedia](docs/encyclopedia.md) | Browse every client unit, multi-form tabs, normalized six-axis radar charts, weapons, overlapping skills, blueprints, and acquisition routes read-only in SDGO Mod Manager |
+| [Unit Encyclopedia](docs/encyclopedia.md) | Search all forms by unit or weapon, save favorites and inspect radar charts, skills, blueprints and capsule pool shares |
 | [Extended room titles](docs/room-titles.md) <!-- catalog: `room_titles`, `room_titles_agent`, `room_titles_server` --> | Enter up to 128 characters in normal, AI, team and mission room creation, settings and rename controls |
 | [Login unit showcase](docs/login-showcase.md) <!-- catalog: `login_showcase` --> | Choose which units appear on the login screen: by grade, all, recently registered or a chosen list; SS/SR/SU by default |
 

@@ -77,13 +77,13 @@ export async function mount(root,ctx){
  const clientSel=document.createElement('select'),acctSel=document.createElement('select');
  const rankSel=document.createElement('select'),attrSel=document.createElement('select'),ownedSel=document.createElement('select');
  const queryInput=document.createElement('input');
- queryInput.placeholder='搜索机体中文名 / 英文名 / 编号…';
+ queryInput.placeholder='机体名称、编号、武器名或类型…';
  for(const c of clients)clientSel.add(new Option(`${c.name} (${c.path})`,c.id));
  acctSel.add(new Option('全图鉴（不关联账号）',''));
  for(const a of accounts)acctSel.add(new Option(`${a.pilot} (#${a.account_number})`,String(a.account_number)));
  for(const [v,l] of [['','全部等级'],['S','S 级'],['A','A 级'],['B','B 级'],['C','C 级']])rankSel.add(new Option(l,v));
  for(const [v,l] of [['','全部属性'],['0','拳 (近战)'],['1','剪 (中距)'],['2','布 (远距)']])attrSel.add(new Option(l,v));
- for(const [v,l] of [['all','全部状态'],['multi','仅多形态'],['imported','仅扩展导入'],['owned','仅已拥有'],['unowned','仅未拥有']])ownedSel.add(new Option(l,v));
+ for(const [v,l] of [['all','全部状态'],['favorite','仅收藏'],['multi','仅多形态'],['imported','仅扩展导入'],['owned','仅已拥有'],['unowned','仅未拥有']])ownedSel.add(new Option(l,v));
  const addFld=(label,el)=>{const l=e('label',undefined,'settings-field');l.append(e('span',label,'field-head'),el);toolbar.append(l);};
  addFld('客户端目录',clientSel);
  if(accounts.length)addFld('关联机库账号',acctSel);
@@ -104,15 +104,19 @@ export async function mount(root,ctx){
 
  let indexData={entries:[]};
  let activeUnitId=null;
+ let indexRequest=0,detailRequest=0;
+ let favorites=new Set(),names=new Map();
  let activeBlobUrl=null;
 
  const clearBlob=()=>{if(activeBlobUrl){URL.revokeObjectURL(activeBlobUrl);activeBlobUrl=null;}};
 
  const renderDetail=async(unitId,preferFormId=null)=>{
+  const current=++detailRequest,host=clientSel.value;
   activeUnitId=unitId;
   clearBlob();
   detailCard.replaceChildren(e('p','正在读取机体详情…','muted'));
   const detail=await ctx.request(`/api/unit/${unitId}?host=${encodeURIComponent(clientSel.value)}`,undefined,'GET');
+  if(current!==detailRequest)return;
   const forms=detail.forms||[];
   const form=forms.find(f=>f.id===(preferFormId||detail.selected_id))||forms[0];
   detailCard.replaceChildren();
@@ -133,15 +137,35 @@ export async function mount(root,ctx){
   const img=document.createElement('img');img.alt=form.name;img.style.width='96px';img.style.height='96px';img.style.objectFit='contain';
   try{
    const resp=await ctx.fetch(`/api/portrait/${form.id}?host=${encodeURIComponent(clientSel.value)}`);
-   if(resp.ok){activeBlobUrl=URL.createObjectURL(await resp.blob());img.src=activeBlobUrl;portraitWrap.append(img);}
+   if(resp.ok){
+    const blob=await resp.blob();
+    if(current!==detailRequest)return;
+    activeBlobUrl=URL.createObjectURL(blob);img.src=activeBlobUrl;portraitWrap.append(img);
+   }
   }catch{}
+  if(current!==detailRequest)return;
   const meta=e('div');meta.style.flex='1 1 220px';
   meta.append(
    e('h2',`${form.name} (#${form.id})`),
    e('p',`${form.english||''} · ${form.rank_label} 级 (${form.subgrade_label}) · ${form.attribute_label} · Cost ${form.battle_cost} · ${forms.length} 形态`,'muted')
   );
   const statLine=e('p',`HP ${form.hp} · 护盾 ${form.shield} (系数 ${form.shield_rate}%) · 攻击 ${form.striking_power} · 防御 ${form.defensive_power} · 推进 ${form.dash_level} · 机动 ${form.motive_power} · 索敌 ${form.sight}`);
-  meta.append(statLine);
+  const favorite=e('button',favorites.has(detail.root_id)?'取消收藏':'收藏机体','ui-btn is-small');
+  favorite.type='button';
+  favorite.setAttribute('aria-pressed',String(favorites.has(detail.root_id)));
+  favorite.onclick=async()=>{
+   favorite.disabled=true;
+   try{
+    const result=await ctx.request('/api/favorite?host='+encodeURIComponent(host),
+     {unit_id:detail.root_id,enabled:!favorites.has(detail.root_id)});
+    if(host!==clientSel.value)return;
+    favorites=new Set(result.favorites);
+    favorite.textContent=favorites.has(detail.root_id)?'取消收藏':'收藏机体';
+    favorite.setAttribute('aria-pressed',String(favorites.has(detail.root_id)));
+    renderList();
+   }catch(err){ctx.message(err.message,true);}finally{favorite.disabled=false;}
+  };
+  meta.append(favorite,statLine);
   hero.append(portraitWrap,meta,renderRadarSvg(form.radar||[]));
   detailCard.append(hero);
 
@@ -187,6 +211,39 @@ export async function mount(root,ctx){
   const srcList=detail.sources||[];
   detailCard.append(e('p',srcList.length?srcList.join(' ｜ '):'暂未记录在当前客户端商店/扭蛋/设计图来源中。','muted'));
 
+  const formIds=new Set(forms.map(f=>f.id));
+  const labels={activity:'活动扭蛋机',custom:'自定义扭蛋机',fixed:'普通扭蛋机'};
+  const rate=(count,total)=>(count*100/total).toLocaleString('zh-CN',{maximumFractionDigits:5})+'%';
+  for(const pool of detail.pools||[]){
+   const group=e('details');
+   const units=pool.units,number=pool.display_number?pool.display_number+' 号':'';
+   const hit=units.filter(r=>formIds.has(r.unit_id)).reduce((s,r)=>s+r.count,0);
+   const title=[labels[pool.kind],number,pool.name,pool.total?'本机体占比 '+rate(hit,pool.total):'可选机体'].filter(Boolean);
+   group.append(e('summary',title.join(' · ')));
+   group.append(e('p',pool.total?'按完整奖池的配置权重计算，包含非机体奖励。实际下一抽受抽取规则影响。':'自定义机的出货取决于所选机体、槽位和里程。','muted'));
+   const rows=e('div');rows.style.maxHeight='280px';rows.style.overflowY='auto';
+   const renderRows=filter=>{
+    rows.replaceChildren();
+    let shown=0;
+    for(const row of units){
+     const name=(names.get(row.unit_id)||'机体')+' (#'+row.unit_id+')';
+     if(!name.toLowerCase().includes(filter))continue;
+     const line=e('p');
+     line.append(e(formIds.has(row.unit_id)?'strong':'span',name));
+     if(pool.total)line.append(e('span',' · '+rate(row.count,pool.total)));
+     rows.append(line);shown++;
+    }
+    if(!shown)rows.append(e('p','未找到匹配机体。','muted'));
+   };
+   if(units.length>10){
+    const input=document.createElement('input');input.placeholder='在此奖池搜索机体';
+    input.oninput=()=>renderRows(input.value.trim().toLowerCase());group.append(input);
+   }
+   group.append(rows);
+   group.ontoggle=()=>{if(group.open&&!rows.childElementCount)renderRows('');};
+   detailCard.append(group);
+  }
+
   if((detail.blueprints||[]).length){
    detailCard.append(e('h3','关联设计图配方'));
    for(const bp of detail.blueprints){
@@ -201,31 +258,51 @@ export async function mount(root,ctx){
   const filtered=(indexData.entries||[]).filter(item=>{
    if(rk&&item.rank_label!==rk)return false;
    if(at!==''&&String(item.attribute)!==at)return false;
+   if(ow==='favorite'&&!favorites.has(item.id))return false;
    if(ow==='multi'&&item.form_count<2)return false;
    if(ow==='imported'&&!item.imported)return false;
    if(ow==='owned'&&!item.owned)return false;
    if(ow==='unowned'&&item.owned!==false)return false;
    if(q){
-    const hay=[String(item.id),item.name,item.english,...(item.forms||[]).map(String),...(item.form_names||[]),...(item.form_english||[])].join('\n').toLowerCase();
+    const hay=[String(item.id),item.name,item.english,...(item.forms||[]).map(String),...(item.form_names||[]),...(item.form_english||[]),...(item.weapon_names||[]),...(item.weapon_types||[])].join('\n').toLowerCase();
     if(!hay.includes(q))return false;
    }
    return true;
   });
   statusLine.textContent=`共加载 ${indexData.total_units||0} 台形态（${indexData.total_roots||0} 台图鉴根机体），当前匹配 ${filtered.length} 台`;
   listHost.replaceChildren();
-  for(const item of filtered.slice(0,200)){
-   const btn=e('button',`${item.name} (#${item.id}) · ${item.rank_label} · ${item.attribute_label}${item.form_count>1?` · ${item.form_count}形态`:''}${item.owned?' · 已拥有':''}`,item.id===activeUnitId?'ui-btn is-primary is-small':'ui-btn is-ghost is-small');
+  let shown=0;
+  const more=e('button','加载更多','ui-btn is-small');
+  more.type='button';
+  const appendBatch=()=>{
+  more.remove();
+  for(const item of filtered.slice(shown,shown+200)){
+   const btn=e('button',`${favorites.has(item.id)?'★ ':''}${item.name} (#${item.id}) · ${item.rank_label} · ${item.attribute_label}${item.form_count>1?` · ${item.form_count}形态`:''}${item.owned?' · 已拥有':''}`,item.id===activeUnitId?'ui-btn is-primary is-small':'ui-btn is-ghost is-small');
    btn.type='button';btn.style.display='block';btn.style.width='100%';btn.style.textAlign='left';btn.style.marginBottom='4px';
    btn.onclick=()=>renderDetail(item.id).then(renderList);
    listHost.append(btn);
   }
-  if(filtered.length>200)listHost.append(e('p',`仅显示前 200 台（共 ${filtered.length} 台），请输入关键词缩小范围。`,'muted'));
+  shown+=200;
+  if(filtered.length>shown)listHost.append(more);
+  };
+  more.onclick=appendBatch;
+  appendBatch();
  };
 
  const loadIndex=async()=>{
+  const current=++indexRequest;
+  ++detailRequest;clearBlob();activeUnitId=null;
+  indexData={entries:[]};listHost.replaceChildren();
+  detailCard.replaceChildren(e('p','请选择一台机体。','muted'));
   const qs=new URLSearchParams({host:clientSel.value});
   if(acctSel.value)qs.set('account',acctSel.value);
-  indexData=await ctx.request('/api/index?'+qs.toString(),undefined,'GET');
+  const data=await ctx.request('/api/index?'+qs.toString(),undefined,'GET');
+  if(current!==indexRequest)return;
+  indexData=data;favorites=new Set(data.favorites);names=new Map();
+  for(const unit of data.entries){
+   names.set(unit.id,unit.name);
+   unit.forms.forEach((id,i)=>names.set(id,unit.form_names[i]||unit.name));
+  }
   renderList();
  };
 
@@ -233,5 +310,5 @@ export async function mount(root,ctx){
  clientSel.addEventListener('change',()=>loadIndex().catch(err=>ctx.message(err.message,true)));
  acctSel.addEventListener('change',()=>loadIndex().catch(err=>ctx.message(err.message,true)));
  await loadIndex();
- return clearBlob;
+ return ()=>{++indexRequest;++detailRequest;clearBlob();};
 }

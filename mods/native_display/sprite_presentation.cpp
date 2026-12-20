@@ -23,10 +23,62 @@ bool hasArtwork = false;
 float configuredScale = 0;
 float hudScale = 1;
 int width = 0, height = 0;
+bool inBattle = false, showingResults = false;
+float canvasScale = 1, shiftX = 0, shiftY = 0;
+bool TransformCanvas() { return canvasScale != 1 || shiftX != 0 || shiftY != 0; }
+void SetComposition(bool menu) {
+    canvasScale = std::min(width / 1024.f, height / 768.f);
+    shiftX = width * .5f - (menu ? 512.f : width * .5f) * canvasScale;
+    shiftY = height * .5f - (menu ? 384.f : height * .5f) * canvasScale;
+}
+void* originalResultUpdate;
+using Viewport = int(__thiscall*)(void*, int, int, int, int);
+Viewport originalViewport;
+const SdgoApi* displayApi;
+SdgoMod* displayMod;
+
+void __stdcall EnterResult() {
+    if (inBattle && !showingResults) {
+        showingResults = true;
+        SetComposition(false);
+        displayApi->Log(displayMod, SDGO_LOG_INFO, "native display results scale %.3f", canvasScale);
+    }
+}
+
+// The native update is also scheduled before the battle ends. Only the
+// active result path after both visibility checks owns the scene.
+__declspec(naked) void UpdateResult() {
+    __asm { pushfd }
+    __asm { pushad }
+    __asm { mov ebx, esp }
+    __asm { sub esp, 0x210 }
+    __asm { and esp, 0xfffffff0 }
+    __asm { fxsave [esp] }
+    __asm { call EnterResult }
+    __asm { fxrstor [esp] }
+    __asm { mov esp, ebx }
+    __asm { popad }
+    __asm { popfd }
+    __asm { jmp dword ptr [originalResultUpdate] }
+}
+
+int __fastcall PreviewViewport(void* self, void*, int x, int y, int w, int h) {
+    if (TransformCanvas() && w > 0 && h > 0) {
+        const int nx = static_cast<int>(std::round(x * canvasScale + shiftX));
+        const int ny = static_cast<int>(std::round(y * canvasScale + shiftY));
+        const int nw = static_cast<int>(std::round(w * canvasScale));
+        const int nh = static_cast<int>(std::round(h * canvasScale));
+        if (nx >= 0 && ny >= 0 && nx + nw <= width && ny + nh <= height)
+            return originalViewport(self, nx, ny, nw, nh);
+    }
+    return originalViewport(self, x, y, w, h);
+}
 
 struct SpriteBinding {
     IDirect3DDevice9* device = nullptr;
     IDirect3DTexture9* original = nullptr;
+    D3DMATRIX projection{};
+    bool scaled = false;
 };
 thread_local SpriteBinding* currentBinding;
 
@@ -39,7 +91,22 @@ Replacement LookupArtwork(IDirect3DTexture9* texture, const D3DSURFACE_DESC& des
 }
 
 void __stdcall ReplaceNativeBinding(void** args) {
-    if (!currentBinding || !args[2]) return;
+    if (!currentBinding) return;
+    auto* device = static_cast<IDirect3DDevice9*>(args[0]);
+    if (TransformCanvas() && SUCCEEDED(device->GetTransform(D3DTS_PROJECTION, &currentBinding->projection))) {
+        // Native result panels use a world-space sprite, whereas text uses
+        // D3DXSprite. Scale its clip-space coordinates about screen centre.
+        auto scaled = currentBinding->projection;
+        for (auto& row : scaled.m) {
+            row[0] = row[0] * canvasScale + row[3] * (canvasScale - 1 + 2 * shiftX / width);
+            row[1] = row[1] * canvasScale + row[3] * (1 - canvasScale - 2 * shiftY / height);
+        }
+        if (SUCCEEDED(device->SetTransform(D3DTS_PROJECTION, &scaled))) {
+            currentBinding->device = device;
+            currentBinding->scaled = true;
+        }
+    }
+    if (!hasArtwork || !args[2]) return;
     auto* texture = static_cast<IDirect3DTexture9*>(args[2]);
     D3DSURFACE_DESC desc{};
     if (FAILED(texture->GetLevelDesc(0, &desc))) return;
@@ -68,12 +135,14 @@ __declspec(naked) void SpriteBind() {
 }
 
 void __fastcall RenderNativeSprite(void* self, void*) {
+    if (!TransformCanvas() && !hasArtwork) { nativeSpriteRender(self); return; }
     SpriteBinding binding;
     SpriteBinding* previous = currentBinding;
     currentBinding = &binding;
     nativeSpriteRender(self);
     currentBinding = previous;
-    if (binding.device) binding.device->SetTexture(0, binding.original);
+    if (binding.scaled) binding.device->SetTransform(D3DTS_PROJECTION, &binding.projection);
+    if (binding.original) binding.device->SetTexture(0, binding.original);
 }
 
 template<size_t Mode> void __fastcall RenderHud(void* self, void*) {
@@ -143,7 +212,7 @@ bool ApplyHud(D3DMATRIX& transform, const RECT& source, const D3DVECTOR& center,
 HRESULT WINAPI Draw(void* sprite, IDirect3DTexture9* texture, const RECT* source,
                     const D3DVECTOR* center, const D3DVECTOR* position, D3DCOLOR color) {
     const bool scaleHud = hudDepth && hudScale > 1;
-    if ((!scaleHud && !hasArtwork) || !texture)
+    if ((!scaleHud && !hasArtwork && !TransformCanvas()) || !texture)
         return nativeDraw(sprite, texture, source, center, position, color);
     D3DSURFACE_DESC desc{};
     if (FAILED(texture->GetLevelDesc(0, &desc)))
@@ -157,13 +226,19 @@ HRESULT WINAPI Draw(void* sprite, IDirect3DTexture9* texture, const RECT* source
         rect.bottom <= full.bottom && rect.right > rect.left && rect.bottom > rect.top) {
         artwork = LookupArtwork(texture, desc);
     }
-    if (!scaleHud && !artwork.texture)
+    if (!scaleHud && !artwork.texture && !TransformCanvas())
         return nativeDraw(sprite, texture, source, center, position, color);
     D3DMATRIX current{};
     if (FAILED(getTransform(sprite, &current)))
         return nativeDraw(sprite, texture, source, center, position, color);
     D3DMATRIX hud = current;
-    const bool enlarged = scaleHud && ApplyHud(hud, rect, pivot, location);
+    bool enlarged = false;
+    if (TransformCanvas()) {
+        for (auto& row : hud.m) { row[0] *= canvasScale; row[1] *= canvasScale; }
+        hud._41 += shiftX;
+        hud._42 += shiftY;
+        enlarged = true;
+    } else if (scaleHud) enlarged = ApplyHud(hud, rect, pivot, location);
     if (!enlarged && !artwork.texture)
         return nativeDraw(sprite, texture, source, center, position, color);
 
@@ -191,9 +266,16 @@ HRESULT WINAPI Draw(void* sprite, IDirect3DTexture9* texture, const RECT* source
 }
 } // namespace
 
+float ResultScale() { return canvasScale; }
+
 void SetSpriteCanvas(int w, int h, bool battle) {
+    inBattle = battle;
+    showingResults = false;
+    canvasScale = 1;
+    shiftX = shiftY = 0;
     width = w;
     height = h;
+    if (!battle) SetComposition(true);
     hudScale = battle ? (configuredScale > 0 ? configuredScale : std::max(1.0f, h / 1440.0f)) : 1;
 }
 
@@ -203,7 +285,12 @@ bool InstallSprites(const SdgoApi* api, SdgoMod* mod, const char* setting) {
     else if (!strcmp(setting, "150%")) configuredScale = 1.5f;
     else if (strcmp(setting, "auto")) return false;
     hasArtwork = ScanArtwork(api, mod);
-    if (configuredScale == 1 && !hasArtwork) return true;
+    displayApi = api;
+    displayMod = mod;
+    if (!api->HookSite(mod, "native_display.result_unit_update", reinterpret_cast<void*>(&UpdateResult),
+                       reinterpret_cast<void**>(&originalResultUpdate)) ||
+        !api->HookCode(mod, "native_display.preview_viewport", reinterpret_cast<void*>(&PreviewViewport),
+                       reinterpret_cast<void**>(&originalViewport))) return false;
 
     getTransform = reinterpret_cast<GetTransform>(api->Symbol(mod, "native_display.sprite_get_transform"));
     setTransform = reinterpret_cast<SetTransform>(api->Symbol(mod, "native_display.sprite_set_transform"));
@@ -212,10 +299,9 @@ bool InstallSprites(const SdgoApi* api, SdgoMod* mod, const char* setting) {
                        reinterpret_cast<void**>(&nativeDraw))) return false;
     // CSprite uses normalized UV coordinates in its vertex buffer. Swap only
     // the stage-0 texture in this draw and restore the original after it.
-    if (hasArtwork &&
-        (!api->HookCode(mod, "native_display.atlas_render", reinterpret_cast<void*>(&RenderNativeSprite),
+    if (!api->HookCode(mod, "native_display.atlas_render", reinterpret_cast<void*>(&RenderNativeSprite),
                         reinterpret_cast<void**>(&nativeSpriteRender)) ||
-         !api->HookSite(mod, "native_display.atlas_bind", reinterpret_cast<void*>(&SpriteBind), &spriteBindReturn)))
+         !api->HookSite(mod, "native_display.atlas_bind", reinterpret_cast<void*>(&SpriteBind), &spriteBindReturn))
         return false;
     if (configuredScale != 1)
         for (size_t i = 0; i < nativeHud.size(); ++i)

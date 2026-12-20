@@ -2,6 +2,16 @@
   "schema_version": 1,
   "demos": [
     {
+      "id": "native-display-results",
+      "path": "docs/native-display-results.webp",
+      "since": "1.17.8",
+      "mods": ["native_display"],
+      "title_zh": "无边框显示下的机体演出与结算面板",
+      "title_en": "Result animation and reward panel in a borderless window",
+      "guide_zh": "docs/native-display.zh-CN.md",
+      "guide_en": "docs/native-display.md"
+    },
+    {
       "id": "experience-cans",
       "path": "docs/experience-cans-demo.webp",
       "since": "1.17.6",

@@ -4,5 +4,6 @@
 namespace native_display {
 bool InstallSprites(const SdgoApi* api, SdgoMod* mod, const char* hudSetting);
 void SetSpriteCanvas(int width, int height, bool battle);
+float ResultScale();
 void ReleaseArtwork();
 }

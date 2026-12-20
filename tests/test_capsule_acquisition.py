@@ -26,6 +26,21 @@ def activity(mid=15401, category=1119001, **changes):
 
 
 class CapsuleAcquisitionTests(unittest.TestCase):
+    def test_previews_count_items_merge_duplicates_and_do_not_guess_custom_odds(self):
+        event = activity()
+        event["pool"] += [{"category_id": 1119001, "amount": 2, "entries": 5},
+                          {"category_id": 2220001, "amount": 1, "entries": 75}]
+        catalog = {"activity_machines": [event, activity(15501, retired=True)],
+                   "fixed_machines": [{"enabled": True, "id": 101, "slots": [{"unit_id": 30002, "weight": 1000}]}],
+                   "custom_machines": [{"id": 1, "candidates": [{"unit_id": 30003, "basic_weight": 5}]}]}
+        _, meta = hints.encode(catalog, [item(1119001, 30001)])
+        fixed, active, custom = meta["previews"]
+        self.assertEqual((fixed["total"], fixed["display_number"]), (1000, 1))
+        self.assertEqual(active["total"], 100)
+        self.assertEqual(active["units"], [{"unit_id": 30001, "count": 25}])
+        self.assertIsNone(custom["total"])
+        self.assertIsNone(custom["units"][0]["count"])
+
     def test_native_visible_numbers_are_not_database_or_grid_keys(self):
         self.assertEqual(hints.display_number(15401, 'activity'), 154)
         self.assertEqual(hints.display_number(9301, 'activity'), 93)

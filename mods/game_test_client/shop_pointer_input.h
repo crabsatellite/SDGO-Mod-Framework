@@ -73,11 +73,9 @@ public:
         const int height = client.bottom - client.top;
         if (width <= 0 || height <= 0) return false;
 
-        POINT clientPoint{
-            MulDiv(DesignLeft + static_cast<int>(row % Columns) * DesignColumnStep,
-                   width, DesignWidth),
-            MulDiv(DesignTop + static_cast<int>(row / Columns) * DesignRowStep,
-                   height, DesignHeight)};
+        POINT clientPoint = PhysicalPoint(client,
+            DesignLeft + static_cast<int>(row % Columns) * DesignColumnStep,
+            DesignTop + static_cast<int>(row / Columns) * DesignRowStep);
         if (clientPoint.x < 0 || clientPoint.y < 0 ||
             clientPoint.x >= width || clientPoint.y >= height) {
             return false;
@@ -103,11 +101,21 @@ public:
         PublishPoint(screen);
         return PostMessageW(window,WM_MOUSEMOVE,0,PackClientPoint(x,y))!=FALSE;
     }
+    static POINT PhysicalPoint(const RECT& client, int x, int y) {
+        LONG w = client.right, h = client.bottom;
+        if (GetModuleHandleW(L"native_display.dll")) {
+            if (w * 3 > h * 4) w = h * 4 / 3;
+            else h = w * 3 / 4;
+        }
+        return {(client.right - w) / 2 + MulDiv(x, w, DesignWidth),
+                (client.bottom - h) / 2 + MulDiv(y, h, DesignHeight)};
+    }
     bool MoveToDesignPoint(int x, int y) {
         HWND window = FindOwnedGameWindow();
         RECT client{};
         if (!window || !GetClientRect(window, &client)) return false;
-        return MoveToClientPoint(MulDiv(x, client.right, DesignWidth), MulDiv(y, client.bottom, DesignHeight));
+        const POINT physical = PhysicalPoint(client, x, y);
+        return MoveToClientPoint(physical.x, physical.y);
     }
     void SetLeftButton(bool down,bool doubleClick=false) {
         const LONG value=down?1:0;

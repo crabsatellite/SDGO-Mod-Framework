@@ -1,9 +1,9 @@
-# Native borderless display (Beta)
+# Native borderless display
 
 [简体中文](native-display.zh-CN.md) · [Back to the feature index](../README.md)
 
 > [!NOTE]
-> **Beta feature:** Native borderless display and local HD sprite replacement are currently in **Beta**. Disable **`原生无边框显示`** (Native borderless display) in Manager and restart the game at any time to return to the game's standard display options.
+> Disable **`原生无边框显示`** (Native borderless display) in Manager and restart the game at any time to return to the game's standard display options.
 
 Play battles in a borderless window at your chosen render resolution and HUD scale, and optionally replace compatible static UI sprite sheets with upscaled local PNGs — all configured locally in **SDGO Mod Manager** without any server changes.
 
@@ -11,7 +11,9 @@ Play battles in a borderless window at your chosen render resolution and HUD sca
 |---|---|
 | Who configures it | Players (local client configuration only) |
 | Where | Client (`native_display`) |
-| Status | **Beta** |
+| Status | **Stable** |
+
+![Result animation and reward panel in a borderless window](native-display-results.webp)
 
 ## Display & battle HUD settings
 
@@ -40,6 +42,8 @@ Play battles in a borderless window at your chosen render resolution and HUD sca
   - Choose `125%` or `150%` to force a fixed HUD scale, or `off` to keep native HUD sizing.
 - **Login & lobby:** Login and lobby screens stay on the centered 4:3 canvas, with mouse input mapped to the active canvas. Higher battle resolutions use more video memory and GPU time.
 
+The borderless window keeps its size from login through the return to the room. Legacy menus retain their 4:3 aspect ratio with centered pointer mapping. The result unit uses a separate 3D viewport.
+
 ## Local HD image previews
 
 Under **`游戏功能`** -> **`原生无边框显示`** -> **`设置`**, expand **`本地图片高清预览`** (Local HD image preview) to upscale static UI sprite sheets (icons, buttons, illustrations) locally.
@@ -65,6 +69,8 @@ Under **`游戏功能`** -> **`原生无边框显示`** -> **`设置`**, expand 
   - Fixed battle HUD scaling (`hud_team`, `hud_deathmatch`, `hud_mission`, `hud_grid`, `hud_leader`, `hud_base`, `hud_observer`, `hud_deathmatch_observer`) applies `hudScale` around screen-band anchors (`top-left`, `top-center/right`, `bottom-center`, `center`).
 - **Limits:** Preview encoder accepts PNGs up to `32 MiB` and `4096×4096` px; **`2. 应用到游戏`** enforces `<= 16 MiB` per PNG (`kMaxPngBytes`), `<= 2048` px source edge before `2×`/`3×` scaling (`<= 4096` px uploaded), `kMaxAtlases = 24`, and `kMaxTextureBytes = 96 MiB`.
 - **Offscreen D3D9 MSAA (`off`, `2x`, `4x`):** When `2x` or `4x` (`D3DMULTISAMPLE_2_SAMPLES` / `D3DMULTISAMPLE_4_SAMPLES`) is enabled, battle frames render to multisampled offscreen color (`CreateRenderTarget`) and depth-stencil (`CreateDepthStencilSurface`) surfaces, resolve back to the render target via `StretchRect` prior to `postprocess_begin` and `Present`, and release all multisample surfaces cleanly before `IDirect3DDevice9::Reset` or `Release`.
+
+Menu and result panels and text draw directly into the selected render target. The 3D preview uses its own viewport and original animations. Available texture detail still depends on the source artwork.
 
 ## Attribution
 

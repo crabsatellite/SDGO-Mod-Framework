@@ -4,7 +4,14 @@
 
 The **Unit Encyclopedia** (**`机体图鉴`**) in **SDGO Mod Manager** reads directly from your selected client's `GPackData` tables (`0237.gdt`, `0067.gdt`, `0007.gdt`, `0253.gdt`, `0093.gdt`, `0029.gdt`, `0220.gdt`) and installed catalog sidecars without launching the game or touching any database.
 
-Inspired by [孤独的厨二](https://space.bilibili.com/17327084).
+
+## Find units by weapon
+
+Search for a weapon name, hit type or range across all forms. Open a unit to switch forms and inspect its loadout. Choose **收藏机体** to save the family and **仅收藏** to filter the list. Manager keeps favorites locally for each client directory.
+
+Expand a machine under **获得途径** to see each unit’s configured share of the whole pool, including non-unit rewards. The native sequence affects the next draw. Custom pools depend on slot choices and mileage. Older catalogs retain their acquisition text. Owners can rebuild and install a matching capsule catalog to enable previews.
+
+> Encyclopedia search, favorites and capsule previews inspired by community creator **[孤独的厨二](https://space.bilibili.com/17327084)** and reimplemented cleanly for the native multiplayer client.
 
 ## Features
 

@@ -152,6 +152,8 @@ class EncyclopediaTests(unittest.TestCase):
             ws = ws_mod.Workspace(root, contracts)
             ws.settings["hosts"] = [{"id": "c1", "name": "TestClient", "role": "client", "path": str(client)}]
             enc = Encyclopedia(ws)
+            ws.providers[enc.id] = enc
+            self.assertEqual(next(p for p in ws.public()["panels"] if p["id"] == enc.id)["nav_group"], "game")
 
             cfg = enc.describe()
             self.assertEqual(cfg["nav_group"], "game")
@@ -161,6 +163,15 @@ class EncyclopediaTests(unittest.TestCase):
             self.assertEqual(idx["total_roots"], 1)
             self.assertEqual(idx["entries"][0]["form_count"], 2)
             self.assertTrue(idx["has_radar_scales"])
+            self.assertIn("超级火箭炮", idx["entries"][0]["weapon_names"])
+            self.assertIn("光束", idx["entries"][0]["weapon_types"])
+            self.assertIn("远程", idx["entries"][0]["weapon_types"])
+            favorite = {"unit_id":10001, "enabled":True}
+            enc.request("POST", "/api/favorite?host=c1", favorite, {})
+            self.assertEqual(enc.request("GET", "/api/index?host=c1", {}, {})["favorites"], [10001])
+            with self.assertRaises(ValueError):
+                enc.request("POST", "/api/favorite?host=c1", dict(favorite, unit_id=99999), {})
+            self.assertEqual(enc.request("POST", "/api/favorite?host=c1", dict(favorite, enabled=False), {})["favorites"], [])
 
             detail = enc.request("GET", "/api/unit/10001?host=c1", {}, {})
             self.assertEqual(len(detail["forms"]), 2)

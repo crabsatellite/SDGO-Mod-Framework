@@ -108,6 +108,20 @@ void __fastcall HookPostProcessBegin(void* postProcess, void*) {
     g_origPostProcessBegin(postProcess);
 }
 
+RECT menuViewport{};
+// Clip inactive controls outside the native 4:3 logical page only after
+// resolving MSAA. No low-resolution intermediate texture is needed.
+void MaskOutsidePage(IDirect3DDevice9* device, IDirect3DSurface9* frame) noexcept {
+    if (!frame || IsRectEmpty(&menuViewport)) return;
+    D3DSURFACE_DESC desc{};
+    if (FAILED(frame->GetDesc(&desc))) return;
+    const LONG w = static_cast<LONG>(desc.Width), h = static_cast<LONG>(desc.Height);
+    const RECT bars[] = {{0, 0, menuViewport.left, h}, {menuViewport.right, 0, w, h},
+        {0, 0, w, menuViewport.top}, {0, menuViewport.bottom, w, h}};
+    for (const auto& bar : bars)
+        if (!IsRectEmpty(&bar)) device->ColorFill(frame, &bar, D3DCOLOR_XRGB(0,0,0));
+}
+
 uint32_t __fastcall HookReset(void* renderer, void*) {
     Msaa().ReleaseForResetOrDestroy(ReadDeviceFromRenderer(renderer));
     return g_origReset(renderer);
@@ -122,6 +136,7 @@ void __stdcall HandlePresentSite(void* renderer) {
     const DWORD lastError = GetLastError();
     if (auto* device = ReadDeviceFromRenderer(renderer)) {
         Msaa().ResolveAndRestore(device);
+        MaskOutsidePage(device, ReadBackBufferFromRenderer(renderer));
     }
     SetLastError(lastError);
 }
@@ -398,6 +413,10 @@ void OffscreenMsaaController::ReleaseForResetOrDestroy(IDirect3DDevice9* device)
     ReleaseSurfacesOnly();
 }
 
+void SetMenuViewport(const RECT* viewport) noexcept {
+    menuViewport = viewport ? *viewport : RECT{};
+}
+
 bool InstallOffscreenMsaa(const SdgoApi* api, SdgoMod* mod, const char* msaaValue) noexcept {
     if (!api) return false;
     MsaaMode mode = MsaaMode::Off;
@@ -407,9 +426,6 @@ bool InstallOffscreenMsaa(const SdgoApi* api, SdgoMod* mod, const char* msaaValu
                 msaaValue ? msaaValue : "");
         }
         return false;
-    }
-    if (mode == MsaaMode::Off) {
-        return true;
     }
     if (api->size < offsetof(SdgoApi, HookSite) + sizeof(api->HookSite) ||
         !api->Symbol || !api->HookSite || !api->HookCode) {
@@ -435,18 +451,19 @@ bool InstallOffscreenMsaa(const SdgoApi* api, SdgoMod* mod, const char* msaaValu
     g_mod = mod;
     Msaa().Configure(mode, &ModLogBridge);
 
-    if (!api->HookCode(mod, "native_display.device_clear",
-                       reinterpret_cast<void*>(&HookClear),
-                       reinterpret_cast<void**>(&g_origClear)) ||
-        !api->HookSite(mod, "native_display.device_present_site",
+    if (!api->HookSite(mod, "native_display.device_present_site",
                        reinterpret_cast<void*>(&PresentSite), &g_origPresentSite) ||
         !api->HookCode(mod, "native_display.device_release",
                        reinterpret_cast<void*>(&HookRelease),
                        reinterpret_cast<void**>(&g_origRelease)) ||
         !api->HookCode(mod, "native_display.device_reset",
                        reinterpret_cast<void*>(&HookReset),
-                       reinterpret_cast<void**>(&g_origReset)) ||
-        !api->HookCode(mod, "native_display.postprocess_begin",
+                       reinterpret_cast<void**>(&g_origReset))) return false;
+    if (mode == MsaaMode::Off) return true;
+    if (!api->HookCode(mod, "native_display.device_clear",
+                       reinterpret_cast<void*>(&HookClear),
+                       reinterpret_cast<void**>(&g_origClear))) return false;
+    if (!api->HookCode(mod, "native_display.postprocess_begin",
                        reinterpret_cast<void*>(&HookPostProcessBegin),
                        reinterpret_cast<void**>(&g_origPostProcessBegin))) {
         return false;

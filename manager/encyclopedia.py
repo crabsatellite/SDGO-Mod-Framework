@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 import configparser
+import hashlib
+import json
+
+from . import storage
 from pathlib import Path
 import struct
 import threading
@@ -258,6 +262,41 @@ def _overlay_read(root: Path, virtual_path: str) -> bytes | None:
     return None
 
 
+def _pool_previews(folder: Path) -> dict[int, list[dict]]:
+    """Only pair the compiled hints with the matching local capsule catalogue."""
+    try:
+        manifest = json.loads((folder / "manifest.json").read_bytes())
+        positions = json.loads((folder / "placements.json").read_bytes())
+        revision = manifest.get("catalog_revision")
+        if not revision or positions.get("catalog_revision") != revision:
+            return {}
+        hints = "capsule-acquisition.bin"
+        from .engines.capsules.capsule_acquisition import imported_catalog_digest
+        if manifest["capsule_acquisition"].get("unit_catalog_sha256") != imported_catalog_digest(folder.parents[2]):
+            return {}
+        if hashlib.sha256((folder / hints).read_bytes()).hexdigest() != manifest["files"][hints]:
+            return {}
+        grouped: dict[int, list[dict]] = {}
+        for pool in manifest["capsule_acquisition"].get("previews", []):
+            if pool["kind"] not in ("fixed", "custom", "activity"):
+                continue
+            rows, total = pool["units"], pool["total"]
+            if not isinstance(rows, list) or any(type(r["unit_id"]) is not int for r in rows):
+                continue
+            if pool["kind"] == "custom":
+                if total is not None or any(r["count"] is not None for r in rows):
+                    continue
+            elif (type(total) is not int or total <= 0 or
+                  any(type(r["count"]) is not int or r["count"] <= 0 for r in rows) or
+                  sum(r["count"] for r in rows) > total):
+                continue
+            for row in rows:
+                grouped.setdefault(row["unit_id"], []).append(pool)
+        return grouped
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return {}
+
+
 class _CatalogSnapshot:
     def __init__(self, root: Path):
         from owner.units.assets import Baseline, SKILL_FILES, UNIT_FILES, WEAPON_FILES, _decode_gdt
@@ -432,6 +471,7 @@ class _CatalogSnapshot:
             for fid in form_ids:
                 self.root_lookup.setdefault(fid, root_id)
 
+        self.pools = _pool_previews(root / "sdgo/mods/capsule_catalog")
         self.index_entries = []
         for root_id in valid_roots:
             unit = units[root_id]
@@ -446,7 +486,12 @@ class _CatalogSnapshot:
             has_bp = any(fid in bp_by_target for fid in form_ids)
             if unit["imported"]:
                 sources = list(dict.fromkeys(["扩展机体包"] + sources))
+            family_weapons = [weapons[wid] for fid in form_ids if fid in units
+                              for wid in units[fid]["weapon_ids"] if wid in weapons]
             self.index_entries.append({
+                "weapon_names": list(dict.fromkeys(w["name"] for w in family_weapons if w["name"])),
+                "weapon_types": list(dict.fromkeys(label for w in family_weapons
+                                                   for label in (w["hit_label"], w["range_label"] + ("程" if w["range_type"] in (1, 2, 3) else "")))),
                 "id": root_id,
                 "name": unit["name"] or f"#{root_id}",
                 "english": unit["english"],
@@ -554,7 +599,13 @@ class _CatalogSnapshot:
             for src in self.acquisition.get(fid, ()):
                 if src not in sources:
                     sources.append(src)
+        pools = []
+        for fid in form_ids:
+            for pool in self.pools.get(fid, ()):
+                if pool not in pools:
+                    pools.append(pool)
         return {
+            "pools": pools,
             "root_id": root_id,
             "selected_id": unit_id,
             "forms": forms,
@@ -592,6 +643,7 @@ class _CatalogSnapshot:
 
 class Encyclopedia(Provider):
     id, title = "encyclopedia", "机体图鉴"
+    nav_group = "game"
     fields = {}
 
     def __init__(self, workspace):
@@ -606,7 +658,7 @@ class Encyclopedia(Provider):
             "configured": True,
             "embedded_configuration": True,
             "panel_without_configuration": True,
-            "nav_group": "game",
+            "nav_group": self.nav_group,
         }
 
     def _clients(self) -> list[dict]:
@@ -643,6 +695,8 @@ class Encyclopedia(Provider):
             _safe_mtime_ns(root / "sdgo/mods/unit_catalog/presets/catalog.bin"),
             _safe_mtime_ns(root / "sdgo/mods/unit_catalog/resource-overlay.ini"),
             _safe_mtime_ns(root / "sdgo/mods/unit_catalog/presets/resource-overlay.ini"),
+            _safe_mtime_ns(root / "sdgo/mods/capsule_catalog/manifest.json"),
+            _safe_mtime_ns(root / "sdgo/mods/capsule_catalog/placements.json"),
             _safe_mtime_ns(root / "sdgo/mods/capsule_catalog/capsule-acquisition.bin"),
             _safe_mtime_ns(root / "sdgo/mods/capsule_catalog/collection-acquisition.bin"),
             _safe_mtime_ns(root / "sdgo/mods/shop_localization/acquisition-sources.bin"),
@@ -718,6 +772,20 @@ class Encyclopedia(Provider):
         except Exception:
             return set()
 
+    def _favorites(self, snap, change=None):
+        key = hashlib.sha256(str(snap.root.resolve()).casefold().encode("utf-8")).hexdigest()
+        path = self.workspace.root / "data/encyclopedia" / (key + ".json")
+        roots = {row["id"] for row in snap.index_entries}
+        with storage.LOCK:
+            ids = set(storage.read_json(path, []))
+            if change is not None:
+                uid, enabled = change.get("unit_id"), change.get("enabled")
+                if type(uid) is not int or uid not in roots or type(enabled) is not bool:
+                    raise ValueError("请选择当前图鉴中的机体及收藏状态")
+                (ids.add if enabled else ids.discard)(uid)
+                storage.atomic(path, storage.json_bytes(sorted(ids)))
+            return sorted(ids & roots)
+
     def request(self, method, path, body, headers):
         split = urlsplit(path)
         route = split.path
@@ -726,6 +794,10 @@ class Encyclopedia(Provider):
         if method == "GET" and route == "/api/clients":
             accounts, _ = self._optional_owned_accounts()
             return {"clients": self._clients(), "accounts": accounts}
+        if method == "POST" and route == "/api/favorite":
+            if not isinstance(body, dict):
+                raise ValueError("收藏请求无效")
+            return {"favorites": self._favorites(self._snapshot(host_id), body)}
         if method == "GET" and route == "/api/index":
             snap = self._snapshot(host_id)
             account_raw = (query.get("account") or [None])[0]
@@ -745,6 +817,7 @@ class Encyclopedia(Provider):
                 "has_radar_scales": bool(snap.radar_scales),
                 "ownership_checked": owned_ids is not None,
                 "entries": entries,
+                "favorites": self._favorites(snap),
             }
         if method == "GET" and route.startswith("/api/unit/"):
             raw_uid = route[len("/api/unit/") :]

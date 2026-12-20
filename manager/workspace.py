@@ -233,7 +233,9 @@ class Workspace:
         result = {'mode': self.mode, 'hosts': hosts, 'schema_version': 1,
                   'timezone':{'configured_offset_minutes':display_offset,
                               'effective_offset_minutes':timezones.effective_offset(display_offset)},
-                  'panels':[{'id':key,'title':provider.title} for key,provider in self.providers.items()]}
+                  'panels':[{'id':key, 'title':provider.title,
+                             **({'nav_group':'game'} if getattr(provider,'nav_group',None)=='game' else {})}
+                            for key,provider in self.providers.items()]}
         return result
 
     def details(self, host_id, mod_id, *, internal=False):
