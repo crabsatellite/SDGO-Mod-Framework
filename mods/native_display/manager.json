@@ -4,10 +4,12 @@
   "id": "native_display",
   "title": "原生无边框显示",
   "category": "gameplay",
-  "hosts": ["client"],
-  "description": "登录、大厅、战斗和结算共用同一无边框窗口。可选择渲染分辨率、HUD 大小与可选 2×/4× 离屏 MSAA 抗锯齿；画面可等比适配窗口，也可在本地应用匹配游戏图集的 PNG。",
+  "hosts": [
+    "client"
+  ],
+  "description": "登录、大厅、战斗和结算共用同一无边框窗口。可选择渲染分辨率、HUD 大小与可选 2×/4× 离屏 MSAA 抗锯齿；画面可等比适配窗口，也可在本地应用匹配游戏图集的 PNG。 可开启战斗光影，跟随场景变化或指定时段和天气。",
   "presentation": "configurable",
-  "mechanism": "复用客户端渲染和输入映射。战斗 HUD 独立缩放，可选 2×/4× 离屏 D3D9 MSAA 抗锯齿并在后处理和呈现前通过 StretchRect 解析，设备 Reset/Release 前自动释放；本地图集保留原版裁剪范围、布局和点击区域。",
+  "mechanism": "复用客户端渲染和输入映射。战斗 HUD 独立缩放，可选 2×/4× 离屏 D3D9 MSAA 抗锯齿并在后处理和呈现前通过 StretchRect 解析，设备 Reset/Release 前自动释放；本地图集保留原版裁剪范围、布局和点击区域。 在战斗三维场景内合成天空、光源与空气透视，在界面绘制前完成光照。",
   "settings": [
     {
       "id": "resolution",
@@ -15,7 +17,12 @@
       "label": "无边框分辨率",
       "type": "choice",
       "default": "desktop",
-      "options": ["desktop", "1080p", "1440p", "2160p"],
+      "options": [
+        "desktop",
+        "1080p",
+        "1440p",
+        "2160p"
+      ],
       "option_labels": {
         "desktop": "desktop（自动适配桌面分辨率）",
         "1080p": "1080p（1920×1080）",
@@ -33,7 +40,12 @@
       "label": "战斗 HUD 大小",
       "type": "choice",
       "default": "auto",
-      "options": ["auto", "off", "125%", "150%"],
+      "options": [
+        "auto",
+        "off",
+        "125%",
+        "150%"
+      ],
       "option_labels": {
         "auto": "auto（按分辨率自动缩放）",
         "off": "off（保持原版尺寸不缩放）",
@@ -51,7 +63,11 @@
       "label": "战斗画面多重采样抗锯齿（MSAA）",
       "type": "choice",
       "default": "off",
-      "options": ["off", "2x", "4x"],
+      "options": [
+        "off",
+        "2x",
+        "4x"
+      ],
       "option_labels": {
         "off": "off（关闭，沿用游戏默认）",
         "2x": "2x（2× MSAA 离屏抗锯齿）",
@@ -60,6 +76,116 @@
       "file": "mod.ini",
       "section": "settings",
       "audience": "user",
+      "activation": "restart_required"
+    },
+    {
+      "id": "lighting",
+      "key": "Lighting",
+      "label": "战斗光影",
+      "type": "choice",
+      "default": "off",
+      "options": [
+        "off",
+        "cinematic-high"
+      ],
+      "option_labels": {
+        "off": "关闭",
+        "cinematic-high": "高画质光影"
+      },
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    },
+    {
+      "id": "time_of_day",
+      "key": "TimeOfDay",
+      "label": "光影时段",
+      "type": "choice",
+      "default": "auto",
+      "options": [
+        "auto",
+        "dawn",
+        "day",
+        "dusk",
+        "night"
+      ],
+      "option_labels": {
+        "auto": "跟随地图",
+        "dawn": "清晨",
+        "day": "白天",
+        "dusk": "黄昏",
+        "night": "夜间"
+      },
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    },
+    {
+      "id": "weather",
+      "key": "Weather",
+      "label": "光影天气",
+      "type": "choice",
+      "default": "auto",
+      "options": [
+        "auto",
+        "clear",
+        "cloudy",
+        "rain",
+        "snow",
+        "fog"
+      ],
+      "option_labels": {
+        "auto": "跟随地图",
+        "clear": "晴朗",
+        "cloudy": "多云",
+        "rain": "雨天",
+        "snow": "飘雪",
+        "fog": "浓雾"
+      },
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    },
+    {
+      "id": "lighting_intensity",
+      "key": "LightingIntensity",
+      "label": "光影强度（%）",
+      "type": "integer",
+      "default": 100,
+      "minimum": 0,
+      "maximum": 100,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    },
+    {
+      "id": "lighting_captures",
+      "key": "LightingCaptures",
+      "label": "战斗光影诊断截图张数",
+      "type": "integer",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 12,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "developer",
+      "activation": "restart_required"
+    },
+    {
+      "id": "lighting_sweep",
+      "key": "LightingSweep",
+      "label": "诊断截图时轮换光影时段与天气",
+      "type": "integer",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 1,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "developer",
       "activation": "restart_required"
     }
   ]

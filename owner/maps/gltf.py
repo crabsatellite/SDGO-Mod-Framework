@@ -33,6 +33,8 @@ class Material:
     color: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0)
     double_sided: bool = False
     alpha_blend: bool = False
+    emissive: tuple[float, float, float] = (0., 0., 0.)
+    light_radius: float = 0.
 
 
 @dataclass
@@ -192,8 +194,16 @@ def load(data: bytes, read_file: Callable[[str], bytes] | None = None) -> list[M
             mode = m.get('alphaMode', 'OPAQUE')
             if mode not in ('OPAQUE', 'BLEND'):
                 raise GltfError('map materials support alphaMode OPAQUE or BLEND')
+            emission = m.get('emissiveFactor', [0., 0., 0.])
+            if not isinstance(emission, list) or len(emission) != 3 or any(
+                    type(c) not in (int, float) or not 0 <= c <= 1 for c in emission):
+                raise GltfError('emissiveFactor requires three finite components in 0..1')
+            extras = m.get('extras')
+            radius = extras.get('sdgoLightRadius', 0) if isinstance(extras, dict) else 0
+            if type(radius) not in (int, float) or not 0 <= radius <= 32768 or radius and not any(emission):
+                raise GltfError('sdgoLightRadius requires a nonzero emissiveFactor and a radius in 0..32768')
             materials[index] = Material(m.get('name', 'material%d' % index), png, color,
-                                        bool(m.get('doubleSided')), mode == 'BLEND')
+                                        bool(m.get('doubleSided')), mode == 'BLEND', tuple(emission), float(radius))
         return materials[index]
 
     meshes: list[Mesh] = []

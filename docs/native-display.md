@@ -15,6 +15,17 @@ Play battles in a borderless window at your chosen render resolution and HUD sca
 
 ![Result animation and reward panel in a borderless window](native-display-results.webp)
 
+## Battle lighting
+
+Enable Native borderless display in Manager, choose **高画质光影** under **战斗光影**, save and restart. Lighting is off by default. Start with both time and weather on Auto and MSAA off for full depth effects. Setting intensity to zero disables lighting.
+
+![Time of day and weather in battle](native-display-lighting.webp)
+
+- Ground scenes estimate time and cloud cover from fog colour and use the map's key light direction. Choose dawn, day, dusk or night and clear, cloudy, rainy, snowy or foggy conditions. Map particles and weapon effects keep rendering. Manual rain and snow add precipitation. Use Auto on maps with their own precipitation.
+- Space terrain keeps its star field and planets without clouds, fog or precipitation. Scenes without a sky pass keep their backdrop. Auto relies on terrain flags and fog colour. Unusual maps may need a manual override.
+- Beams, thrusters, flames and lamps cast a glow from local highlights. Contact shadows and ambient occlusion use visible depth. Off-screen objects cannot cast these shadows. Emissive pixels are separate from [author-placed point lights](map-import.md#map-lighting).
+- Shader Model 3.0 and the system shader compiler are required. MSAA or unavailable depth sampling leaves sky, colour and glow enabled while disabling depth effects. If compilation fails, the log identifies the file and error and native rendering continues.
+
 ## Display & battle HUD settings
 
 ### Step-by-step setup
@@ -73,5 +84,7 @@ Under **`游戏功能`** -> **`原生无边框显示`** -> **`设置`**, expand 
 Menu and result panels and text draw directly into the selected render target. The 3D preview uses its own viewport and original animations. Available texture detail still depends on the source artwork.
 
 ## Attribution
+
+Visual reference for the sky, clouds, aerial perspective and local glow came from **[Photon by SixthSurge](https://github.com/sixthsurge/photon)** running with [Iris](https://github.com/IrisShaders/Iris). This independent Direct3D 9 implementation uses procedural textures. No Photon or Iris code or assets are bundled.
 
 Offscreen D3D9 MSAA render-target resolution approach inspired by Bilibili creator **[孤独的厨二](https://space.bilibili.com/17327084)** and reimplemented natively on `GOnline-54BE1568`.

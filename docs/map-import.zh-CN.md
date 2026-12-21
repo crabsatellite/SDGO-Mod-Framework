@@ -164,3 +164,19 @@ manifest = {
 | `phases` | 1–8 阶段：`key`、`objective`、`section_clear`（v4）、`goal`（`kill`、`kill_any`、`survive`）、`fail`（`time_limit`、`lose`）、`spawns`（`at`、`every`、`side`、`min_free`）、`slots`（`ally + enemy <= 10`）、`enter`（`cutscene`、`lines`、`sector`、`area`、`blocks`、`boundary_warning`）、`reward`、`next`、v5 `damage_gates` 与 `retreat_allies` |
 
 服务端计划使用 `sdgo.map-import-server-plan/4`（旧版 v1–v3 仍可读）；GameTest 用例 `mission.import_flow` 可在日志输出 `imported mission local area ...` 以核对活动范围。
+
+## 地图光源
+
+已有地图包可以保持原样。路灯、信号灯和能量核心可以按用途声明光源。
+
+- 在 `terrain.lighting.lights` 中放置最多 7 盏点光源，给太阳预留一路。使用 Y 轴向上的地图坐标，RGB 强度每通道 0–4，至少一个通道非零，半径为 1–32768 个地图单位。编译后会写入原生 TRN 灯光并烘焙到地形。
+- 只需要模型表面发光时，在 glTF 材质中写入 `emissiveFactor`（RGB，每通道 0–1）。若要在附近地面留下光斑，可在材质的 `extras` 中写入正数 `sdgoLightRadius`，最大 32768 个地图单位。编译器按每个发光网格的包围盒中心、实例缩放和朝向烘焙，每张图最多 256 处。可破坏的任务物件不会留下永久光斑。双谷要塞的 16 盏路灯共用一份模型标注。
+- 编译报告列出 `point_lights` 和 `baked_emitters`。在原有 `terrain.lighting` 中加入以下 `lights` 数组即可放置点光源。
+
+```json
+{
+  "lights": [
+    {"position": [0, 160, 0], "color": [1, 0.65, 0.26], "radius": 800}
+  ]
+}
+```

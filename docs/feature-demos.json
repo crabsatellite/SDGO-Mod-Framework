@@ -2,6 +2,16 @@
   "schema_version": 1,
   "demos": [
     {
+      "id": "native-display-lighting",
+      "path": "docs/native-display-lighting.webp",
+      "since": "1.17.10",
+      "mods": ["native_display"],
+      "title_zh": "战斗中的光影时段与天气",
+      "title_en": "Time of day and weather in battle",
+      "guide_zh": "docs/native-display.zh-CN.md",
+      "guide_en": "docs/native-display.md"
+    },
+    {
       "id": "quest-gifts",
       "path": "docs/quest-gifts.webp",
       "since": "1.17.9",

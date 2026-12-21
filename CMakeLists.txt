@@ -524,10 +524,36 @@ if(BUILD_TESTING)
         login_recovery_policy_test login_recovery_client_dll_test sdgo_core d3d9_shim game_test_client sdgo_catalog)
 endif()
 sdgo_add_mod(fps_limit DESCRIPTION "native config.xml FPS cap" SOURCES mods/fps_limit/fps_limit.cpp)
+add_library(shader_pack_engine STATIC mods/native_display/lighting/pack.cpp mods/native_display/lighting/pipeline.cpp)
+target_link_libraries(shader_pack_engine PUBLIC sdgo_api d3d9 ole32 windowscodecs)
+target_include_directories(shader_pack_engine PUBLIC mods/native_display/lighting)
+sdgo_strict(shader_pack_engine)
+if(BUILD_TESTING)
+    add_executable(shader_pack_test tests/shader_pack_test.cpp)
+    target_link_libraries(shader_pack_test PRIVATE shader_pack_engine)
+    sdgo_strict(shader_pack_test)
+    add_executable(shader_pipeline_test tests/shader_pipeline_test.cpp)
+    # Keep D3D9 test applications away from the proxy DLL built for the game.
+    set_target_properties(shader_pipeline_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-renderer")
+    target_link_libraries(shader_pipeline_test PRIVATE shader_pack_engine)
+    sdgo_strict(shader_pipeline_test)
+    add_test(NAME shader_pack_validation COMMAND shader_pack_test "${CMAKE_CURRENT_SOURCE_DIR}/mods/native_display/packs")
+    add_test(NAME shader_pipeline_gpu COMMAND shader_pipeline_test "${CMAKE_CURRENT_SOURCE_DIR}/mods/native_display/packs"
+             "${CMAKE_CURRENT_BINARY_DIR}/lighting-test")
+endif()
 sdgo_add_mod(native_display DESCRIPTION "native borderless display and render size"
              SOURCES mods/native_display/native_display.cpp mods/native_display/sprite_presentation.cpp
                      mods/native_display/artwork.cpp mods/native_display/offscreen_msaa.cpp
-             FILES symbols.fragment.ini LIBS user32 comctl32 ole32 windowscodecs bcrypt)
+                     mods/native_display/lighting/scene.cpp
+             FILES symbols.fragment.ini
+                   packs/cinematic-high/bloom.hlsl
+                   packs/cinematic-high/detail.hlsl
+                   packs/cinematic-high/grade.hlsl
+                   packs/cinematic-high/occlusion.hlsl
+                   packs/cinematic-high/pack.ini
+                   packs/cinematic-high/shafts.hlsl
+                   packs/cinematic-high/sky.hlsl
+             LIBS shader_pack_engine user32 comctl32 ole32 windowscodecs bcrypt)
 if(BUILD_TESTING)
     add_executable(native_display_msaa_test tests/native_display_msaa_test.cpp mods/native_display/offscreen_msaa.cpp)
     target_link_libraries(native_display_msaa_test PRIVATE sdgo_api)

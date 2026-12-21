@@ -179,6 +179,35 @@ class PackageTests(unittest.TestCase):
 
 
 class CompileTests(unittest.TestCase):
+    def test_point_lights_roundtrip_and_light_the_ground(self):
+        from owner.maps import trn_format
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = write_package(Path(tmp))
+            path = folder / 'map.json'
+            data = json.loads(path.read_text(encoding='utf-8'))
+            lights = data['terrain'].setdefault('lighting', {})
+            lights.update(sun_color=[.25]*3, ambient=[.18]*3)
+            def render(sources):
+                lights['lights'] = sources
+                path.write_text(json.dumps(data), encoding='utf-8')
+                build = compiler.compile_map(P.load(folder), map_no=143, map_id=500, variant='pvp')
+                raw = build.resources['trns/m143.trn']
+                compiler.verify_trn(raw)
+                return trn_format.parse(raw)
+            unlit = render([])
+            lamp = {'position': [0,160,0], 'color': [1,.25,0], 'radius': 800}
+            scene = render([lamp])
+            self.assertEqual(len(scene.dynamic_lights), 1)
+            source = scene.dynamic_lights[0]
+            self.assertEqual((source.type, source.range, source.position), (1,800,(0,160,0)))
+            self.assertEqual(source.diffuse, (1,.25,0,1))
+            self.assertNotEqual(scene.lightmap, unlit.lightmap)
+            self.assertEqual(scene.lightmap[:128], unlit.lightmap[:128])
+            for invalid in ([lamp]*8, [dict(lamp, position=[1e5,0,0])], [dict(lamp, radius=0)],
+                            [dict(lamp, color=[-1,1,1])], [dict(lamp, color=[0,0,0])], [None]):
+                with self.subTest(invalid=invalid), self.assertRaises(P.MapPackageError):
+                    render(invalid)
+
     def test_map_description_preserves_bloom_threshold_and_radar_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             pkg = P.load(write_package(Path(tmp)))

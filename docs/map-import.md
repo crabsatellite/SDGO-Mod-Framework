@@ -164,3 +164,19 @@ Every package file (`.glb`/`.gltf`, `.bin`, PNG/JPEG textures, MP3 BGM, `mission
 | `phases` | 1–8 phases: `key`, `objective`, `section_clear` (v4), `goal` (`kill`, `kill_any`, `survive`), `fail` (`time_limit`, `lose`), `spawns` (`at`, `every`, `side`, `min_free`), `slots` (`ally + enemy <= 10`), `enter` (`cutscene`, `lines`, `sector`, `area`, `blocks`, `boundary_warning`), `reward`, `next`, v5 `damage_gates` & `retreat_allies` |
 
 Server plans emit `sdgo.map-import-server-plan/4` (older v1–v3 plans remain readable). GameTest `mission.import_flow` checks movable area containment (`imported mission local area ...` in logs).
+
+## Map lighting
+
+Existing maps need no edits. Choose each light source by its purpose.
+
+- Place up to seven point lights in `terrain.lighting.lights`, reserving one slot for the sun. Use Y-up world coordinates, RGB intensity in 0–4 with at least one nonzero channel, and a radius of 1–32768 world units. The compiler writes TRN lights and bakes their ground lighting.
+- Use glTF material `emissiveFactor` for a glowing surface with RGB values in 0–1. To light the ground below it, add a positive `extras.sdgoLightRadius` of up to 32768 world units. Static meshes bake from their bounding-box centres with instance rotation and scale, up to 256 emitters per map. Destructible objects leave no permanent pool of light. The 16 street lamps in Twin Valley Fortress share one material annotation.
+- The compilation report includes `point_lights` and `baked_emitters`. Merge this `lights` array into your existing `terrain.lighting` object.
+
+```json
+{
+  "lights": [
+    {"position": [0, 160, 0], "color": [1, 0.65, 0.26], "radius": 800}
+  ]
+}
+```

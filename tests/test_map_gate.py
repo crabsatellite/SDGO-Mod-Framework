@@ -75,6 +75,33 @@ def gate_package(root: Path, mission=None) -> P.Package:
     return P.load(root)
 
 
+class AuthoredLampTests(unittest.TestCase):
+    def test_street_lamp_material_and_bake_in_both_variants(self):
+        from owner.maps import gltf
+        folder = Path(__file__).resolve().parents[1] / 'examples/maps/twin-valley-fortress'
+        pkg = P.load(folder)
+        lamps = [o for o in pkg.objects if o.model == 'models/street_lamp.gltf']
+        self.assertEqual(len(lamps), 16)
+        # Isolate the annotated objects from unrelated structures.
+        pkg.objects = lamps
+        shared = {}
+        for index, variant in enumerate(('pvp', 'mission')):
+            built = compiler.compile_map(pkg, map_no=143+index, map_id=500+index,
+                                         variant=variant, shared=shared, prefix="m143")
+            self.assertEqual(built.report['baked_emitters'], len(lamps))
+            raw = next(data for key, data in built.resources.items() if key.endswith('.mod'))
+            model = mod_format.parse(raw)
+            for slots in (model.materials, model.kudiz_materials):
+                self.assertEqual(sum(any(s.emissive[:3]) for s in slots), 2)
+            trn = compiler.verify_trn(built.resources[built.report['trn'].replace(chr(92), '/').lower()])
+            self.assertFalse(trn.dynamic_lights)
+        source = json.loads(pkg.read(lamps[0].model))
+        for invalid in ([1., -1., 0.], [1, 2], [True, 1, 1], [0, 0, 0]):
+            source['materials'][1]['emissiveFactor'] = invalid
+            with self.assertRaises(gltf.GltfError):
+                gltf.load(json.dumps(source).encode(), pkg.resolver(lamps[0].model))
+
+
 class NamedBlockTests(unittest.TestCase):
     def test_initial_ground_boundary_markings_keep_future_radar_and_area_definitions(self):
         spec = mission_spec()

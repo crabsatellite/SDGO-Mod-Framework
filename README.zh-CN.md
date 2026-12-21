@@ -88,7 +88,7 @@
 | 功能 | 简介 |
 |---|---|
 | [FPS 上限](docs/fps-limit.zh-CN.md) <!-- catalog: `fps_limit` --> | 提高渲染帧率上限，保留原生游戏速度 |
-| [原生无边框显示](docs/native-display.zh-CN.md) <!-- catalog: `native_display` --> | 固定无边框窗口、等比菜单、宽屏战斗和胜利演出、可选 2×/4× 离屏 MSAA 抗锯齿、独立 HUD 缩放与自定义本地界面贴图 |
+| [原生无边框显示](docs/native-display.zh-CN.md) <!-- catalog: `native_display` --> | 固定无边框窗口、等比菜单、宽屏战斗和胜利演出、昼夜与天气光影、可选 2×/4× 离屏 MSAA 抗锯齿、独立 HUD 缩放与自定义本地界面贴图 |
 | [战斗飘血真实伤害数值](docs/damage-numbers.zh-CN.md) <!-- catalog: `damage_numbers` --> | 在战斗中实时读取机体真实血量扣除并弹出上浮飘血伤害数值（高额金字突出，可选自伤、友军受击与回血显示） |
 | [战斗三维运动残影特效](docs/motion-echo.zh-CN.md) <!-- catalog: `motion_echo` --> | 在 Trans-Am、MEPE、超级模式、光之翼与仅己方可见隐身状态下抓取即时 3D 动作网格与矩阵绘制渐变运动残影 |
 | [机库管理](docs/hangar-manager.zh-CN.md) <!-- catalog: `hangar_manager` --> | 整理机库、预览并兑换重复机体（支持导入机体，同步进度与缺页补查），并在服主面板批量清理重复／已有机体设计图返还 GB |
@@ -115,7 +115,7 @@
 | [扭蛋机编辑器](docs/capsule-catalog.zh-CN.md) <!-- catalog: `capsule_catalog` --> | 编辑 35 台默认奖池、价格、权重和获取途径。编译时让活动奖励分布更均匀，配套安装两端数据。 |
 | [自定义贴纸导入](docs/sticker-import.zh-CN.md) <!-- catalog: `sticker_catalog` --> | 从透明图片制作纹章，设置首次放置尺寸并应用两端定义；内置可编辑的公开示例 |
 | [机体族导入](docs/unit-import.zh-CN.md) <!-- catalog: `unit_catalog`, `unit_catalog_server` --> | 导入单形态、双形态、三阶段与有向多形态协议包，支持一次性对战任务的机体奖励记录、条件换装路线、数据驱动战斗机制（`combat-mechanics.bin`，含 `SDGM` v2 蓄力特效／音效与穿盾／穿透）与[沙盒 Lua 机体自定义脚本](docs/unit-scripts.zh-CN.md)（`unit-scripts.bin`），生成同版服务端形态图与准入规则，组合[自定义技能、图标及配套效果参数](docs/unit-skill-import.zh-CN.md)，检查参数与武器回调资源；随附公开AR成长机、BR爆甲演示预设 |
-| [地图与任务导入](docs/map-import.zh-CN.md) <!-- catalog: `map_catalog`, `map_catalog_server` --> | 在 Manager 导入对战地图与分阶段任务，支持行进过场、指挥官提醒、守卫与撤离目标、门板、传送台、掉落及模型地板碰撞（作者请先看[对战地图制作指南](docs/map-pvp-authoring.zh-CN.md)）；附 OPEN 地图与 8 阶段任务源码示例 |
+| [地图与任务导入](docs/map-import.zh-CN.md) <!-- catalog: `map_catalog`, `map_catalog_server` --> | 在 Manager 导入对战地图与分阶段任务，支持行进过场、指挥官提醒、守卫与撤离目标、门板、传送台、发光材质、点光源、掉落及模型地板碰撞（作者请先看[对战地图制作指南](docs/map-pvp-authoring.zh-CN.md)）；附 OPEN 地图与 8 阶段任务源码示例 |
 | [副官与能力管理](docs/operator-assistant.zh-CN.md) <!-- catalog: `operator_catalog`、`operator_catalog_server` --> | 在 Manager 编辑副官外观、能力、补给掉落和商城草稿，导入分享包并发布配套内容 |
 | [AI 机体清单（可选）](docs/ai-catalog.zh-CN.md) <!-- catalog: `ai_catalog` --> | 把服务器可出击的机体加入 AI 机体池 |
 | [公告与展示规则](docs/announcements.zh-CN.md) <!-- catalog: `announcements` --> | 登录时显示一次资讯简报；可选在游戏内按时段和事件展示服主公告 |

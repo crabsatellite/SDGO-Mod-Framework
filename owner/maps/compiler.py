@@ -31,7 +31,7 @@ from typing import Callable
 from PIL import Image, ImageDraw, ImageFilter
 
 from . import block as block_protocol, gltf, map_tag, mod_format, trn_format, txr_format
-from .package import GRID, LAUNCH_PAD_SPEED, LaunchPad, Package, MapPackageError, Spawn
+from .package import GRID, LAUNCH_PAD_SPEED, LaunchPad, Package, MapPackageError, PointLight, Spawn
 
 MAP_KIND = 0x0F
 MAP_ROW_BYTES = 0x34C
@@ -300,7 +300,7 @@ class _Terrain:
         b = h[(r + 1) * GRID + c] + (h[(r + 1) * GRID + c + 1] - h[(r + 1) * GRID + c]) * tc
         return a + (b - a) * tr
 
-    def lightmap(self) -> tuple[int, int, bytes]:
+    def lightmap(self, fixtures=()) -> tuple[int, int, bytes]:
         """Bake sun + ambient (+ terrain cast shadows) per height vertex, then resample to LIGHTMAP_SIZE."""
         p, h, cell = self.p, self.heights, self.cell
         sx, sy, sz = p.sun_direction
@@ -309,6 +309,12 @@ class _Terrain:
         horizontal = math.hypot(lx, lz)
         top = max(h)
         values = bytearray(GRID * GRID * 3)
+        rows = [[] for _ in range(GRID)]
+        for source in (*p.lights, *fixtures):
+            centre = (p.half_extent - source.position[2]) / cell
+            span = source.radius / cell
+            for row in range(max(0, math.ceil(centre - span)), min(GRID, math.floor(centre + span) + 1)):
+                rows[row].append(source)
         for r in range(GRID):
             for c in range(GRID):
                 i = r * GRID + c
@@ -338,6 +344,19 @@ class _Terrain:
                             break
                 # shipped lightmaps span ~90..245: keep headroom so slopes and shadows stay visible
                 light = [min(1.0, 0.7 * p.ambient[k] + 0.6 * p.sun_color[k] * lambert * shadow) for k in range(3)]
+                # Terrain is prelit. Local falloff reaches zero at the finite range;
+                # no author annotations means exactly the original bake.
+                for source in rows[r]:
+                    dx = source.position[0] - (c*cell - p.half_extent)
+                    dy = source.position[1] - h[i]
+                    dz = source.position[2] - (p.half_extent - r*cell)
+                    d2 = dx*dx + dy*dy + dz*dz
+                    u = d2 / (source.radius * source.radius)
+                    if u < 1.0:
+                        direct = max(0., (nx*dx + ny*dy + nz*dz) / (n * math.sqrt(max(d2, 1e-6))))
+                        power = direct * (1.0 - u)**2 / (1.0 + 8.0*u)
+                        for k in range(3):
+                            light[k] = min(1., light[k] + source.colour[k] * power)
                 # lightmap stores B, G, R
                 values[i * 3:i * 3 + 3] = bytes((int(light[2] * 250), int(light[1] * 250), int(light[0] * 250)))
         image = Image.frombytes('RGB', (GRID, GRID), bytes(values))
@@ -389,6 +408,7 @@ class _ModelCompiler:
         self.resources = resources
         self.textures: dict[str, str] = {}       # sha256 of source -> native path
         self.models: dict[tuple, str] = {}
+        self.emitters: dict[str, list[PointLight]] = {}
         self.spans: dict[str, float] = {}         # native model path -> horizontal extent in model units
         self.stats = {'models': 0, 'triangles': 0, 'textures': 0, 'collision_boxes': 0}
 
@@ -419,17 +439,23 @@ class _ModelCompiler:
         material_index: dict[tuple, int] = {}
         build: list[mod_format.BuildMesh] = []
         boxes: list[mod_format.OBB] = []
+        emitters = []
         for n, mesh in enumerate(meshes):
+            if mesh.material.light_radius:
+                lo, hi = gltf.bounds([mesh])
+                centre = tuple((a+b)*.5 for a, b in zip(lo, hi))
+                emitters.append(PointLight(centre, mesh.material.emissive, mesh.material.light_radius))
             if mesh.material.texture_png:
                 texture = self.texture(mesh.material.texture_png, f'{relative} 贴图')
                 diffuse = tuple(mesh.material.color)
             else:
                 texture = self.solid(mesh.material.color, f'{relative} 材质颜色')
                 diffuse = (1.0, 1.0, 1.0, 1.0)
-            material_key = (texture, diffuse)
+            material_key = (texture, diffuse, mesh.material.emissive)
             if material_key not in material_index:
                 material_index[material_key] = len(materials)
-                materials.append(mod_format.BuildMaterial(texture=texture, diffuse=diffuse))
+                materials.append(mod_format.BuildMaterial(texture=texture, diffuse=diffuse,
+                                                           emissive=(*mesh.material.emissive, 1.0)))
             normals = mesh.normals if len(mesh.normals) == len(mesh.positions) else _flat_normals(mesh)
             uvs = mesh.uvs if len(mesh.uvs) == len(mesh.positions) else [(0.0, 0.0)] * len(mesh.positions)
             # glTF is right handed (-Z forward); the game is left handed: mirror Z and swap the winding
@@ -458,6 +484,7 @@ class _ModelCompiler:
         name = f'mdrs/{self.prefix}o{len(self.models):02d}.mod'
         self.resources[name] = raw
         self.models[key] = _native(name)
+        self.emitters[self.models[key]] = emitters
         xs = [p[0] for mesh in build for p in mesh.positions]
         zs = [p[2] for mesh in build for p in mesh.positions]
         self.spans[self.models[key]] = max(max(xs) - min(xs), max(zs) - min(zs))
@@ -692,14 +719,12 @@ def compile_map(package: Package, *, map_no: int, map_id: int, variant: str = 'p
             resources[f'txrs/{prefix}s{part[0]}.txr'] = raw
         shared['sky'] = [_native(f'txrs/{prefix}st.txr'), _native(f'txrs/{prefix}sb.txr')] + \
             [_native(f'txrs/{prefix}ss.txr')] * 4
-        shared['lightmap'] = terrain.lightmap()
 
     builder = trn_format.TrnBuilder(scale=package.half_extent * 2 / (GRID - 1))
     builder.set_heights(terrain.heights)
     for texture, alpha, tile in shared['layers']:
         builder.add_layer(texture, alpha, tile_size=tile)
-    w, h, pixels = shared['lightmap']
-    builder.set_lightmap(w, h, pixels)
+    fixtures = []
     builder.set_play_area(package.play_half_x / package.half_extent, package.play_half_z / package.half_extent,
                           height=package.ceiling, show=True)
     t = builder.trn
@@ -715,6 +740,12 @@ def compile_map(package: Package, *, map_no: int, map_id: int, variant: str = 'p
     length = math.sqrt(sx * sx + sy * sy + sz * sz)
     t.light_vector = (-sx / length, -sy / length, -sz / length)
     t.fog_color = _d3dcolor(package.fog_color)
+    for source in package.lights:
+        # Native D3DLIGHT_POINT. The same light reaches units and moving props.
+        rgb = (*source.colour, 1.0)
+        builder.add_dynamic_light(trn_format.DynamicLight(
+            position=source.position, range=source.radius, diffuse=rgb, specular=rgb,
+            attenuation0=1.0, attenuation2=8.0 / source.radius**2))
 
     # -- objects
     placed = 0
@@ -745,6 +776,18 @@ def compile_map(package: Package, *, map_no: int, map_id: int, variant: str = 'p
             raise MapCompileError(f'objects[{i}] 模型路径超过 {NATIVE_PATH_CHARS} 个字符')
         angle = math.radians(obj.rotation_y)
         forward = (math.sin(angle), 0.0, math.cos(angle))
+        if obj.block is None and not obj.native_model:
+            # Static geometry only. A destroyed or hidden object must not
+            # leave a permanent light behind. Apply the glTF handedness change
+            # and the same scale and heading as the rendered model.
+            for lamp in models.emitters[path]:
+                x, y, z = (a*b for a, b in zip(lamp.position, obj.scale))
+                at = (obj.position[0] + x*forward[2] - z*forward[0],
+                      obj.position[1] + y,
+                      obj.position[2] - x*forward[0] - z*forward[2])
+                fixtures.append(PointLight(at, lamp.colour, lamp.radius))
+                if len(fixtures) > 256:
+                    raise MapCompileError('单张地图最多烘焙 256 处发光材质光源')
         if obj.block is None:
             # Shipped props fade while they block the camera (back_alpha). A model covering a large part of the
             # map (a stadium, a floor, a field of grass) would turn the whole scene see-through, so walkable
@@ -790,6 +833,12 @@ def compile_map(package: Package, *, map_no: int, map_id: int, variant: str = 'p
                 'aabb': {'min': list(definition['aabb'][:3]), 'max': list(definition['aabb'][3:])},
             })
         placed += 1
+
+    # Share the bake only when both variants have the same placed emitters.
+    light_key = ('lightmap', tuple(fixtures))
+    if light_key not in shared:
+        shared[light_key] = terrain.lightmap(fixtures)
+    builder.set_lightmap(*shared[light_key])
 
     if block_objects and not shared.get('block_catalog_emitted'):
         out.rows.extend((block_protocol.CATALOG_KIND, definition['identity'], definition['native'])
@@ -923,7 +972,8 @@ def compile_map(package: Package, *, map_no: int, map_id: int, variant: str = 'p
     if block_rows:
         out.server['tbl_MapObjects'] = [dict(block_definitions[item['name']]['server']) for item in block_reports]
         out.server['tbl_MapBlocks'] = block_rows
-    out.report = {'map_key': package.map_key, 'map_no': map_no, 'map_id': map_id, 'variant': variant,
+    out.report = {'point_lights': len(package.lights), 'baked_emitters': len(fixtures),
+                  'map_key': package.map_key, 'map_no': map_no, 'map_id': map_id, 'variant': variant,
                   'objects': placed, 'blocks': block_reports, 'launch_pads': pad_reports,
                   'camera_fade_off': opaque_objects, 'preview_tag': shared.get('preview_tag'),
                   'ground_vertices': terrain.ground_vertices, 'terrain_render': package.terrain_render,

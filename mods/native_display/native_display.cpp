@@ -8,6 +8,7 @@
 #include <numeric>
 #include "sdgo/sdgo_api.h"
 #include "offscreen_msaa.h"
+#include "lighting/scene.h"
 #include "sprite_presentation.h"
 
 namespace {
@@ -266,6 +267,7 @@ SDGO_MOD_ENTRY {
     api->SettingString(mod, "Msaa", "off", msaa, sizeof(msaa));
     if (api->size < offsetof(SdgoApi, HookSite) + sizeof(api->HookSite) || !api->HookSite) return 0;
     return native_display::InstallSprites(api, mod, hud) &&
+        native_display::InstallLighting(api, mod, &menuCanvas, !strcmp(msaa, "off")) &&
         native_display::InstallOffscreenMsaa(api, mod, msaa) &&
         api->HookSite(mod, "native_display.video_config", reinterpret_cast<void*>(&ConfigSite), &configReturn) &&
         api->HookSite(mod, "native_display.mouse_client_point", reinterpret_cast<void*>(&MouseSite), &mouseReturn) &&

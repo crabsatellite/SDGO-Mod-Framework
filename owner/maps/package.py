@@ -138,6 +138,32 @@ class Layer:
     tiling: float
 
 
+@dataclass(frozen=True)
+class PointLight:
+    position: tuple[float, float, float]
+    colour: tuple[float, float, float]
+    radius: float
+
+
+def _point_lights(lighting: dict, half: float) -> tuple[PointLight, ...]:
+    entries = lighting.get('lights', [])
+    if not isinstance(entries, list) or len(entries) > 7:
+        _fail('terrain.lighting.lights 需要 0..7 个点光源，另留一路给太阳')
+    lights = []
+    for i, item in enumerate(entries):
+        path = f'terrain.lighting.lights[{i}]'
+        if not isinstance(item, dict) or set(item) != {'position', 'color', 'radius'}:
+            _fail(f'{path} 需要 position、color 和 radius')
+        position = _vector(item['position'], 3, f'{path}.position')
+        if abs(position[0]) > half or abs(position[2]) > half or abs(position[1]) > 20000:
+            _fail(f'{path}.position 超出地图范围')
+        colour = _colour(item['color'], f'{path}.color')
+        if not any(colour):
+            _fail(f'{path}.color 至少需要一个非零分量')
+        lights.append(PointLight(position, colour, _number(item['radius'], f'{path}.radius', 1, 32768)))
+    return tuple(lights)
+
+
 @dataclass
 class Package:
     root: Path
@@ -169,6 +195,7 @@ class Package:
     item_patterns: dict[str, list[list[tuple[float, float, float]]]]
     preview: str
     minimap: str
+    lights: tuple[PointLight, ...] = ()
     bgm_native: str = ''
     bgm_file: str = ''
     boundary_lines: bool = True     # paint the play area / movable area edges on the ground
@@ -355,7 +382,9 @@ def load(root: Path | str) -> Package:
         mask = '' if i == 0 and not layer.get('mask') else packaged(layer.get('mask'), f'terrain.layers[{i}].mask', ('.png',))
         layers.append(Layer(packaged(layer.get('texture'), f'terrain.layers[{i}].texture', ('.png', '.jpg', '.jpeg')), mask,
                             _number(layer.get('tiling', 32), f'terrain.layers[{i}].tiling', 1, 512)))
-    lighting = terrain.get('lighting') or {}
+    lighting = terrain.get('lighting', {})
+    if not isinstance(lighting, dict):
+        _fail('terrain.lighting 必须是对象')
     sun = _vector(lighting.get('sun_direction', [-0.4, -1.0, 0.3]), 3, 'terrain.lighting.sun_direction')
     if sun[1] >= 0 or math.hypot(*sun) < 1e-6:
         _fail('terrain.lighting.sun_direction 必须指向下方 (y < 0)')
@@ -519,6 +548,7 @@ def load(root: Path | str) -> Package:
                                 else {'zh': '', 'en': ''}),
                    modes=[x for x in modes if x != 'mission'], servers=servers, half_extent=half,
                    height_image=height_image, height_min=h_min, height_max=h_max, layers=layers,
+                   lights=_point_lights(lighting, half),
                    sun_direction=sun, sun_color=_colour(lighting.get('sun_color', [1, 1, 1]), 'terrain.lighting.sun_color'),
                    ambient=_colour(lighting.get('ambient', [0.4, 0.4, 0.45]), 'terrain.lighting.ambient'),
                    bake_shadows=bool(lighting.get('bake_shadows', True)),

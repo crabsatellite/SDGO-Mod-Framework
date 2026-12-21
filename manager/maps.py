@@ -20,7 +20,7 @@ EXAMPLES = {
         'description': '内置示例任务包：4 档难度、8 人进场、分难度 HP、友军撤退与发射井倒计时终局。',
         'path': 'examples/maps/twin-valley-fortress',
         'bundled': 'examples/maps/twin-valley-fortress',
-        'map_json': 'd884a6a969f90c84bf2cdd81b817ec267c6e50ab00ce7f313bc8034e67a4a024',
+        'map_json': '6066f497c7af17316b97fb11bc2ba7240eadf2a74f6171cdf3a9adcaa44887df',
         'open_files': ['OPEN-ME.md', 'map.json', 'missions/odessa.json', 'scripts/add_mission.py', 'CREDITS.md'],
         'default': True,
     },

@@ -98,6 +98,7 @@ void __fastcall HookClear(void* renderer, void*, char clearColor, uint32_t color
             Msaa().OnBeforeClear(device, ReadBackBufferFromRenderer(renderer));
         }
     }
+    if (clearDepth && frameEvents.clearDepth) frameEvents.clearDepth();
     g_origClear(renderer, clearColor, colorValue, clearDepth);
 }
 
@@ -123,11 +124,13 @@ void MaskOutsidePage(IDirect3DDevice9* device, IDirect3DSurface9* frame) noexcep
 }
 
 uint32_t __fastcall HookReset(void* renderer, void*) {
+    if (frameEvents.lost) frameEvents.lost();
     Msaa().ReleaseForResetOrDestroy(ReadDeviceFromRenderer(renderer));
     return g_origReset(renderer);
 }
 
 void __fastcall HookRelease(void* renderer, void*) {
+    if (frameEvents.lost) frameEvents.lost();
     Msaa().ReleaseForResetOrDestroy(ReadDeviceFromRenderer(renderer));
     g_origRelease(renderer);
 }
@@ -136,6 +139,7 @@ void __stdcall HandlePresentSite(void* renderer) {
     const DWORD lastError = GetLastError();
     if (auto* device = ReadDeviceFromRenderer(renderer)) {
         Msaa().ResolveAndRestore(device);
+        if (frameEvents.finish) frameEvents.finish();
         MaskOutsidePage(device, ReadBackBufferFromRenderer(renderer));
     }
     SetLastError(lastError);
@@ -459,10 +463,11 @@ bool InstallOffscreenMsaa(const SdgoApi* api, SdgoMod* mod, const char* msaaValu
         !api->HookCode(mod, "native_display.device_reset",
                        reinterpret_cast<void*>(&HookReset),
                        reinterpret_cast<void**>(&g_origReset))) return false;
-    if (mode == MsaaMode::Off) return true;
+    if (mode == MsaaMode::Off && !frameEvents.clearDepth) return true;
     if (!api->HookCode(mod, "native_display.device_clear",
                        reinterpret_cast<void*>(&HookClear),
                        reinterpret_cast<void**>(&g_origClear))) return false;
+    if (mode == MsaaMode::Off) return true;
     if (!api->HookCode(mod, "native_display.postprocess_begin",
                        reinterpret_cast<void*>(&HookPostProcessBegin),
                        reinterpret_cast<void**>(&g_origPostProcessBegin))) {

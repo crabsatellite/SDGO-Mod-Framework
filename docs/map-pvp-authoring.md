@@ -31,7 +31,7 @@ New map publications over **128 MiB** of native archives require the [64-bit liv
 The client draws only each model's base colour texture—no real-time lighting, normal maps, or specular. Bake shading, shadows, and ambient occlusion into your textures:
 
 1. Give each object a non-overlapping UV map (Smart UV Project is fine). Split large objects into parts with one texture each, aiming at `1–3 cm` per pixel on the ground.
-2. Keep only a sun and sky light matching `terrain.lighting` in `map.json`.
+2. Match the sun and sky light to `terrain.lighting` in `map.json`.
 3. Bake **Diffuse** (Direct + Indirect + Color) in Cycles using the **Standard** view transform. If shadows are too dark, blend ~10% of a colour-only bake as ambient light.
 4. Plug the baked image in as the new base colour texture and remove procedural materials before export.
 
@@ -152,3 +152,5 @@ List the SHA-256 of every package file except `map.json` in `files`:
 | Room icon missing English tag | Compile with current Manager (`name.en` is rendered onto the room icon automatically). |
 | File exceeds `64 MiB` at registration | Export as glTF Separate or split the model into smaller objects. |
 | Spawn reported as "below the ground" | Ground changed after placing spawns; update spawn `y` to ~`200` above the new `ground`. |
+
+For lamps and emissive surfaces, see [Map lighting](map-import.md#map-lighting).
