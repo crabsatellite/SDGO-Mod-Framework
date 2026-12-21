@@ -76,6 +76,20 @@ def gate_package(root: Path, mission=None) -> P.Package:
 
 
 class AuthoredLampTests(unittest.TestCase):
+    def test_dark_diffuse_does_not_cancel_emission(self):
+        from owner.maps import gltf
+        from PIL import Image
+        image = Image.new('RGBA', (2, 1))
+        image.putdata([(0, 0, 0, 176), (255, 255, 255, 0)])
+        lamp = gltf.Material('light', compiler._png(image), color=(0, .25, 1, .65),
+                             emissive=(1, .5, 0))
+        baked = compiler._emissive_surface(lamp, 'glass')
+        self.assertEqual(baked.getpixel((0, 0)), (255, 188, 0, 176))
+        self.assertEqual(baked.getpixel((1, 0)), (255, 225, 255, 0))
+        self.assertEqual(lamp.texture_png, compiler._png(image))
+        solid = gltf.Material('lamp', None, color=(0, 0, 0, .5), emissive=(0, .2, 1))
+        self.assertEqual(compiler._emissive_surface(solid, 'solid').getpixel((1, 1)), (0, 124, 255, 255))
+
     def test_street_lamp_material_and_bake_in_both_variants(self):
         from owner.maps import gltf
         folder = Path(__file__).resolve().parents[1] / 'examples/maps/twin-valley-fortress'

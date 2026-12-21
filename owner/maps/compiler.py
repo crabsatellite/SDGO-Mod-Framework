@@ -401,6 +401,25 @@ def _flat_normals(mesh: gltf.Mesh) -> list[tuple[float, float, float]]:
     return out
 
 
+def _emissive_surface(material: gltf.Material, label: str) -> Image.Image:
+    """Bake glTF emission into the diffuse sampler for fixed-function map draws.
+
+    The native model multiplies even the emissive term by the diffuse texel.
+    A black fixture therefore needs its own emissive colour in that sampler.
+    glTF factors are linear. Keep the alpha channel and the source asset intact.
+    """
+    surface = (_open(material.texture_png, label, TEXTURE_FORMATS).convert('RGBA')
+               if material.texture_png else Image.new('RGBA', (4, 4), 'white'))
+    def channel(v, tint, emission):
+        x = v / 255.
+        linear = x/12.92 if x <= .04045 else ((x+.055)/1.055)**2.4
+        value = min(1., max(0., linear*tint + emission))
+        srgb = value*12.92 if value <= .0031308 else 1.055*value**(1/2.4)-.055
+        return round(255*srgb)
+    rgb = [channel(v, material.color[i], material.emissive[i]) for i in range(3) for v in range(256)]
+    return surface.point(rgb + list(range(256)))
+
+
 class _ModelCompiler:
     def __init__(self, package: Package, prefix: str, resources: dict[str, bytes]):
         self.package = package
@@ -445,7 +464,11 @@ class _ModelCompiler:
                 lo, hi = gltf.bounds([mesh])
                 centre = tuple((a+b)*.5 for a, b in zip(lo, hi))
                 emitters.append(PointLight(centre, mesh.material.emissive, mesh.material.light_radius))
-            if mesh.material.texture_png:
+            if any(mesh.material.emissive):
+                surface = _emissive_surface(mesh.material, relative)
+                texture = self.texture(_png(surface), relative)
+                diffuse = (1.0, 1.0, 1.0, mesh.material.color[3])
+            elif mesh.material.texture_png:
                 texture = self.texture(mesh.material.texture_png, f'{relative} 贴图')
                 diffuse = tuple(mesh.material.color)
             else:

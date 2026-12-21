@@ -167,6 +167,8 @@ Server plans emit `sdgo.map-import-server-plan/4` (older v1–v3 plans remain re
 
 ## Map lighting
 
+![Twin Valley Fortress lamps before and after recompilation](map-lamp-emission.webp)
+
 Existing maps need no edits. Choose each light source by its purpose.
 
 - Place up to seven point lights in `terrain.lighting.lights`, reserving one slot for the sun. Use Y-up world coordinates, RGB intensity in 0–4 with at least one nonzero channel, and a radius of 1–32768 world units. The compiler writes TRN lights and bakes their ground lighting.
@@ -180,3 +182,5 @@ Existing maps need no edits. Choose each light source by its purpose.
   ]
 }
 ```
+
+The importer also bakes emission into the native diffuse texture in linear light. Dark base colours can still emit light. The source texture and its alpha are preserved.

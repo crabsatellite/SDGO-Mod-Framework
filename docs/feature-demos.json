@@ -2,6 +2,16 @@
   "schema_version": 1,
   "demos": [
     {
+      "id": "map-lamp-emission",
+      "path": "docs/map-lamp-emission.webp",
+      "since": "1.17.11",
+      "mods": ["map_catalog"],
+      "title_zh": "双谷要塞路灯重新编译前后",
+      "title_en": "Twin Valley Fortress lamps before and after recompilation",
+      "guide_zh": "docs/map-import.zh-CN.md",
+      "guide_en": "docs/map-import.md"
+    },
+    {
       "id": "native-display-lighting",
       "path": "docs/native-display-lighting.webp",
       "since": "1.17.10",
