@@ -32,6 +32,28 @@ class LightingCacheTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             lighting_cache._properties(terrain)
 
+    def test_stationary_emissive_meshes_are_merged_transformed_and_bounded(self):
+        from owner.maps import mod_format as mdl
+        mesh = mdl.Mesh(vertex_count=3, groups=[mdl.MaterialGroup(0, 1, 0)])
+        node = mdl.Node('bulb', mesh=mesh, bbox_min=(1., 2., 3.), bbox_max=(2., 3., 4.))
+        model = mdl.ModFile(nodes=[node], materials=[mdl.Material(emissive=(1., .4, .02, 1.))])
+        lamp, = lighting_cache._emitting_parts(model)
+        terrain = trn.TrnBuilder().trn
+        light = trn.StaticBlock(transform=trn.Transform(
+            position=(100, 120, -100), forward=(1, 0, 0), scale=(2, 3, 4)))
+        terrain.static_blocks = [light, light]
+        points = lighting_cache._prop_lights(terrain, lambda name: [lamp], [])
+        self.assertEqual(len(points), 1)
+        self.assertEqual(points[0][:4], (86., 127.5, -103., 240.))
+        self.assertFalse(lighting_cache._prop_lights(terrain, lambda name: [lamp], points))
+        light.path = [(1., 2., 3.)]
+        self.assertFalse(lighting_cache._prop_lights(terrain, lambda name: [lamp], []))
+        model.animations = [object()]
+        self.assertFalse(list(lighting_cache._emitting_parts(model)))
+        model.animations = []
+        mesh.groups.append(mdl.MaterialGroup(3, 1, 1))
+        self.assertFalse(list(lighting_cache._emitting_parts(model)))
+
     def test_broken_preferences_do_not_abort_start_or_touch_external_targets(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

@@ -173,6 +173,7 @@ Existing maps need no edits. Choose each light source by its purpose.
 
 - Place up to seven point lights in `terrain.lighting.lights`, reserving one slot for the sun. Use Y-up world coordinates, RGB intensity in 0–4 with at least one nonzero channel, and a radius of 1–32768 world units. The compiler writes TRN lights and bakes their ground lighting.
 - Use glTF material `emissiveFactor` for a glowing surface with RGB values in 0–1. To light the ground below it, add a positive `extras.sdgoLightRadius` of up to 32768 world units. Static meshes bake from their bounding-box centres with instance rotation and scale, up to 256 emitters per map. Destructible objects leave no permanent pool of light. The 16 street lamps in Twin Valley Fortress share one material annotation.
+- High-quality lighting adds local spill on nearby units from small stationary emissive meshes. It estimates range from mesh size. Use explicit point lights for a precise radius. Existing fixtures do not need reimporting. The ground bake still uses `sdgoLightRadius`.
 - The compilation report includes `point_lights` and `baked_emitters`. Merge this `lights` array into your existing `terrain.lighting` object.
 
 ```json

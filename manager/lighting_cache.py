@@ -2,20 +2,87 @@
 from __future__ import annotations
 
 import hashlib
-import stat
 import math
+import stat
 from pathlib import Path
 import struct
 
 from . import storage
 
 MAGIC = b'SDGOENV5'
+INDEX_REVISION = 2
 MAX_SCENES = 1024
 MAX_LIGHTS = 1024
 MAX_PLANES = 512
 
 
-def _properties(t):
+def _emitting_parts(model):
+    """Find compact emissive surfaces in stationary, flattened map props."""
+    from owner.maps import mod_format as mdl
+    if model.is_skinned or model.animations:
+        return
+    for node in model.nodes:
+        if not node.mesh or node.world_tm != mdl.IDENTITY or not node.mesh.groups:
+            continue
+        # The import compiler emits one material per mesh. A mixed-material
+        # bounding box could place the light in the middle of a whole building.
+        materials = {group.material for group in node.mesh.groups}
+        if len(materials) != 1:
+            continue
+        key = next(iter(materials))
+        if not 0 <= key < len(model.materials):
+            continue
+        colour = model.materials[key].emissive[:3]
+        if not all(math.isfinite(v) and v >= 0. for v in colour) or max(colour) < .1:
+            continue
+        bounds = tuple(zip(node.bbox_min, node.bbox_max))
+        if not all(math.isfinite(a+b) and a <= b for a,b in bounds):
+            continue
+        yield tuple((a+b)*.5 for a,b in bounds), tuple(b-a for a,b in bounds), colour
+
+
+def _prop_lights(terrain, read_parts, registered):
+    # Estimate diffuse spill from visible emitter size. This is separate
+    # from the author's baked ground-light radius, which only the source
+    # package has. Native point lights always take priority.
+    found = []
+    limit = min(256, MAX_LIGHTS - len(registered))
+    if limit <= 0:
+        return found
+    for prop in terrain.static_blocks:
+        pose = prop.transform
+        if prop.path or pose.up[1] < .999 or abs(pose.forward[1]) > .001:
+            continue
+        dx, _, dz = pose.forward
+        if abs(math.hypot(dx,dz)-1.) > .001:
+            continue
+        for centre, dimensions, colour in read_parts(prop.model_name):
+            width = max(abs(k*v) for k,v in zip(pose.scale, dimensions))
+            if not .25 <= width <= 64:
+                continue
+            x,y,z = (v*k for v,k in zip(centre, pose.scale))
+            a,b,c = pose.position
+            point = (a+x*dz-z*dx, b+y, c-x*dx-z*dz)
+            if not all(math.isfinite(v) for v in point):
+                continue
+            if any(math.dist(light[:3], point) < 30 for light in registered):
+                continue
+            # Lens, filament and decorative rings frequently share one bulb.
+            # Keep the broadest part of a fixture, independent of node order.
+            radius = min(450., max(36., 60.*width))
+            candidate = (*point, radius, *(min(v, 1.)*.88 for v in colour), 1.)
+            duplicate = next((i for i, old in enumerate(found) if math.dist(old[:3], point) < 30), None)
+            if duplicate is not None:
+                if radius > found[duplicate][3]:
+                    found[duplicate] = candidate
+            elif len(found) < limit:
+                found.append(candidate)
+            if len(found) >= limit:
+                return found
+    return found
+
+
+def _properties(t, read_parts=None):
     w, h = t.sections_x*t.tiles_x, t.sections_z*t.tiles_z
     if not (1 <= w <= 4096 and 1 <= h <= 4096 and len(t.heights) == (w+1)*(h+1)):
         raise ValueError('invalid terrain dimensions')
@@ -34,6 +101,8 @@ def _properties(t):
             water.append((x, y, z, abs(sx)/2, abs(sz)/2, dx/size, dz/size))
     lights = [(*m.position, m.range, *m.diffuse[:3], 1.) for m in t.dynamic_lights
               if m.type == 1 and .1 < m.range <= 1e6 and any(c > 0. for c in m.diffuse[:3])]
+    if read_parts:
+        lights.extend(_prop_lights(t, read_parts, lights))
     if len(lights) > MAX_LIGHTS or len(water) > MAX_PLANES:
         raise ValueError('oversize environment record')
     weather = (t.props.weather_effect or b'').decode('utf-16-le').split('\0')[0].lower()
@@ -68,6 +137,7 @@ def build(client: Path):
         active = {raw[0xd1:0x135].decode('utf-16-le').split(chr(0))[0].replace(chr(92), '/').lower()
                   for raw in records.values()}
         resources = {name: base for name in active if name.startswith('trns/') and name.endswith('.trn') and base.has(name)}
+        maps = None
         folder = client/'sdgo/mods/map_catalog'
         if (folder/'resources.zdx').is_file() and (folder/'resource-overlay.ini').is_file():
             cfg = storage.ini_values((folder/'resource-overlay.ini').read_bytes())['runtime']
@@ -78,9 +148,25 @@ def build(client: Path):
         if len(resources) > MAX_SCENES:
             raise ValueError('oversize terrain list')
         rows, errors = [], []
+        from owner.maps import mod_format as mdl
+        parts = {}
+
+        def read_parts(name):
+            path = name.replace(chr(92), '/').lower()
+            if (maps and path not in parts and len(parts) < 4096 and path.startswith('mdrs/')
+                    and path.endswith('.mod') and maps.has(path)):
+                try:
+                    model = mdl.parse(maps.read(path))
+                    parts[path] = list(_emitting_parts(model))
+                except (ValueError, OSError, UnicodeError, struct.error, OverflowError) as exc:
+                    parts[path] = []
+                    errors.append({'model': path, 'reason': type(exc).__name__})
+            return parts.get(path, ())
+
+
         for name, archive in sorted(resources.items()):
             try:
-                rows.append(_properties(trn_format.parse(archive.read(name))))
+                rows.append(_properties(trn_format.parse(archive.read(name)), read_parts if archive is not base else None))
             except (ValueError, OSError, UnicodeError, struct.error, OverflowError) as exc:
                 errors.append({'terrain': name, 'reason': type(exc).__name__})
     return MAGIC + struct.pack('<I', len(rows)) + b''.join(rows), errors
@@ -123,11 +209,12 @@ def prepare(client: Path, *, force=False):
         except (ValueError, UnicodeError):
             state = {}
         if (not force and isinstance(state, dict) and state.get('format') == MAGIC.decode() and
+                state.get('revision') == INDEX_REVISION and
                 state.get('inputs') == stamp and target.is_file() and target.stat().st_size <= 16*1024**2 and
                 hashlib.sha256(target.read_bytes()).hexdigest() == state.get('sha256')):
             return state
         raw, errors = build(client)
-        result = {'format': MAGIC.decode(), 'inputs': stamp, 'sha256': hashlib.sha256(raw).hexdigest(),
+        result = {'format': MAGIC.decode(), 'revision': INDEX_REVISION, 'inputs': stamp, 'sha256': hashlib.sha256(raw).hexdigest(),
                   'scenes': struct.unpack_from('<I',raw,8)[0], 'errors': errors}
         storage.atomic(target, raw)
         storage.atomic(record, storage.json_bytes(result))
