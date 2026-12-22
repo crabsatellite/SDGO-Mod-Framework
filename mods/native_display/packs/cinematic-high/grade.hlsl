@@ -78,7 +78,9 @@ float4 Meter(float2 uv:TEXCOORD0):COLOR0 {
         sum+=w*log2(clamp(luminance(x.rgb),.004,1.5));weight+=w;
     }
     float night=step(3.5,Climate.x);
-    float target=clamp(pow(.146/exp2(sum/weight),.56),.6,lerp(1.72,1.41,night));
+    float target=clamp(pow(.122/exp2(sum/weight),.44),.66,lerp(1.38,1.24,night));
+    float twilight=1-step(.5,min(abs(Climate.x-1),abs(Climate.x-3)));
+    target*=1-.105*twilight;
     target=lerp(target,1.18,Climate.z*.72);
     float old=tex2Dlod(Exposure,float4(.5,.5,0,0)).r;
     float t=Temporal.x>.5 ? 1-exp(-Temporal.y*(target>old?1.48:3.75)) : 1.;
@@ -89,7 +91,19 @@ float4 Accumulate(float2 uv:TEXCOORD0):COLOR0 {
     float4 surface=tex2D(Input,uv);
     float4 air=tex2D(Occlusion,uv);
     float3 glow=tex2D(Glow,uv).rgb;
-    float3 now=lerp(surface.rgb,surface.rgb*(1-air.a)+air.rgb,max(Conditions.w,step(.08,surface.a)));
+    if(Conditions.w<.5) {
+        // The native colour already contains distance fog. Limit the extra
+        // atmosphere to the distance beyond the player and aim reticle.
+        float fog=step(4.5,Climate.y);
+        float haze=saturate((Climate.w-.12)/.36);
+        float density=lerp(.000008,.000061,haze*haze);
+        density=lerp(density,.000224,fog);
+        float range=max(0,min(8500.,surface.a)-lerp(570.,210.,fog));
+        float optical=range*smoothstep(0,lerp(1360.,540.,fog),range)*density;
+        float opacity=1-exp(-optical*air.a*Grade.w/.18);
+        air=float4(air.rgb*opacity,opacity);
+    }
+    float3 now=surface.rgb*(1-air.a)+air.rgb;
     now+=glow*Effects.y*.45;
     float3 eyeRay=float3((uv.x*2-1)*Projection.z,(1-uv.y*2)*Projection.w,1);
     float4 prev=mul(float4(eyeRay*max(surface.a,1.),step(.1,surface.a)),PrevClip);
@@ -114,7 +128,8 @@ float4 Accumulate(float2 uv:TEXCOORD0):COLOR0 {
 // approach display white instead of clipping individual channels.
 float3 film(float3 c){
     float y=max(.0001,luminance(c));
-    float mapped=y*(1.64*y+.126)/(y*(1.6*y+.605)+.145);
+    // Gradual toe below middle grey, followed by a wider highlight rolloff.
+    float mapped=y*(1.84*y+.083)/(y*(1.78*y+.620)+.145);
     float3 result=c*mapped/y;
     float peak=max(result.r,max(result.g,result.b));
     float desat=saturate((peak-1)/max(.01,peak-mapped))*.27;
@@ -130,7 +145,7 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     image=lerp(luminance(image).xxx,image,Grade.x);
     image=pow(saturate(image),1./2.2);
     image=(image-.5)*Grade.y+.5;
-    image+=(1-smoothstep(.02,.32,luminance(image)))*float3(.004,.012,.025);
+    image+=(1-smoothstep(.02,.32,luminance(image)))*float3(.002,.005,.011);
     if(Conditions.w<.5 && Key.w>.5 && Climate.z<.5 && Climate.y>=3 && Climate.y<=4) {
         float snow=step(3.5,Climate.y);
         float drops=precip(uv,hdr.a>.05?hdr.a:1450,snow);

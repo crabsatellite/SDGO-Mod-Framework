@@ -14,10 +14,10 @@
     {
       "id": "native-display-lighting",
       "path": "docs/native-display-lighting.webp",
-      "since": "1.17.12",
+      "since": "1.17.13",
       "mods": ["native_display"],
-      "title_zh": "战斗光影、雨天倒影和水下视野",
-      "title_en": "Battle lighting, rain reflections and underwater visibility",
+      "title_zh": "雨夜街道与雪原的远近光影",
+      "title_en": "Foreground and distant lighting in rain and snow",
       "guide_zh": "docs/native-display.zh-CN.md",
       "guide_en": "docs/native-display.md"
     },

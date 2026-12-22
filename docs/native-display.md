@@ -21,6 +21,7 @@ Enable Native borderless display in Manager, choose **高画质光影** under **
 
 ![Time of day and weather in battle](native-display-lighting.webp)
 
+- Distance fog uses the depth of each pixel. In clear weather the foreground keeps its contrast while distant terrain fades gradually. To reduce haze while keeping the lighting and time of day, select Clear under **光影天气**. A map may still have its own fog effects.
 - On ground maps, Auto estimates time and cloud cover from fog colour, uses the map's main light and recognises supported native snowfall. You can also select dawn, day, dusk or night and clear, cloudy, rainy, snowy or foggy weather. Battle particles and map weather remain active. Use Auto if the map already has precipitation to avoid doubling it.
 - Sunlight or moonlight casts shadows across the terrain and units. Look for reflected colour near [author-placed point lights](map-import.md#map-lighting), beams, thrusters and explosions. The renderer selects up to 20 local lights by brightness and distance. Some transparent particles retain only their original glow.
 - Exposed flat ground gets wet in the rain. Water reflects buildings and clouds, and raindrops produce ripples. Overhead objects shelter surfaces from added precipitation. Underwater, distant objects fade and high frequencies soften. **环境音量** defaults to 60% of the game's effects level. Set it to zero to mute ambience separately. Save and restart after changing settings.

@@ -130,13 +130,25 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     direct=lerp(direct,float3(1.68,1.70,1.81),Climate.z);
     float3 radiance=ambient*occlusion+direct*sunFacing*vis;
     // Keep original indirect light on surfaces facing away from the key.
-    radiance+=float3(.093,.096,.112)*(1.-.62*vis*sunFacing)*occlusion;
+    radiance+=float3(.066,.071,.086)*(1.-.62*vis*sunFacing)*occlusion;
     float darkMap=1-smoothstep(.20,.56,dot(Fog.rgb,float3(.2126,.7152,.0722)));
     float3 response=native*lerp(1,1.54,Manual.x*darkMap*(1-night));
     // Keep animated native decals and baked texture detail in the base estimate.
     float confidence=valid*smoothstep(.002,.029,dot(base,float3(.24,.65,.11)));
-    float3 albedo=lerp(response,base,.26*confidence);
+    float3 albedo=lerp(response,base,.29*confidence);
+    // Where both depth buffers agree the mesh still carries unclipped
+    // texture contrast. Preserve native additive effects and painted decals.
+    float diffuse=confidence*(1.-smoothstep(.58,.93,peak));
+    float3 loColour=min(albedo,base);
+    albedo=lerp(albedo,loColour,.28*diffuse);
     if(Climate.z<.5 && Conditions.w>.5)albedo=lerp(albedo,native,.42);
+    // A nearby backlit suit still receives diffuse sky and ground bounce.
+    // Scale by the surface reflectance. Black trim stays black.
+    float closeUp=(1.-smoothstep(400.,1530.,z))*(1.-sky)*(1.-Climate.z)*(1.-Conditions.w);
+    float reflectedSky=(1.-sunFacing*vis)*occlusion*closeUp;
+    float3 fill=lerp(float3(.11,.135,.17),float3(.17,.137,.119),dusk+dawn);
+    fill=lerp(fill,float3(.048,.073,.109),night);
+    radiance+=fill*reflectedSky;
     float3 color=albedo*radiance;
     // Saturated alpha particles and lamp masks also need to light nearby
     // receivers. Integrate a short-range diffuse bounce in camera space.
@@ -167,9 +179,9 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     color=lerp(color,lerp(color,dot(color,float3(.213,.715,.072)).xxx*float3(.54,.71,.99),.57),night*dust);
     float gloss=lerp(.22,saturate(props.a),valid);
     float spec=pow(saturate(dot(n,normalize(nv+Key.xyz))),lerp(15,92,gloss));
-    color+=direct*vis*spec*(.035+.18*gloss)*sunFacing;
+    color+=direct*vis*spec*(.024+.145*gloss)*sunFacing;
     float rim=pow(1-saturate(dot(n,nv)),4);
-    color+=tint*rim*.092*(.35+.65*vis);
+    color+=tint*rim*.047*(.28+.72*vis)*(.45+.55*sunFacing);
     [loop] for(int i=0;i<20;i++){
         if(i>=Active.z)break;
         float4 center=Local[i*2], energy=Local[i*2+1];

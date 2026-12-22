@@ -30,12 +30,12 @@ D3DMATRIX Projection(UINT w, UINT h) {
     m.m[1][1]=1/std::tan(.55f);m.m[0][0]=m.m[1][1]*h/w;
     m.m[2][2]=farZ/(farZ-nearZ);m.m[2][3]=1;m.m[3][2]=-nearZ*farZ/(farZ-nearZ);return m;
 }
-void Rect(IDirect3DDevice9* d,float x,float y,float w,float h,DWORD color,float z=0) {
+void Rect(IDirect3DDevice9* d,float x,float y,float w,float h,DWORD color,float z=0,bool writeDepth=false) {
     struct V {float x,y,z,rhw;DWORD c;};
     const V v[]={{x-.5f,y-.5f,z,1,color},{x+w-.5f,y-.5f,z,1,color},{x-.5f,y+h-.5f,z,1,color},{x+w-.5f,y+h-.5f,z,1,color}};
     d->SetPixelShader(nullptr);d->SetVertexShader(nullptr);d->SetTexture(0,nullptr);
     d->SetFVF(D3DFVF_XYZRHW|D3DFVF_DIFFUSE);d->SetRenderState(D3DRS_LIGHTING,FALSE);
-    d->SetRenderState(D3DRS_ZENABLE,z>0?D3DZB_TRUE:D3DZB_FALSE);d->SetRenderState(D3DRS_ZWRITEENABLE,FALSE);
+    d->SetRenderState(D3DRS_ZENABLE,z>0?D3DZB_TRUE:D3DZB_FALSE);d->SetRenderState(D3DRS_ZWRITEENABLE,writeDepth);
     d->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE);d->SetRenderState(D3DRS_ALPHABLENDENABLE,FALSE);
     d->SetTextureStageState(0,D3DTSS_COLOROP,D3DTOP_SELECTARG1);d->SetTextureStageState(0,D3DTSS_COLORARG1,D3DTA_DIFFUSE);
     HR(d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP,2,v,sizeof(V)),"rectangle draw");
@@ -84,7 +84,7 @@ void Save(const Picture& p,const fs::path& path) {
     HR(frame->WritePixels(p.h,p.w*4,static_cast<UINT>(p.pixels.size()*4),reinterpret_cast<BYTE*>(const_cast<DWORD*>(p.pixels.data()))),"PNG pixels");
     HR(frame->Commit(),"frame commit");HR(encoder->Commit(),"PNG commit");
 }
-Picture Render(IDirect3DDevice9* d,Pipeline* pipeline,UINT w,UINT h,float yaw=0,bool offscreen=false,bool skyOnly=false,bool keepOffscreen=false,bool padded=false,bool space=false) {
+Picture Render(IDirect3DDevice9* d,Pipeline* pipeline,UINT w,UINT h,float yaw=0,bool offscreen=false,bool skyOnly=false,bool keepOffscreen=false,bool padded=false,bool space=false,bool distanceCards=false) {
     Com<IDirect3DSurface9> initialDepth,paddedDepth;d->GetDepthStencilSurface(&initialDepth);
     HR(d->Clear(0,nullptr,D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER|D3DCLEAR_STENCIL,0xff526e8b,1,0),"clear");
     if(pipeline) pipeline->Begin(d);
@@ -124,6 +124,13 @@ Picture Render(IDirect3DDevice9* d,Pipeline* pipeline,UINT w,UINT h,float yaw=0,
     Box(d,{0,38,0},{24,38,19},0xffe5e8e5);Box(d,{-33,35,-1},{8,29,10},0xff8aafcf);Box(d,{33,35,-1},{8,29,10},0xffb83d32);
     Box(d,{0,86,0},{15,10,13},0xffeef1e9);Box(d,{-13,8,-4},{10,8,23},0xff2b4c79);Box(d,{13,8,-4},{10,8,23},0xff2b4c79);
     Box(d,{-100,36,75},{26,36,24},0xff8c989e);Box(d,{95,65,140},{26,65,25},0xffb2bab7);
+    if(distanceCards) {
+        auto depth=[&](float z){return projection._33+projection._43/z;};
+        // Adjacent patches with identical albedo, one close and one far.
+        // The odd boundary puts a half-resolution atmospheric texel across them.
+        Rect(d,340,64,141,92,0xff181818,depth(300),true);
+        Rect(d,481,64,139,92,0xff181818,depth(1950),true);
+    }
     const DWORD states[]={D3DRS_LIGHTING,D3DRS_ZENABLE,D3DRS_ZWRITEENABLE,D3DRS_ALPHABLENDENABLE,D3DRS_CULLMODE};
     DWORD before[5]={};for(int i=0;i<5;i++)d->GetRenderState(static_cast<D3DRENDERSTATETYPE>(states[i]),&before[i]);
     D3DVIEWPORT9 beforeVP={};d->GetViewport(&beforeVP);
@@ -225,6 +232,22 @@ int wmain(int argc,wchar_t** argv) {
         }
         Check(compared>10000,"foreground occlusion check lacked sufficient geometry");
         pipeline.Lost();
+        auto cards=[&](Weather weather) {
+            Options options;options.hour=Hour::Day;options.weather=weather;
+            pipeline.Configure(pack,options,[](const std::string& m){std::cout<<m<<'\n';});
+            auto sample=Render(device.Get(),&pipeline,960,540,0,false,false,false,false,false,true);
+            const bool readable=pipeline.Readable();
+            pipeline.Lost();
+            auto green=[&](int x){return int((sample.pixels[109*960+x]>>8)&255);};
+            std::cout<<"distance cards "<<int(weather)<<" near "<<green(412)<<" edge "<<green(478)<<" far "<<green(550)<<" readable "<<readable<<'\n';
+            if(readable) {
+                Check(green(412)<42,"near armour has a grey veil");
+                Check(std::abs(green(478)-green(412))<12,"distant haze leaked across a depth edge");
+                if(weather==Weather::Clear)Check(green(550)<52,"excessive clear-air extinction");
+                if(weather==Weather::Fog)Check(green(550)>green(412)+25,"fog preset lost distance separation");
+            }
+        };
+        cards(Weather::Clear);cards(Weather::Fog);
         Picture panorama{32,16,{}};panorama.pixels.resize(512);
         for(UINT y=0;y<16;y++)for(UINT x=0;x<32;x++)panorama.pixels[y*32+x]=x<16?0xff2788e4:0xffe4a127;
         const auto panoramaFile=fs::absolute(fs::path(argv[2])/L"panorama-fixture.png");Save(panorama,panoramaFile);

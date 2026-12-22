@@ -47,11 +47,8 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     float3 lightRay=mul(float4(direction*farPoint,0),ViewToSun).xyz;
     float3 start=ViewToSun[3].xyz;
     float total=0, sunlit=0;
-    float sky=1-step(.1,z);
-    float rain=Conditions.x;
     float night=step(3.5,Climate.x);
     float twilight=saturate(1-abs(Climate.x-3))+saturate(1-abs(Climate.x-1));
-    float haze=Climate.w;
     [loop] for(int k=0;k<12;k++) {
         float l=(k+t)/12.;l=l*l;
         float3 q=start+lightRay*l;
@@ -63,18 +60,19 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
         total+=thickness;
         sunlit+=thickness*lerp(1,shade,(1-border)*World.y);
     }
+    // Carry the local scattering colour and mean density at half
+    // resolution. The actual optical length is evaluated at each full-res
+    // surface so distant sky cannot fog the edges of a nearby unit.
     float mu=saturate(dot(normalize(direction),Key.xyz));
-    float phase=.062/max(.044,pow(1.56-1.46*mu,1.38));
-    float3 air=lerp(float3(.324,.504,.819),float3(.744,.426,.251),twilight);
-    air=lerp(air,float3(.41,.502,.578),smoothstep(.42,.85,haze));
-    air=lerp(air,float3(.018,.034,.079),night);
-    float3 scatter=lerp(float3(1,.835,.62),float3(1.54,.517,.183),twilight);
-    scatter=lerp(scatter,float3(.134,.239,.447),night);
-    float extinction=lerp(.000036,.00028,saturate(haze*haze*1.75+rain*.028));
-    float optical=extinction*max(0,farPoint-115)*total/12.;
-    float alpha=(1-exp(-optical))*(1-.82*sky);
+    float phase=.016/max(.031,pow(1.64-1.59*mu,1.48));
+    float cloud=smoothstep(.55,.95,Sun.w);
+    float3 air=lerp(float3(.173,.292,.505),float3(.285,.126,.073),twilight);
+    air=lerp(air,float3(.226,.291,.37),cloud);
+    air=lerp(air,float3(.014,.027,.063),night);
+    float3 scatter=lerp(float3(1,.858,.68),float3(1.16,.394,.148),twilight);
+    scatter=lerp(scatter,float3(.113,.216,.391),night);
     float sun=sunlit/max(total,.001);
-    float transmission=1-.84*smoothstep(.57,.95,Sun.w);
-    float3 glow=air*(.44+.56*sun)+scatter*transmission*sun*(.13+phase*1.21);
-    return float4(alpha*glow,alpha);
+    float shafts=phase*sun*sun*(1-.93*cloud);
+    float3 colour=air*(.36+.64*sun)+scatter*shafts;
+    return float4(colour,total/12.);
 }

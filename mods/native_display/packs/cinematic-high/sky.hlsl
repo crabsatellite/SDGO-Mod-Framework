@@ -25,15 +25,15 @@ float profile(float3 p,float h) {
     float2 wind=Frame.x*Sky.x*float2(1,.327);
     p.xz+=wind;
     float field=sample3(p*.37);
-    float shape=sample3(p*1.24+5.65);
-    float vapour=.55*field+.35*shape+.10*sample3(p*3.8+27.);
+    float shape=sample3(p*1.62+5.65);
+    float vapour=.48*field+.37*shape+.15*sample3(p*4.6+27.);
     float heightMask=smoothstep(-.03,.16,h)*(1.-smoothstep(.37+.34*shape,1.,h));
     return saturate((vapour-.73+.46*Sun.w)*6.3)*heightMask;
 }
 float density(float3 p,float h) {
     float d=profile(p,h);
     if(d<.0001)return 0;
-    float3 q=p*6.1;q.xz+=Frame.x*Sky.x*float2(5,2);
+    float3 q=p*7.4;q.xz+=Frame.x*Sky.x*float2(5,2);
     float fractal=.62*sample3(q)+.26*sample3(q*2.43+4.7)+.12*sample3(q*5.32-12.);
     return saturate(d+(fractal-.53)*.69)*smoothstep(0,.1,d);
 }
@@ -67,8 +67,8 @@ float3 atmosphere(float3 ray,float3 key,float night,float late) {
     }
     float3 background=scatter*lerp(12.4,9.35,late);
     float dust=exp(-mu*6.4);
-    float3 haze=lerp(float3(.38,.55,.83),float3(.73,.224,.108),late);
-    background+=haze*(.075+.34*dust);
+    float3 haze=lerp(float3(.275,.447,.723),float3(.52,.15,.064),late);
+    background+=haze*(.035+.245*dust);
     background=lerp(background,float3(.18,.247,.325)*(.79+.48*dust),storm*.83);
     float3 moonlight=float3(.0054,.0104,.035)+float3(.028,.057,.113)*dust;
     background=lerp(background,moonlight,night);
@@ -105,7 +105,7 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     float2 uvWeather=ray.xz/(max(ray.y,.0)+.09)*2.96+Frame.x*Sky.x*.54;
     float cirrus=sample3(float3(uvWeather.x,.2,uvWeather.y*3.2))*.71
         +sample3(float3(uvWeather.x*3.8,.5,uvWeather.y*10.5))*.29;
-    float3 incandescent=lerp(float3(1,.95,.895),float3(1.27,.485,.292),late);
+    float3 incandescent=lerp(float3(1,.95,.895),float3(1.05,.373,.170),late);
     incandescent=lerp(incandescent,float3(.112,.178,.355),night);
     air=lerp(air,incandescent,smoothstep(.55,.85,cirrus)*.18*smoothstep(0,.3,ray.y));
     float jitter=tex2Dlod(Noise,float4(uv*Size.zw/256.,0,0)).b;
@@ -115,11 +115,11 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
         float el=max(.04,ray.y);
         float start=1.34/el, len=1.62/el;
         float stepLength=len/28.;
-        float3 top=lerp(float3(.375,.508,.715),float3(.203,.143,.271),late);
+        float3 top=lerp(float3(.375,.508,.715),float3(.118,.102,.196),late);
         top=lerp(top,float3(.183,.227,.289),storm);
         top=lerp(top,float3(.016,.033,.092),night);
         float3 floorLight=top*lerp(.405,.31,storm);
-        floorLight=lerp(floorLight,float3(.099,.075,.155),late*(1-.75*storm));
+        floorLight=lerp(floorLight,float3(.056,.044,.091),late*(1-.75*storm));
         float phaseSun=.67+min(6.,.105*phase(mu,.72))+.092*phase(mu,-.32);
         float3 sunlight=incandescent*phaseSun*(1-storm*.68);
         float seed=frac(jitter+Frame.y*.61803399);
@@ -148,14 +148,22 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
         float fade=smoothstep(.008,.165,ray.y);
         air=lerp(air,air*transmission+scattering,fade);
     }
-    float3 horizon=lerp(float3(.49,.63,.78),float3(.65,.228,.126),late);
+    float3 horizon=lerp(float3(.326,.49,.723),float3(.455,.147,.058),late);
     horizon=lerp(horizon,float3(.029,.058,.115),night);
     air=lerp(horizon,air,smoothstep(-.11,.018,ray.y));
-    air=lerp(air,horizon,Climate.w*(.36+.64*exp(-max(.0,ray.y)*5.)));
+    float mist=lerp(Climate.w*.41,Climate.w,step(4.5,Climate.y));
+    air=lerp(air,horizon,mist*(.17+.83*exp(-max(.0,ray.y)*8.)));
     // The horizon retains a warm scattering band at sunset. Overhead
     // compounds blue air and the cooler base of clouds.
     float zenith=smoothstep(.065,.6,ray.y);
     air*=lerp(float3(1,1,1),float3(.67,.78,1.04),late*zenith);
+    float elevation=smoothstep(.02,.39,ray.y);
+    // Warmth belongs along the horizon and the underside of the cloud
+    // deck, not in a blanket of pink scatter across the geometry.
+    air+=float3(.165,.046,.008)*late*exp(-max(0.,ray.y)*11.)*
+        (.45+.55*saturate(mu))*(1.-storm*.9)*smoothstep(-.07,.015,ray.y);
+    air*=lerp(float3(1,1,1),float3(.61,.70,.91),elevation*(1-night)*(1-storm));
+    air*=1-.35*late*(.57+.43*elevation);
     if(History.z>.5)return float4(max(air*Sky.y,0),1);
     float4 prev=mul(float4(local,0),PrevSkyProjection);
     float2 last=.5+float2(.5,-.5)*prev.xy/max(.001,prev.w);
