@@ -102,13 +102,7 @@ public:
         return PostMessageW(window,WM_MOUSEMOVE,0,PackClientPoint(x,y))!=FALSE;
     }
     static POINT PhysicalPoint(const RECT& client, int x, int y) {
-        LONG w = client.right, h = client.bottom;
-        if (GetModuleHandleW(L"native_display.dll")) {
-            if (w * 3 > h * 4) w = h * 4 / 3;
-            else h = w * 3 / 4;
-        }
-        return {(client.right - w) / 2 + MulDiv(x, w, DesignWidth),
-                (client.bottom - h) / 2 + MulDiv(y, h, DesignHeight)};
+        return {MulDiv(x, client.right, DesignWidth), MulDiv(y, client.bottom, DesignHeight)};
     }
     bool MoveToDesignPoint(int x, int y) {
         HWND window = FindOwnedGameWindow();

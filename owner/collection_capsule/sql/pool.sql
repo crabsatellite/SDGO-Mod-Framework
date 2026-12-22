@@ -2,7 +2,7 @@
         -- a frozen list of prizes: new standalone/ordinary transform families
         -- participate automatically. Reciprocal ownable forms use verified
         -- native/import metadata and only that family's source must still match.
-        DECLARE @reach TABLE(StartID int,NodeID int,PRIMARY KEY(StartID,NodeID));
+        DECLARE @reach TABLE(StartID int,NodeID int,PRIMARY KEY(StartID,NodeID),UNIQUE(NodeID,StartID));
         ;WITH paths AS (
             SELECT UnitNumber AS StartID,UnitNumber AS NodeID,
                    CAST('/'+CONVERT(varchar(11),UnitNumber)+'/' AS varchar(max)) AS Visited
@@ -29,18 +29,27 @@
                            AND source.UnitRank=dbo.tbl_Units.UnitGradeNumber
                            AND source.UnitSubgrade=dbo.tbl_Units.UnitGradeNumber2
                            AND source.UnitGraph=dbo.tbl_Units.UnitGraph));
+        -- Each pair of distinct ownable forms is either reciprocal or has
+        -- a one-way predecessor. Compute this once for both root selection
+        -- and the ambiguity check. The reverse key also serves inventory joins.
+        DECLARE @relations TABLE(UnitID int PRIMARY KEY,HasParent bit,Reciprocal bit);
+        INSERT @relations
+        SELECT r.NodeID,
+               MAX(CASE WHEN back.StartID IS NULL THEN 1 ELSE 0 END),
+               MAX(CASE WHEN back.StartID IS NOT NULL THEN 1 ELSE 0 END)
+        FROM @reach r
+        JOIN @ownable prior ON prior.UnitID=r.StartID
+        JOIN @ownable currentForm ON currentForm.UnitID=r.NodeID
+        LEFT JOIN @reach back ON back.StartID=r.NodeID AND back.NodeID=r.StartID
+        WHERE r.NodeID<>r.StartID
+        GROUP BY r.NodeID OPTION(RECOMPILE);
         DECLARE @bases TABLE(UnitID int PRIMARY KEY,UnitRank tinyint);
         INSERT @bases(UnitID,UnitRank)
         SELECT u.UnitID,u.UnitRank FROM @ownable u
-        WHERE NOT EXISTS(
-            SELECT 1 FROM @reach r JOIN @ownable other ON other.UnitID=r.StartID
-            WHERE r.NodeID=u.UnitID AND other.UnitID<>u.UnitID
-              AND NOT EXISTS(SELECT 1 FROM @reach back WHERE back.StartID=u.UnitID AND back.NodeID=other.UnitID))
-          AND (
-            NOT EXISTS(SELECT 1 FROM @reach r JOIN @ownable other ON other.UnitID=r.NodeID
-                       WHERE r.StartID=u.UnitID AND other.UnitID<>u.UnitID
-                         AND EXISTS(SELECT 1 FROM @reach back WHERE back.StartID=other.UnitID AND back.NodeID=u.UnitID))
-            OR (EXISTS(SELECT 1 FROM sdgo_collection_capsule.Roots root WHERE root.UnitID=u.UnitID)
+        LEFT JOIN @relations rel ON rel.UnitID=u.UnitID
+        WHERE rel.UnitID IS NULL
+           OR (rel.HasParent=0 AND rel.Reciprocal=1
+               AND (EXISTS(SELECT 1 FROM sdgo_collection_capsule.Roots root WHERE root.UnitID=u.UnitID)
                 AND NOT EXISTS(
                     SELECT 1 FROM @reach family JOIN dbo.tbl_Units live ON live.UnitNumber=family.NodeID
                     LEFT JOIN sdgo_collection_capsule.UnitSource source ON source.UnitID=live.UnitNumber
@@ -48,8 +57,7 @@
                       OR ISNULL(live.UnitNumber_Transform,0)<>source.TransformTo
                       OR live.SallyReady<>source.Ready OR live.UnitGradeNumber<>source.UnitRank
                       OR live.UnitGradeNumber2<>source.UnitSubgrade OR live.UnitGraph<>source.UnitGraph)))
-          )
-        ;
+           ) OPTION(RECOMPILE);
         -- Owner exclusions remove every drawable base whose own transform chain
         -- contains a listed form. The draw and the catalog explanation share this.
         DECLARE @eligible TABLE(UnitID int PRIMARY KEY,UnitRank tinyint);
@@ -59,14 +67,10 @@
                          ON excluded.UnitID=family.NodeID WHERE family.StartID=b.UnitID);
         -- A newly imported reciprocal family must register its initial form.
         -- Surface missing/conflicting metadata instead of silently hiding it.
-        DECLARE @poolError bit=CASE WHEN EXISTS(SELECT 1 FROM @ownable u
-            WHERE EXISTS(SELECT 1 FROM @reach r JOIN @ownable other ON other.UnitID=r.NodeID
-                         WHERE r.StartID=u.UnitID AND other.UnitID<>u.UnitID
-                           AND EXISTS(SELECT 1 FROM @reach back WHERE back.StartID=other.UnitID AND back.NodeID=u.UnitID))
-              AND NOT EXISTS(SELECT 1 FROM @reach incoming JOIN @ownable prior ON prior.UnitID=incoming.StartID
-                             WHERE incoming.NodeID=u.UnitID AND prior.UnitID<>u.UnitID
-                               AND NOT EXISTS(SELECT 1 FROM @reach back WHERE back.StartID=u.UnitID AND back.NodeID=prior.UnitID))
+        DECLARE @poolError bit;
+        SELECT @poolError=CASE WHEN EXISTS(SELECT 1 FROM @relations u
+            WHERE u.Reciprocal=1 AND u.HasParent=0
               AND (SELECT COUNT(*) FROM @bases chosen JOIN @reach members ON members.NodeID=chosen.UnitID
                    WHERE members.StartID=u.UnitID)<>1
               AND NOT EXISTS(SELECT 1 FROM @reach family JOIN sdgo_collection_capsule.ExcludedUnits excluded
-                             ON excluded.UnitID=family.NodeID WHERE family.StartID=u.UnitID)) THEN 1 ELSE 0 END;
+                             ON excluded.UnitID=family.NodeID WHERE family.StartID=u.UnitID)) THEN 1 ELSE 0 END OPTION(RECOMPILE);

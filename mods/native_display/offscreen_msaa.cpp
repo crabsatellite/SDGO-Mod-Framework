@@ -109,20 +109,6 @@ void __fastcall HookPostProcessBegin(void* postProcess, void*) {
     g_origPostProcessBegin(postProcess);
 }
 
-RECT menuViewport{};
-// Clip inactive controls outside the native 4:3 logical page only after
-// resolving MSAA. No low-resolution intermediate texture is needed.
-void MaskOutsidePage(IDirect3DDevice9* device, IDirect3DSurface9* frame) noexcept {
-    if (!frame || IsRectEmpty(&menuViewport)) return;
-    D3DSURFACE_DESC desc{};
-    if (FAILED(frame->GetDesc(&desc))) return;
-    const LONG w = static_cast<LONG>(desc.Width), h = static_cast<LONG>(desc.Height);
-    const RECT bars[] = {{0, 0, menuViewport.left, h}, {menuViewport.right, 0, w, h},
-        {0, 0, w, menuViewport.top}, {0, menuViewport.bottom, w, h}};
-    for (const auto& bar : bars)
-        if (!IsRectEmpty(&bar)) device->ColorFill(frame, &bar, D3DCOLOR_XRGB(0,0,0));
-}
-
 uint32_t __fastcall HookReset(void* renderer, void*) {
     if (frameEvents.lost) frameEvents.lost();
     Msaa().ReleaseForResetOrDestroy(ReadDeviceFromRenderer(renderer));
@@ -140,7 +126,6 @@ void __stdcall HandlePresentSite(void* renderer) {
     if (frameEvents.finish) frameEvents.finish();
     if (auto* device = ReadDeviceFromRenderer(renderer)) {
         Msaa().ResolveAndRestore(device);
-        MaskOutsidePage(device, ReadBackBufferFromRenderer(renderer));
     }
     SetLastError(lastError);
 }
@@ -417,9 +402,6 @@ void OffscreenMsaaController::ReleaseForResetOrDestroy(IDirect3DDevice9* device)
     ReleaseSurfacesOnly();
 }
 
-void SetMenuViewport(const RECT* viewport) noexcept {
-    menuViewport = viewport ? *viewport : RECT{};
-}
 
 bool InstallOffscreenMsaa(const SdgoApi* api, SdgoMod* mod, const char* msaaValue) noexcept {
     if (!api) return false;

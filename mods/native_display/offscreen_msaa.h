@@ -68,7 +68,6 @@ private:
     uint64_t resolveCount_ = 0;
 };
 
-void SetMenuViewport(const RECT* viewport) noexcept;
 // One owner for the renderer lifetime hooks. Optional lighting must release
 // its default-pool resources before the native device and every Reset.
 struct FrameEvents {

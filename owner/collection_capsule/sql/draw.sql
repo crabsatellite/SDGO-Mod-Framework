@@ -41,18 +41,22 @@ BEGIN
         -- current possession. Prefer missing catalog families, then missing
         -- inventory families only after the entire eligible catalog is unlocked.
         DECLARE @unheld TABLE(UnitID int PRIMARY KEY,UnitRank tinyint);
+        -- SQL Server 2014 otherwise estimates a single row for both table
+        -- variables and can rescan the whole hangar for every eligible form.
         INSERT @unheld(UnitID,UnitRank)
         SELECT u.UnitID,u.UnitRank FROM @eligible u
         WHERE NOT EXISTS(SELECT 1 FROM dbo.tbl_UserUnits owned JOIN @reach family ON family.NodeID=owned.UnitNumber
                          WHERE owned.AccountNumber=@v_AccountNum AND owned.TimeLimit=0 AND owned.RunOut=0 AND family.StartID=u.UnitID)
           AND NOT EXISTS(SELECT 1 FROM dbo.tbl_UserDropItemBox b JOIN dbo.tbl_ItemCategory c ON c.CatalogueID=b.ItemCategory
                          JOIN @reach family ON family.NodeID=c.RefIndex
-                         WHERE b.AccountNumber=@v_AccountNum AND c.CatalogueID/100000=11 AND c.TimeLimit=0 AND family.StartID=u.UnitID);
-        DECLARE @missingCatalog bit=CASE WHEN EXISTS(
+                         WHERE b.AccountNumber=@v_AccountNum AND c.CatalogueID/100000=11 AND c.TimeLimit=0 AND family.StartID=u.UnitID)
+        OPTION(RECOMPILE);
+        DECLARE @missingCatalog bit;
+        SELECT @missingCatalog=CASE WHEN EXISTS(
             SELECT 1 FROM @eligible u WHERE NOT EXISTS(
                 SELECT 1 FROM sdgo_collection_capsule.CatalogUnlocks unlocked WITH(HOLDLOCK)
                 JOIN @reach family ON family.NodeID=unlocked.UnitID
-                WHERE unlocked.AccountNumber=@v_AccountNum AND family.StartID=u.UnitID)) THEN 1 ELSE 0 END;
+                WHERE unlocked.AccountNumber=@v_AccountNum AND family.StartID=u.UnitID)) THEN 1 ELSE 0 END OPTION(RECOMPILE);
         DECLARE @choices TABLE(Ordinal int IDENTITY(1,1),UnitID int,UnitRank tinyint);
         INSERT @choices(UnitID,UnitRank)
         SELECT u.UnitID,u.UnitRank FROM @unheld u
@@ -60,13 +64,16 @@ BEGIN
             SELECT 1 FROM sdgo_collection_capsule.CatalogUnlocks unlocked WITH(HOLDLOCK)
             JOIN @reach family ON family.NodeID=unlocked.UnitID
             WHERE unlocked.AccountNumber=@v_AccountNum AND family.StartID=u.UnitID)
-        ORDER BY u.UnitID;
+        ORDER BY u.UnitID OPTION(RECOMPILE);
         DECLARE @count int,@random bigint,@ceiling bigint,@unit int,@rank tinyint;
         SELECT @count=COUNT(*) FROM @choices;
         IF @count=0 BEGIN RETURN 3;END;
-        IF EXISTS(SELECT 1 FROM @choices u WHERE NOT EXISTS(
+        DECLARE @undeliverable bit;
+        SELECT @undeliverable=CASE WHEN EXISTS(SELECT 1 FROM @choices u WHERE NOT EXISTS(
             SELECT 1 FROM dbo.tbl_ItemCategory c WHERE c.RefIndex=u.UnitID AND c.CatalogueID/100000=11
-              AND c.TimeLimit=0 AND c.Option1=1 AND c.Option2=2)) RETURN 3008;
+              AND c.TimeLimit=0 AND c.Option1=1 AND c.Option2=2)) THEN 1 ELSE 0 END
+        OPTION(RECOMPILE);
+        IF @undeliverable=1 RETURN 3008;
         IF EXISTS(SELECT 1 FROM sdgo_collection_capsule.OwnedUnitItems o LEFT JOIN dbo.tbl_ItemCategory c ON c.CatalogueID=o.CategoryID
             WHERE c.CatalogueID IS NULL OR c.RefIndex<>o.UnitID OR c.TimeLimit<>0 OR c.Option1<>1 OR c.Option2<>2) RETURN 3008;
         IF EXISTS(SELECT 1 FROM @choices u JOIN sdgo_collection_capsule.UnitDelivery d ON d.UnitID=u.UnitID

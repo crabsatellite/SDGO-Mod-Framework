@@ -1,5 +1,6 @@
 #include <d3d9.h>
 #include <atomic>
+#include "../mods/native_display/display_layout.h"
 #include <cstdio>
 #include <vector>
 
@@ -281,6 +282,15 @@ private:
 
 int main() {
     using namespace native_display;
+    const auto desktop = DesktopTarget(2560, 1440);
+    Check(desktop.width == 2560 && desktop.height == 1440, "desktop uses native pixels");
+    const auto laptop = DesktopTarget(1280, 720);
+    Check(laptop.width == 1365 && laptop.height == 768, "small displays retain the complete menu");
+    const auto ultra = DesktopTarget(5120, 1440);
+    Check(ultra.width == 3840 && ultra.height == 1080, "ultrawide keeps aspect under render limit");
+    Check(AutoHud(1024, 768) == 1 && AutoHud(1920, 1080) > 1 &&
+          AutoHud(2560, 1440) > AutoHud(1920, 1080) && AutoHud(3840, 2160) <= 2,
+          "automatic sizing follows resolution within safe limits");
     MsaaMode mode = MsaaMode::Off;
     Check(ParseMsaaMode("off", mode) && mode == MsaaMode::Off, "parse off");
     Check(ParseMsaaMode("2x", mode) && mode == MsaaMode::X2, "parse 2x");

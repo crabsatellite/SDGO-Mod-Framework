@@ -4,6 +4,8 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <string_view>
+#include "display_layout.h"
 
 namespace native_display {
 namespace {
@@ -22,14 +24,23 @@ thread_local unsigned hudDepth = 0;
 bool hasArtwork = false;
 float configuredScale = 0;
 float hudScale = 1;
+float promptScale = 1;
 int width = 0, height = 0;
 bool inBattle = false, showingResults = false;
-float canvasScale = 1, shiftX = 0, shiftY = 0;
-bool TransformCanvas() { return canvasScale != 1 || shiftX != 0 || shiftY != 0; }
+float scaleX = 1, scaleY = 1, shiftX = 0, shiftY = 0;
+bool TransformCanvas() { return scaleX != 1 || scaleY != 1 || shiftX != 0 || shiftY != 0; }
 void SetComposition(bool menu) {
-    canvasScale = std::min(width / 1024.f, height / 768.f);
-    shiftX = width * .5f - (menu ? 512.f : width * .5f) * canvasScale;
-    shiftY = height * .5f - (menu ? 384.f : height * .5f) * canvasScale;
+    if (menu) {
+        // The menu has a fixed design grid. Map both edges on each axis,
+        // including sprite atlases, text and model preview viewports.
+        scaleX = width / 1024.f;
+        scaleY = height / 768.f;
+        shiftX = shiftY = 0;
+    } else {
+        scaleX = scaleY = std::min(width / 1024.f, height / 768.f);
+        shiftX = width * .5f * (1 - scaleX);
+        shiftY = height * .5f * (1 - scaleY);
+    }
 }
 void* originalResultUpdate;
 using Viewport = int(__thiscall*)(void*, int, int, int, int);
@@ -37,11 +48,64 @@ Viewport originalViewport;
 const SdgoApi* displayApi;
 SdgoMod* displayMod;
 
+using Bytes = const unsigned char*;
+HudRender nativeDialog;
+std::wstring_view ControlName(Bytes control) {
+    const auto* name = control + 0x118;
+    const auto length = *reinterpret_cast<const unsigned*>(name + 16);
+    const auto capacity = *reinterpret_cast<const unsigned*>(name + 20);
+    const auto* chars = capacity < 8 ? reinterpret_cast<const wchar_t*>(name)
+                                     : *reinterpret_cast<const wchar_t* const*>(name);
+    return chars && length && length <= capacity && length <= 64
+        ? std::wstring_view(chars, length) : std::wstring_view{};
+}
+
+void __fastcall RenderDialog(void* self, void*) {
+    const auto* fields = static_cast<Bytes>(self);
+    if (!inBattle || showingResults || !fields[0x162] || TransformCanvas() || promptScale <= 1) {
+        nativeDialog(self);
+        return;
+    }
+    // Several different resources use "Dlg" as the root name. Match
+    // their native child controls, never a screen position or a caption.
+    const auto head = *reinterpret_cast<const Bytes*>(fields + 0x23C);
+    bool tip = false, gauge = false, countdown = false, keyC = false, keyV = false;
+    if (head) {
+        auto node = *reinterpret_cast<const Bytes*>(head);
+        for (int i = 0; node && node != head && i < 48; ++i) {
+            const auto child = *reinterpret_cast<const Bytes*>(node + 8);
+            node = *reinterpret_cast<const Bytes*>(node);
+            if (!child) continue;
+            const auto name = ControlName(child);
+            if (name == L"TipStatic") tip = true;
+            else if (name == L"RespawnGageIcon0") gauge = true;
+            else if (name == L"RespawnStatic") countdown = true;
+            else if (name == L"CIcon") keyC = true;
+            else if (name == L"VIcon") keyV = true;
+            if (tip || (gauge && countdown) || (keyC && keyV)) break;
+        }
+    }
+    float ax = 0, ay = 0;
+    if (tip) ay = static_cast<float>(height);
+    else if (gauge && countdown) ax = width * .5f;
+    else if (keyC && keyV) ay = height * .5f;
+    else {
+        nativeDialog(self);
+        return;
+    }
+    scaleX = scaleY = promptScale;
+    shiftX = ax * (1 - promptScale);
+    shiftY = ay * (1 - promptScale);
+    nativeDialog(self);
+    scaleX = scaleY = 1;
+    shiftX = shiftY = 0;
+}
+
 void __stdcall EnterResult() {
     if (inBattle && !showingResults) {
         showingResults = true;
         SetComposition(false);
-        displayApi->Log(displayMod, SDGO_LOG_INFO, "native display results scale %.3f", canvasScale);
+        displayApi->Log(displayMod, SDGO_LOG_INFO, "native display results scale %.3f", scaleX);
     }
 }
 
@@ -64,10 +128,10 @@ __declspec(naked) void UpdateResult() {
 
 int __fastcall PreviewViewport(void* self, void*, int x, int y, int w, int h) {
     if (TransformCanvas() && w > 0 && h > 0) {
-        const int nx = static_cast<int>(std::round(x * canvasScale + shiftX));
-        const int ny = static_cast<int>(std::round(y * canvasScale + shiftY));
-        const int nw = static_cast<int>(std::round(w * canvasScale));
-        const int nh = static_cast<int>(std::round(h * canvasScale));
+        const int nx = static_cast<int>(std::round(x * scaleX + shiftX));
+        const int ny = static_cast<int>(std::round(y * scaleY + shiftY));
+        const int nw = static_cast<int>(std::round(w * scaleX));
+        const int nh = static_cast<int>(std::round(h * scaleY));
         if (nx >= 0 && ny >= 0 && nx + nw <= width && ny + nh <= height)
             return originalViewport(self, nx, ny, nw, nh);
     }
@@ -98,8 +162,8 @@ void __stdcall ReplaceNativeBinding(void** args) {
         // D3DXSprite. Scale its clip-space coordinates about screen centre.
         auto scaled = currentBinding->projection;
         for (auto& row : scaled.m) {
-            row[0] = row[0] * canvasScale + row[3] * (canvasScale - 1 + 2 * shiftX / width);
-            row[1] = row[1] * canvasScale + row[3] * (1 - canvasScale - 2 * shiftY / height);
+            row[0] = row[0] * scaleX + row[3] * (scaleX - 1 + 2 * shiftX / width);
+            row[1] = row[1] * scaleY + row[3] * (1 - scaleY - 2 * shiftY / height);
         }
         if (SUCCEEDED(device->SetTransform(D3DTS_PROJECTION, &scaled))) {
             currentBinding->device = device;
@@ -234,7 +298,7 @@ HRESULT WINAPI Draw(void* sprite, IDirect3DTexture9* texture, const RECT* source
     D3DMATRIX hud = current;
     bool enlarged = false;
     if (TransformCanvas()) {
-        for (auto& row : hud.m) { row[0] *= canvasScale; row[1] *= canvasScale; }
+        for (auto& row : hud.m) { row[0] *= scaleX; row[1] *= scaleY; }
         hud._41 += shiftX;
         hud._42 += shiftY;
         enlarged = true;
@@ -266,17 +330,20 @@ HRESULT WINAPI Draw(void* sprite, IDirect3DTexture9* texture, const RECT* source
 }
 } // namespace
 
-float ResultScale() { return canvasScale; }
+float ResultScale() { return scaleX; }
 
 void SetSpriteCanvas(int w, int h, bool battle) {
     inBattle = battle;
     showingResults = false;
-    canvasScale = 1;
+    scaleX = scaleY = 1;
     shiftX = shiftY = 0;
     width = w;
     height = h;
     if (!battle) SetComposition(true);
-    hudScale = battle ? (configuredScale > 0 ? configuredScale : std::max(1.0f, h / 1440.0f)) : 1;
+    // Native HUD art already grows with the game. Dialog text stays at
+    // its original pixel size and needs a separate automatic multiplier.
+    hudScale = battle ? (configuredScale > 0 ? configuredScale : std::max(1.f, h / 1440.f)) : 1;
+    promptScale = battle ? (configuredScale > 0 ? configuredScale : AutoHud(w, h)) : 1;
 }
 
 bool InstallSprites(const SdgoApi* api, SdgoMod* mod, const char* setting) {
@@ -303,6 +370,8 @@ bool InstallSprites(const SdgoApi* api, SdgoMod* mod, const char* setting) {
                         reinterpret_cast<void**>(&nativeSpriteRender)) ||
          !api->HookSite(mod, "native_display.atlas_bind", reinterpret_cast<void*>(&SpriteBind), &spriteBindReturn))
         return false;
+    if (configuredScale != 1 && !api->HookCode(mod, "native_display.dialog_render",
+            reinterpret_cast<void*>(&RenderDialog), reinterpret_cast<void**>(&nativeDialog))) return false;
     if (configuredScale != 1)
         for (size_t i = 0; i < nativeHud.size(); ++i)
             if (!api->HookCode(mod, hudHooks[i].symbol, hudHooks[i].detour,

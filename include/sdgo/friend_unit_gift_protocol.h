@@ -950,6 +950,9 @@ using ClientExtensionSendFn = int(__cdecl*)(
 using ClientExtensionStateFn = int(__cdecl*)();
 // Queue a native read-only owned-unit detail sync into the client hangar cache.
 using ClientQueueUnitSyncFn = int(__cdecl*)(std::uint64_t unit_uid);
+// Game thread only. 1 full record visible, 0 queued, -1 no usable record.
+using ClientUnitSyncStateFn = int(__cdecl*)(std::uint64_t unit_uid);
+#define SDGO_FRIEND_UNIT_GIFT_CLIENT_UNIT_SYNC_STATE_EXPORT "SdgoFriendUnitGiftClientUnitSyncStateV1"
 // Register a lightweight game-thread tick callback driven by the carrier's timer.
 using ClientExtensionTickFn = void(__cdecl*)(void* user);
 using ClientRegisterExtensionTickFn = int(__cdecl*)(

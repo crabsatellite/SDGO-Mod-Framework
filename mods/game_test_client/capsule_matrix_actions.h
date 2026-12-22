@@ -26,8 +26,9 @@ public:
     struct Config {
         using Capture = int (*)(const wchar_t*);
         Capture capture = nullptr;
+        bool (*pointer)(void*,void*,bool) = nullptr;
         bool repeat = false, blocked = false, preview = false;
-        unsigned expected_count = 10;
+        unsigned expected_count = 10, expected_repeat_count = 10;
         Mode mode = kNone;
         uint32_t machine_id = 0;
         uint32_t coin_machine_id = 0;
@@ -152,6 +153,10 @@ public:
         drawAttempted_ = false;
         resultCloseAttempted_ = false;
         multipullArmClicked_ = false;
+        checkedBack_ = repeated_ = false;
+        repeatInput_ = 0;
+        purchaseFrame_ = confirmFrame_ = resultFrame_ = 0;
+        purchasePainted_ = confirmPainted_ = resultPainted_ = false;
         multipullConfirmClicked_ = false;
         multipullCloseClicked_ = false;
         multipullBaselineSeq_ = 0;
@@ -861,6 +866,21 @@ private:
         return result ? kComplete : waiting;
     }
 
+    struct ButtonFrame { const wchar_t* name; void* control; bool down = false; };
+
+    template<std::size_t N>
+    Result InspectButtons(unsigned& step, void* root, const ButtonFrame (&frames)[N], Result waiting)
+    {
+        if (!config_.pointer || !config_.capture || step >= N) return kComplete;
+        const auto& f = frames[step];
+        if (!Usable(f.control) || !config_.pointer(root,f.control,f.down)) return kResultControlMismatch;
+        const auto frame = CaptureStep(f.name,waiting);
+        if (frame != kComplete) return frame;
+        ++step;
+        if (step == N && !config_.pointer(nullptr,nullptr,false)) return kResultControlMismatch;
+        return waiting;
+    }
+
     static bool Drawn(void* control)
     {
         const auto* data = static_cast<const uint8_t*>(control);
@@ -911,8 +931,17 @@ private:
         UiCallbackFn cb = IsActivityMode() ? activityBuyAction_ : buyAction_;
         if (!multipullArmClicked_) {
             if (!Usable(buy) || !Usable(cancel) || Drawn(back)) return kMachineControlMismatch;
-            const Result frame = CaptureStep(checkedBack_ ? L"returned" : L"purchase", kDialogReady);
-            if (frame != kComplete) return frame;
+            if (checkedBack_ || !purchasePainted_) {
+                const Result frame = CaptureStep(checkedBack_ ? L"returned" : L"purchase", kDialogReady);
+                if (frame != kComplete) return frame;
+            }
+            purchasePainted_ = true;
+            if (!checkedBack_ && config_.pointer) {
+                const ButtonFrame buttons[] = {{L"hover-buy",buy},{L"hover-cancel",cancel},
+                                               {L"hover-multi",tenBtn},{L"pressed-multi",tenBtn,true}};
+                const auto result = InspectButtons(purchaseFrame_,root,buttons,kDialogReady);
+                if (result != kComplete) return result;
+            }
             multipullBaselineSeq_ = snap.draw_sequence;
             multipullArmClicked_ = true;
             cb(dialog, kButtonEvent, static_cast<uint8_t*>(tenBtn) + kControlName, tenBtn);
@@ -935,8 +964,14 @@ private:
             multipullArmClicked_ = false;
             return kMultipullArming;
         }
-        const Result frame = CaptureStep(L"confirm", kMultipullArming);
-        if (frame != kComplete) return frame;
+        if (!confirmPainted_) {
+            const Result frame = CaptureStep(L"confirm", kMultipullArming);
+            if (frame != kComplete) return frame;
+        }
+        confirmPainted_ = true;
+        const ButtonFrame actions[] = {{L"hover-confirm",tenBtn},{L"hover-back",back}};
+        const auto inspected = InspectButtons(confirmFrame_,root,actions,kMultipullArming);
+        if (inspected != kComplete) return inspected;
         if (config_.preview) {
             cb(dialog, kButtonEvent, static_cast<uint8_t*>(back) + kControlName, back);
             if (!Usable(cancel)) return kMachineControlMismatch;
@@ -979,7 +1014,7 @@ private:
         if (!multipullCloseClicked_) {
             if (snap.draw_sequence <= multipullBaselineSeq_ || !snap.draw_completed)
                 return kMultipullWaitingResults;
-            if (snap.last_result_code != 0 || snap.last_count != config_.expected_count ||
+            if (snap.last_result_code != 0 || snap.last_count != (repeated_ ? config_.expected_repeat_count : config_.expected_count) ||
                 snap.last_draw_machine_id != ExpectedMultipullMachine()) {
                 if (context) {
                     char msg[256]{};
@@ -1010,9 +1045,19 @@ private:
             if (config_.repeat && !repeated_ &&
                 (!Usable(FindControl(machineRoot, L"ModTenResAgainBtn", 4)) || QueryGiftExtensionState() != 1))
                 return kMultipullWaitingResults;
-            const Result frame = CaptureStep(repeated_ ? L"repeat" : L"results", kMultipullWaitingResults);
-            if (frame != kComplete) return frame;
-            if (context) {
+            if (!resultPainted_ || repeated_) {
+                const Result frame = CaptureStep(repeated_ ? L"repeat" : L"results", kMultipullWaitingResults);
+                if (frame != kComplete) return frame;
+                resultPainted_ = true;
+            }
+            if (config_.repeat && !repeated_ && config_.pointer) {
+                auto* again = FindControl(machineRoot, L"ModTenResAgainBtn", 4);
+                auto* close = FindControl(machineRoot, L"ModTenResCloseBtn", 4);
+                const ButtonFrame buttons[] = {{L"hover-close", close}, {L"hover-again", again}};
+                const auto result = InspectButtons(resultFrame_, machineRoot, buttons, kMultipullWaitingResults);
+                if (result != kComplete) return result;
+            }
+            if (context && (repeated_ || !repeatInput_)) {
                 char msg[256]{};
                 sprintf_s(msg, "multipull succeeded seq=%u machine=%u count=%u cost=%u remGP=%u remCoin=%u bonusGP=%u",
                           snap.draw_sequence, snap.last_draw_machine_id, snap.last_count,
@@ -1029,9 +1074,14 @@ private:
             if (config_.repeat && !repeated_) {
                 void* again = FindControl(machineRoot, L"ModTenResAgainBtn", kButtonControlKind);
                 if (!Usable(again)) return kResultControlMismatch;
+                if (config_.pointer) {
+                    if (!config_.pointer(machineRoot, again, repeatInput_ == 1)) return kResultControlMismatch;
+                    if (++repeatInput_ < 3) return kMultipullWaitingResults;
+                } else {
+                    machineCallback_(machine, kButtonEvent, static_cast<uint8_t*>(again) + kControlName, again);
+                }
                 repeated_ = true;
                 multipullBaselineSeq_ = snap.draw_sequence;
-                machineCallback_(machine, kButtonEvent, static_cast<uint8_t*>(again) + kControlName, again);
                 return kMultipullWaitingResults;
             }
             multipullCloseClicked_ = true;
@@ -1298,6 +1348,9 @@ private:
     uint32_t requestSeqBefore_ = 0;
     bool drawAttempted_ = false;
     bool resultCloseAttempted_ = false;
+    unsigned repeatInput_ = 0;
+    unsigned purchaseFrame_ = 0, confirmFrame_ = 0, resultFrame_ = 0;
+    bool purchasePainted_ = false, confirmPainted_ = false, resultPainted_ = false;
     bool multipullArmClicked_ = false;
     bool checkedBack_ = false, repeated_ = false;
     bool multipullConfirmClicked_ = false;

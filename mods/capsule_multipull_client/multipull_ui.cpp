@@ -116,6 +116,9 @@ TextItems ButtonTextItems(void* control) noexcept {
 
 void StyleButtonCaption(const UiBindings& ui, void* button, void* style,
                         std::wstring_view caption) noexcept {
+    // The native renderer uses this flag to match caption index to skin
+    // index. Without it all three captions paint over one another.
+    Write<std::uint8_t>(button, 0x210, 1);
     const auto source = ButtonTextItems(style);
     const auto native = View(caption);
     const auto depth = Read<float>(style,0x150);

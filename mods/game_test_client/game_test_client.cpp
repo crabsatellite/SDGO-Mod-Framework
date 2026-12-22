@@ -880,6 +880,9 @@ bool LoadPlan() {
         capsuleMatrixConfig.expected_count = GetPrivateProfileIntW(L"capsule", L"expected_count", 10, capsuleDrawIni.c_str());
         if(!capsuleMatrixConfig.expected_count || capsuleMatrixConfig.expected_count > 10) return false;
         capsuleMatrixConfig.repeat = !wcscmp(exercise, L"repeat");
+        capsuleMatrixConfig.expected_repeat_count = GetPrivateProfileIntW(
+            L"capsule", L"expected_repeat_count", capsuleMatrixConfig.expected_count, capsuleDrawIni.c_str());
+        if (!capsuleMatrixConfig.expected_repeat_count || capsuleMatrixConfig.expected_repeat_count > 10) return false;
         capsuleMatrixConfig.blocked = !wcscmp(exercise, L"blocked");
         if (captureNativeFrames) capsuleMatrixConfig.capture = &CaptureCapsuleStep;
         capsuleMatrixConfig.mode =
@@ -7388,8 +7391,30 @@ void WrapNativeCaptures() {
     verifyCapsulePointer = observeDisplay && captureNativeFrames &&
         earlyNavigationTarget == LoadingNavigationActions::kCapsule;
     if (!captureNativeFrames && !verifyDisplayPointer) return;
-    if (verifyDisplayPointer || verifyCapsulePointer)
+    const bool inspectButtons = captureNativeFrames && !capsuleMatrixConfig.blocked &&
+        capsuleMatrixConfig.mode >= CapsuleMatrixActions::kMultipullFixed;
+    if (verifyDisplayPointer || verifyCapsulePointer || inspectButtons)
         displayPointerBound = displayPointer.Install(sdgo_test::api, sdgo_test::mod);
+    if (inspectButtons) capsuleMatrixConfig.pointer = [](void* root, void* button, bool down) {
+        if (!displayPointerBound) return false;
+        if (!button) {
+            // Release outside the entire dialog. No purchase or confirm click.
+            if (!displayPointer.MoveToDesignPoint(8,8)) return false;
+            displayPointer.Clear();
+            return true;
+        }
+        const auto* panel = static_cast<const unsigned char*>(root);
+        const auto* ctrl = static_cast<const unsigned char*>(button);
+        if (!panel || *reinterpret_cast<void* const*>(ctrl+0x15C) != root) return false;
+        const auto centre = [&](int axis) {
+            return static_cast<int>(*reinterpret_cast<const float*>(panel+0x148+axis) +
+                                    *reinterpret_cast<const float*>(ctrl+0x148+axis)) +
+                   *reinterpret_cast<const int*>(ctrl+0x154+axis)/2;
+        };
+        if (!displayPointer.MoveToDesignPoint(centre(0),centre(4))) return false;
+        displayPointer.SetLeftButton(down);
+        return true;
+    };
     capturedOriginalCases.assign(provider.cases,provider.cases+provider.count);
     capturedCases=capturedOriginalCases;
     // Login/bootstrap can finish before the native renderer starts presenting.

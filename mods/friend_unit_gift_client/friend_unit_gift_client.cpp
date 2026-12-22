@@ -3294,6 +3294,12 @@ int __cdecl SdgoFriendUnitGiftClientExtensionSendV1(
 }
 
 extern "C" __declspec(dllexport)
+int __cdecl SdgoFriendUnitGiftClientUnitSyncStateV1(std::uint64_t unit_uid) {
+    if (!g_native_ready || GetCurrentThreadId() != g_ui_thread) return -1;
+    return g_inventory_sync.DetailState(unit_uid);
+}
+
+extern "C" __declspec(dllexport)
 int __cdecl SdgoFriendUnitGiftClientQueueUnitSyncV1(std::uint64_t unit_uid) {
     __try {
         if (!unit_uid || !g_native_ready) return 0;

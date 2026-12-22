@@ -84,10 +84,12 @@ int main(){
  Check(deletions==1 && !sync.HasFull(old_uid) && sync.last_removed()==old_uid,"confirmed removal is read back from the native cache");
  Check(sync.QueueDetail(new_uid) && sync.QueueDetail(new_uid),"duplicate read request coalesces");sync.Tick(2);
  Check(sends==1 && requested==new_uid && sync.Busy() && sync.last_added()==0,"sending a detail query does not fabricate an accepted unit");
+ Check(sync.DetailState(new_uid)==0 && sync.DetailState(0)<0, "queued detail cannot start the next batch");
  Unit(5,new_uid,false);sync.Tick(3);
  Check(sync.Busy() && sends==1,"brief-only presence cannot prove full native data");
  Put<std::uint64_t>(full[4].data(),8,new_uid+1);sync.Tick(4);Check(sync.Busy(),"wrong full UID cannot satisfy synchronization");
  Unit(5,new_uid);sync.Tick(5);Check(!sync.Busy() && sync.last_added()==new_uid && changes>=2,"real full data completes the queued read");
+ Check(sync.DetailState(new_uid)==1, "full hangar record releases the next batch");
  sync.SetSession(2);Put<std::uint8_t>(info.data(),0x20,0);const auto before=gets;
  sync.QueueRemoval(new_uid);sync.Tick(10);Check(gets==before && deletions==1,"initializing inventory is never scanned or deleted");
  sync.SetSession(3);Put<std::uint8_t>(info.data(),0x20,1);Put<std::uint32_t>(info.data(),4,0);
@@ -96,8 +98,25 @@ int main(){
  Check(sync.last_removed()==0 && deletions==1,"session changes discard old actor work");
  send_ok=false;sync.QueueDetail(new_uid+100);sync.Tick(20);sync.Tick(21);sync.Tick(22);
  Check(sync.error()==NativeInventorySync::Error::send_failed && sends==4 && deletions==1,"only bounded read-only attempts repeat");
+ Check(sync.DetailState(new_uid+100)<0, "failed read cannot advertise a completed batch");
  sync.Tick(23);Check(sends==4,"failed synchronization pauses until explicit retry");
  send_ok=true;sync.Retry();sync.Tick(24);Check(sends==5,"explicit retry sends one read, never a gift mutation");
  Unit(6,new_uid+100);sync.Tick(25);Check(!sync.Busy() && sync.error()==NativeInventorySync::Error::none,"retry completes from native data");
+ // Repeated capsule purchases must wait for every native record in their own batch.
+ sync.SetSession(5);
+ for (unsigned i = 0; i < 10; ++i)
+     Check(sync.QueueDetail(2000 + i), "queue an entire batch");
+ for (unsigned i = 0; i < 10; ++i) {
+     sync.Tick(100 + i * 2);
+     Check(sync.DetailState(2009) == 0, "last batch reward is still pending");
+     Unit(11 + i, 2000 + i);
+     sync.Tick(101 + i * 2);
+     Check(sync.DetailState(2000 + i) == 1, "only the matching native record completes a detail");
+ }
+ Check(!sync.Busy() && sync.DetailState(2009) == 1, "the next batch may now start");
+ Check(sync.QueueDetail(4000) && sync.DetailState(2009) == 1,
+       "unrelated work cannot make a completed batch busy again");
+ sync.SetSession(6);
+ Check(sync.DetailState(4000) < 0, "a session reset never completes a pending reward");
  std::puts("NATIVE INVENTORY SYNC CONTRACTS PASSED");
 }

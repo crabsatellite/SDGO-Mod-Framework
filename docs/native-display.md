@@ -50,15 +50,15 @@ Enable Native borderless display in Manager, choose **高画质光影** under **
 | **`战斗画面多重采样抗锯齿（MSAA）`** | `off`, `2x`, `4x` | `off` | Offscreen D3D9 MSAA (`2×` / `4×`) resolved before post-process bloom and `Present` |
 
 - **How resolutions behave:**
-  - `desktop`: fills your startup monitor at its native pixel resolution during battle.
+  - `desktop`: fills the startup monitor. Beyond 3840×2160, the renderer fits the monitor aspect ratio within that limit while the window still fills the screen.
   - Smaller fixed preset (e.g., `1080p` on a `1440p` monitor): opens a centered borderless window at that exact pixel size.
   - Larger fixed preset (supersampling): renders at the larger size and scales the image to fit your monitor while keeping the aspect ratio. For example, selecting `2160p` on a `1440p` monitor renders a `3840×2160` battle frame first and fits it onto your `1440p` screen.
 - **How battle HUD scaling behaves:**
-  - `auto` uses `150%` at `2160p` for fixed battle HUD elements (status bar, minimap, weapon bar, reticle and their text), and keeps the original size at `1440p` or lower.
+  - `auto` sizes battle HUD elements and respawn prompts according to the render dimensions.
   - Choose `125%` or `150%` to force a fixed HUD scale, or `off` to keep native HUD sizing.
-- **Login & lobby:** Login and lobby screens stay on the centered 4:3 canvas, with mouse input mapped to the active canvas. Higher battle resolutions use more video memory and GPU time.
+- **Login & lobby:** Menus fill the window horizontally and vertically. Pointer input follows the same mapping. This stretches legacy menus horizontally on widescreen monitors. Higher battle resolutions use more video memory and GPU time.
 
-The borderless window keeps its size from login through the return to the room. Legacy menus retain their 4:3 aspect ratio with centered pointer mapping. The result unit uses a separate 3D viewport.
+The borderless window keeps its size from login through the return to the room. The result unit uses a separate 3D viewport.
 
 ## Local HD image previews
 

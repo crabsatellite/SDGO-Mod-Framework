@@ -1,3 +1,4 @@
+#include "display_layout.h"
 #include <windows.h>
 #include <windowsx.h>
 #include <commctrl.h>
@@ -32,12 +33,11 @@ bool menuCanvas = true;
 constexpr int menuWidth = 1024;
 constexpr int menuHeight = 768;
 
-struct Size { int width, height; };
+using Size = native_display::Extent;
 Size preset{};
 Size battleRender{};
 RECT bounds{};
 RECT displayBounds{};
-RECT menuViewport{};
 int Width(const RECT& rect) { return rect.right - rect.left; }
 int Height(const RECT& rect) { return rect.bottom - rect.top; }
 int RenderWidth() { return menuCanvas ? menuWidth : battleRender.width; }
@@ -69,19 +69,31 @@ __declspec(naked) void ConfigSite() {
 }
 
 bool SelectBounds(HWND window) {
-    MONITORINFO info{};
+    MONITORINFOEXW info{};
     info.cbSize = sizeof(info);
     const HMONITOR monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
     if (!monitor || !GetMonitorInfoW(monitor, &info)) return false;
     const RECT area = info.rcMonitor;
     const Size desktop{Width(area), Height(area)};
-    if (desktop.width < menuWidth || desktop.height < menuHeight) return false;
-    battleRender = preset.width ? preset : desktop;
-    if (battleRender.width > 3840 || battleRender.height > 2160) return false;
-    const bool fits = battleRender.width <= desktop.width && battleRender.height <= desktop.height;
-    displayBounds = Centered(area, fits ? battleRender : Fit(area, battleRender));
-    const RECT target{0, 0, battleRender.width, battleRender.height};
-    menuViewport = Centered(target, Fit(target, {menuWidth, menuHeight}));
+    if (desktop.width <= 0 || desktop.height <= 0) return false;
+    if (preset.width) {
+        battleRender = preset;
+        const bool fits = preset.width <= desktop.width && preset.height <= desktop.height;
+        displayBounds = Centered(area, fits ? preset : Fit(area, preset));
+    } else {
+        // Keep the whole monitor even when the render target must be capped.
+        displayBounds = area;
+        // A DPI-virtualized window can report logical desktop dimensions.
+        // The renderer uses display pixels. Window placement and input keep
+        // using the coordinates Windows returned for this client.
+        DEVMODEW mode{};
+        mode.dmSize = sizeof(mode);
+        const bool havePixels = EnumDisplaySettingsW(info.szDevice, ENUM_CURRENT_SETTINGS, &mode)
+            && mode.dmPelsWidth && mode.dmPelsHeight;
+        battleRender = havePixels
+            ? native_display::DesktopTarget(static_cast<int>(mode.dmPelsWidth), static_cast<int>(mode.dmPelsHeight))
+            : native_display::DesktopTarget(desktop.width, desktop.height);
+    }
     return !IsRectEmpty(&displayBounds);
 }
 
@@ -89,7 +101,6 @@ void SelectCanvas(bool menu) {
     menuCanvas = menu;
     // Keep one physical target. Only the layout and its pointer mapping change.
     bounds = displayBounds;
-    native_display::SetMenuViewport(menu ? &menuViewport : nullptr);
     native_display::SetSpriteCanvas(battleRender.width, battleRender.height, !menu);
 }
 
@@ -104,16 +115,9 @@ void __stdcall MapRenderPoint(HWND window, POINT* point) {
     RECT client{};
     if (GetClientRect(window, &client) && client.right > 0 && client.bottom > 0) {
         const int width = RenderWidth(), height = RenderHeight();
-        if (menuCanvas) {
-            // Map through the physical back buffer first. Points in the bars
-            // remain outside the canvas, including just left of the origin.
-            point->x = CanvasCoordinate(CanvasCoordinate(point->x, battleRender.width, client.right) -
-                menuViewport.left, width, Width(menuViewport));
-            point->y = CanvasCoordinate(CanvasCoordinate(point->y, battleRender.height, client.bottom) -
-                menuViewport.top, height, Height(menuViewport));
-        } else {
-            point->x = CanvasCoordinate(point->x, width, client.right);
-            point->y = CanvasCoordinate(point->y, height, client.bottom);
+        point->x = CanvasCoordinate(point->x, width, client.right);
+        point->y = CanvasCoordinate(point->y, height, client.bottom);
+        if (!menuCanvas) {
             const float scale = native_display::ResultScale();
             if (scale > 1) {
                 point->x = width / 2 + static_cast<LONG>((point->x - width / 2) / scale);

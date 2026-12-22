@@ -71,7 +71,7 @@
 | [好友机体赠送（可选）](docs/friend-unit-gift.zh-CN.md) <!-- catalog: `friend_unit_gift_client`、`friend_unit_gift_server` --> | 右键在线或离线好友并在机体管理中选机赠送，对方可在保管库接收或退还；默认关闭，需由服主开启 |
 | [机体外观](docs/unit-appearance.zh-CN.md) <!-- catalog: `unit_appearance_client`、`unit_appearance_server` --> | 涂装支持原生色卡与 RGB 模式，纹章页可编辑最多 20 层贴花（支持拐角贴合、磨损、排序与可配置消耗），并同步到房间和战斗 |
 | [收藏扭蛋](docs/collection-capsule.zh-CN.md) <!-- catalog: `collection_capsule` --> | 优先补图鉴的活动机台；服主可设除外名单，图鉴获取说明随实际奖池自动更新；价格和次数可配置，默认每周 15 次 |
-| [扭蛋连抽](docs/capsule-multipull.zh-CN.md) <!-- catalog: `capsule_multipull_client`、`capsule_multipull_server` --> | 按余额和收藏剩余次数显示可抽数量，确认总价后一次抽 1–10 次，逐张查看奖励和去向，连抽按钮沿用原生购买按钮的悬停样式。 |
+| [扭蛋连抽](docs/capsule-multipull.zh-CN.md) <!-- catalog: `capsule_multipull_client`、`capsule_multipull_server` --> | 按余额和收藏剩余次数显示可抽数量，确认总价后一次抽 1–10 次，逐张查看奖励和去向，同步机体后可再抽，按钮文字随原生悬停和按下状态变化。 |
 | [任务领取与礼物盒](docs/quest-gifts.zh-CN.md) <!-- catalog: `quest_gifts_client`、`quest_gifts_server` --> | 服主按任务选择原生领取或系统礼物邮件，核对已寄出数量，保留原有任务进度规则 |
 | [可重复使用机师装备](docs/pilot-equipment.zh-CN.md) <!-- catalog: `pilot_equipment_client`、`pilot_equipment_server` --> | 在游戏内机体详情页为任意已持有机体自由装配或调换服主配置的机师技能，对局结算自动保留且拆机不丢机师，触发觉醒时同步播放语音与 HUD 切入立绘 |
 | [战斗贡献奖励](docs/battle-rewards.zh-CN.md) <!-- catalog: `battle_rewards` --> | 按贡献发放 GB/MB，可配置人数倍率与按账号去重的聚会奖励 |
@@ -88,7 +88,7 @@
 | 功能 | 简介 |
 |---|---|
 | [FPS 上限](docs/fps-limit.zh-CN.md) <!-- catalog: `fps_limit` --> | 提高渲染帧率上限，保留原生游戏速度 |
-| [原生无边框显示](docs/native-display.zh-CN.md) <!-- catalog: `native_display` --> | 固定无边框窗口、等比菜单、宽屏战斗和胜利演出、昼夜光影、场景投影、远景雾、雨天倒影与环境音效、可选 2×/4× 离屏 MSAA 抗锯齿、独立 HUD 缩放与自定义本地界面贴图 |
+| [原生无边框显示](docs/native-display.zh-CN.md) <!-- catalog: `native_display` --> | 按显示器适配无边框窗口、铺满菜单、宽屏战斗和胜利演出、昼夜光影、场景投影、远景雾、雨天倒影与环境音效、可选 2×/4× 离屏 MSAA 抗锯齿、独立 HUD 缩放与自定义本地界面贴图 |
 | [战斗飘血真实伤害数值](docs/damage-numbers.zh-CN.md) <!-- catalog: `damage_numbers` --> | 在战斗中实时读取机体真实血量扣除并弹出上浮飘血伤害数值（高额金字突出，可选自伤、友军受击与回血显示） |
 | [战斗三维运动残影特效](docs/motion-echo.zh-CN.md) <!-- catalog: `motion_echo` --> | 在 Trans-Am、MEPE、超级模式、光之翼与仅己方可见隐身状态下抓取即时 3D 动作网格与矩阵绘制渐变运动残影 |
 | [机库管理](docs/hangar-manager.zh-CN.md) <!-- catalog: `hangar_manager` --> | 整理机库、预览并兑换重复机体（支持导入机体，同步进度与缺页补查），并在服主面板批量清理重复／已有机体设计图返还 GB |

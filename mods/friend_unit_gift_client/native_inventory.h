@@ -53,6 +53,15 @@ public:
         details_[count_++] = uid;
         return true;
     }
+    // A carrier reply completes before its individual native detail reads.
+    // Query only the requested instance, without waiting for unrelated work.
+    int DetailState(std::uint64_t uid) const noexcept {
+        if (!session_ || !uid) return -1;
+        for (std::size_t i = read_; i < count_; ++i) {
+            if (details_[i] == uid) return error_ == Error::none ? 0 : -1;
+        }
+        return HasFull(uid) ? 1 : -1;
+    }
     bool Busy() const noexcept { return removal_ || read_ < count_; }
     Error error() const noexcept { return error_; }
     std::uint64_t last_added() const noexcept { return last_added_; }

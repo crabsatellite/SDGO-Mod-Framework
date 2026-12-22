@@ -26,6 +26,22 @@ def _base_plan(**overrides):
 
 
 class CapsuleMatrixTests(unittest.TestCase):
+    def test_repeat_count_is_checked_independently_when_the_quota_runs_out(self):
+        base = dict(schema=1, machine_id=10, mode='multipull_activity',
+                    expected_price=100, exercise='repeat', expected_count=10)
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / 'capsule.ini'
+            for count in (1, 3, 5, 10):
+                value = dict(base, expected_repeat_count=count)
+                target.write_bytes(capsule_matrices.encoded(value))
+                self.assertEqual(capsule_matrices.parse_ini(target), value)
+                self.assertNotEqual(capsule_matrices.digest(value), capsule_matrices.digest(base))
+        for bad in (0, 11, True, -1, '5'):
+            with self.assertRaises(ValueError):
+                capsule_matrices.validate(dict(base, expected_repeat_count=bad), _base_plan())
+        with self.assertRaises(ValueError):
+            capsule_matrices.validate(dict(base, exercise='preview', expected_repeat_count=3), _base_plan())
+
     def test_short_batches_and_optional_ui_exercises_remain_sealed(self):
         base = dict(schema=1, machine_id=10, mode='multipull_activity', expected_price=100)
         with tempfile.TemporaryDirectory() as tmp:

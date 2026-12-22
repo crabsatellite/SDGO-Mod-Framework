@@ -20,7 +20,7 @@ MODES = (
     'multipull_activity',
 )
 COIN_MODES = ('coin', 'multipull_coin')
-ALLOWED_KEYS = frozenset({'schema', 'mode', 'machine_id', 'coin_machine_id', 'expected_price', 'exercise', 'expected_count'})
+ALLOWED_KEYS = frozenset({'schema', 'mode', 'machine_id', 'coin_machine_id', 'expected_price', 'exercise', 'expected_count', 'expected_repeat_count'})
 FORBIDDEN_PLAN_KEYS = (
     'collection_draw',
     'bootstrap_only',
@@ -84,6 +84,11 @@ def _canonical_spec(value: dict) -> dict:
         if not mode.startswith('multipull_') or type(value['expected_count']) is not int or not 1 <= value['expected_count'] <= 10:
             raise ValueError('expected_count requires a multipull of 1 to 10')
         result['expected_count'] = value['expected_count']
+    if 'expected_repeat_count' in value:
+        count = value['expected_repeat_count']
+        if result.get('exercise') != 'repeat' or type(count) is not int or not 1 <= count <= 10:
+            raise ValueError('expected_repeat_count requires a repeat of 1 to 10')
+        result['expected_repeat_count'] = count
     result['expected_price'] = expected_price
     return result
 
@@ -120,6 +125,8 @@ def encoded(value: dict) -> bytes:
     ]
     if 'expected_count' in canonical:
         lines.insert(-1, 'expected_count=' + str(canonical['expected_count']))
+    if 'expected_repeat_count' in canonical:
+        lines.insert(-1, 'expected_repeat_count=' + str(canonical['expected_repeat_count']))
     if 'exercise' in canonical:
         lines.insert(-1, 'exercise=' + canonical['exercise'])
     return '\n'.join(lines).encode('utf-8')
@@ -194,6 +201,8 @@ def parse_ini(path: Path) -> dict:
     expected_keys = {'schema', 'mode', 'machine_id', 'coin_machine_id', 'expected_price'}
     if 'expected_count' in sec:
         expected_keys.add('expected_count')
+    if 'expected_repeat_count' in sec:
+        expected_keys.add('expected_repeat_count')
     if 'exercise' in sec:
         expected_keys.add('exercise')
     if set(sec) != expected_keys:
@@ -206,6 +215,8 @@ def parse_ini(path: Path) -> dict:
     }
     if 'expected_count' in sec:
         raw['expected_count'] = int(sec['expected_count'])
+    if 'expected_repeat_count' in sec:
+        raw['expected_repeat_count'] = int(sec['expected_repeat_count'])
     if 'exercise' in sec:
         raw['exercise'] = sec['exercise']
     coin_id = int(sec['coin_machine_id'])

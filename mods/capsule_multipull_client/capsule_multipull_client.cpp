@@ -53,6 +53,10 @@ UiCallbackFn g_original_machine_callback = nullptr;
 ClientExtensionStateFn g_ext_state = nullptr;
 ClientExtensionSendFn g_ext_send = nullptr;
 ClientQueueUnitSyncFn g_queue_unit_sync = nullptr;
+sdgo::friend_unit_gift::ClientUnitSyncStateFn g_unit_sync_state = nullptr;
+std::array<std::uint64_t, kMaxPullCount> g_reward_sync{};
+ULONGLONG g_reward_progress = 0;
+bool g_reward_sync_failed = false;
 ClientRegisterExtensionTickFn g_register_tick = nullptr;
 
 bool g_enabled = true;
@@ -382,11 +386,17 @@ void __cdecl OnDrawReply(
     }
 
     ApplyWalletUpdates(reply);
+    g_reward_sync.fill(0);
+    g_reward_sync_failed = false;
+    g_reward_progress = GetTickCount64();
     if (g_queue_unit_sync) {
         for (std::uint8_t i = 0; i < reply.count; ++i) {
             if (reply.items[i].delivery_kind == DeliveryKind::hangar &&
                 reply.items[i].serial != 0) {
-                g_queue_unit_sync(reply.items[i].serial);
+                if (g_queue_unit_sync(reply.items[i].serial))
+                    g_reward_sync[i] = reply.items[i].serial;
+                else
+                    g_reward_sync_failed = true;
             }
         }
     }
@@ -400,7 +410,9 @@ void __cdecl OnDrawReply(
     if (!shown) {
         Log(SDGO_LOG_WARN, "multipull results panel failed to show for machine=%u", reply.machine_id);
     }
-    if (!nextCount) g_results_ui.SetStatusBanner(std::wstring(BlockReason(g_last_draw_target)) + L"，无法继续连抽");
+    if (g_reward_sync_failed)
+        g_results_ui.SetStatusBanner(L"抽取已结算，请关闭并重新登录核对机库");
+    else if (!nextCount) g_results_ui.SetStatusBanner(std::wstring(BlockReason(g_last_draw_target)) + L"，无法继续连抽");
 
     Log(SDGO_LOG_INFO,
         "multipull success: kind=%u machine=%u count=%u total_cost=%u gp=%u coin=%u",
@@ -669,10 +681,33 @@ std::uint32_t __stdcall MachineCallbackHook(
     return g_original_machine_callback(dialog, event, name_ptr, control);
 }
 
+bool RewardsReady() {
+    // Never send another paid request to recover a missing detail response.
+    // Keep Close usable, even if the inventory is no longer available.
+    for (auto& uid : g_reward_sync) {
+        if (!uid) continue;
+        const int state = g_unit_sync_state(uid);
+        if (state <= 0) {
+            if (state < 0 || GetTickCount64() - g_reward_progress >= 35000) {
+                g_reward_sync_failed = true;
+                Log(SDGO_LOG_WARN, "multipull settled but the native hangar detail is unavailable");
+            }
+            return false;
+        }
+        uid = 0;
+        g_reward_progress = GetTickCount64();
+    }
+    return true;
+}
+
 void __cdecl OnCarrierTick(void*) {
     ProbeCapabilityIfNeeded();
-    if (!g_draw_busy && g_results_ui.Visible())
-        g_results_ui.SetReady(g_ext_state && g_ext_state() == 1 && !IsNativeCapsuleBusy(g_local_player));
+    if (!g_draw_busy && g_results_ui.Visible() && !g_reward_sync_failed) {
+        const bool ready = RewardsReady();
+        g_results_ui.SetReady(ready && g_ext_state && g_ext_state() == 1 && !IsNativeCapsuleBusy(g_local_player));
+        if (g_reward_sync_failed)
+            g_results_ui.SetStatusBanner(L"抽取已结算，请关闭并重新登录核对机库");
+    }
     if (g_ext_state && g_ext_state() == 0) {
         g_quota_machine = g_probing_machine = 0;
         g_quota_ready = false;
@@ -696,10 +731,12 @@ bool BindGiftCarrierExports() noexcept {
         GetProcAddress(gift, SDGO_FRIEND_UNIT_GIFT_CLIENT_EXTENSION_SEND_EXPORT));
     g_queue_unit_sync = reinterpret_cast<ClientQueueUnitSyncFn>(
         GetProcAddress(gift, SDGO_FRIEND_UNIT_GIFT_CLIENT_QUEUE_UNIT_SYNC_EXPORT));
+    g_unit_sync_state = reinterpret_cast<sdgo::friend_unit_gift::ClientUnitSyncStateFn>(
+        GetProcAddress(gift, SDGO_FRIEND_UNIT_GIFT_CLIENT_UNIT_SYNC_STATE_EXPORT));
     g_register_tick = reinterpret_cast<ClientRegisterExtensionTickFn>(
         GetProcAddress(gift, SDGO_FRIEND_UNIT_GIFT_CLIENT_REGISTER_EXTENSION_TICK_EXPORT));
     return g_ext_state != nullptr && g_ext_send != nullptr &&
-           g_queue_unit_sync != nullptr && g_register_tick != nullptr;
+           g_queue_unit_sync != nullptr && g_unit_sync_state != nullptr && g_register_tick != nullptr;
 }
 
 } // namespace
@@ -754,7 +791,7 @@ SDGO_MOD_ENTRY {
     }
     if (!BindGiftCarrierExports()) {
         Log(SDGO_LOG_ERROR,
-            "friend_unit_gift_client.dll >= 0.1.16 is required for multipull carrier transport");
+            "friend_unit_gift_client.dll >= 0.1.17 is required for multipull carrier transport");
         return 0;
     }
     g_local_player = reinterpret_cast<LocalPlayerFn>(api->Symbol(mod, "capsule_multipull.local_player"));
