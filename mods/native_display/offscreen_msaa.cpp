@@ -137,9 +137,9 @@ void __fastcall HookRelease(void* renderer, void*) {
 
 void __stdcall HandlePresentSite(void* renderer) {
     const DWORD lastError = GetLastError();
+    if (frameEvents.finish) frameEvents.finish();
     if (auto* device = ReadDeviceFromRenderer(renderer)) {
         Msaa().ResolveAndRestore(device);
-        if (frameEvents.finish) frameEvents.finish();
         MaskOutsidePage(device, ReadBackBufferFromRenderer(renderer));
     }
     SetLastError(lastError);

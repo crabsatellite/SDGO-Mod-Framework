@@ -524,11 +524,21 @@ if(BUILD_TESTING)
         login_recovery_policy_test login_recovery_client_dll_test sdgo_core d3d9_shim game_test_client sdgo_catalog)
 endif()
 sdgo_add_mod(fps_limit DESCRIPTION "native config.xml FPS cap" SOURCES mods/fps_limit/fps_limit.cpp)
-add_library(shader_pack_engine STATIC mods/native_display/lighting/pack.cpp mods/native_display/lighting/pipeline.cpp)
-target_link_libraries(shader_pack_engine PUBLIC sdgo_api d3d9 ole32 windowscodecs)
+add_library(shader_pack_engine STATIC mods/native_display/lighting/ambience.cpp mods/native_display/lighting/world.cpp mods/native_display/lighting/pack.cpp mods/native_display/lighting/pipeline.cpp)
+target_link_libraries(shader_pack_engine PUBLIC sdgo_api d3d9 ole32 windowscodecs winmm)
 target_include_directories(shader_pack_engine PUBLIC mods/native_display/lighting)
 sdgo_strict(shader_pack_engine)
 if(BUILD_TESTING)
+    add_executable(world_pass_test tests/world_pass_test.cpp)
+    target_link_libraries(world_pass_test PRIVATE shader_pack_engine)
+    sdgo_strict(world_pass_test)
+    set_target_properties(world_pass_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-renderer")
+    add_test(NAME world_pass_test COMMAND world_pass_test "${CMAKE_CURRENT_SOURCE_DIR}/mods/native_display/packs/cinematic-high")
+    add_executable(weather_audio_test tests/weather_audio_test.cpp)
+    target_link_libraries(weather_audio_test PRIVATE shader_pack_engine)
+    sdgo_strict(weather_audio_test)
+    set_target_properties(weather_audio_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-renderer")
+    add_test(NAME weather_audio_test COMMAND weather_audio_test)
     add_executable(shader_pack_test tests/shader_pack_test.cpp)
     target_link_libraries(shader_pack_test PRIVATE shader_pack_engine)
     sdgo_strict(shader_pack_test)
@@ -548,6 +558,9 @@ sdgo_add_mod(native_display DESCRIPTION "native borderless display and render si
              FILES symbols.fragment.ini
                    packs/cinematic-high/bloom.hlsl
                    packs/cinematic-high/detail.hlsl
+                   packs/cinematic-high/geometry.hlsl
+                   packs/cinematic-high/relight.hlsl
+                   packs/cinematic-high/water.hlsl
                    packs/cinematic-high/grade.hlsl
                    packs/cinematic-high/occlusion.hlsl
                    packs/cinematic-high/pack.ini

@@ -339,6 +339,9 @@ class Workspace:
             from .runtime_state import mod_state
             enabled=next(n for n in after if n['host']==host_id and n['id']==mod_id)['enabled']
             runtime=mod_state(host,mod_id,enabled)
+            if mod_id == 'native_display' and enabled and 'lighting' in values:
+                from .lighting_cache import prepare
+                prepare(Path(host['path']))
             hot=bool(values)and all(fields[k].get('activation')=='hot_reload'for k in values)
             return {**self.details(host_id, mod_id, internal=internal), 'saved': True, 'activation':'hot_reload'if hot else'restart_required','runtime':runtime}
 
@@ -366,6 +369,9 @@ class Workspace:
             except OSError:
                 storage.atomic(manifest, mod_raw)
                 raise
+            if mod_id == 'native_display' and enabled:
+                from .lighting_cache import prepare
+                prepare(Path(host['path']))
         return {**self.public(), 'saved': True, 'activation': 'restart_required'}
 
     def category(self,host_id,key,enabled,expected):

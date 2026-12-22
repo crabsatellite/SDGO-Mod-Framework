@@ -7,9 +7,9 @@
   "hosts": [
     "client"
   ],
-  "description": "登录、大厅、战斗和结算共用同一无边框窗口。可选择渲染分辨率、HUD 大小与可选 2×/4× 离屏 MSAA 抗锯齿；画面可等比适配窗口，也可在本地应用匹配游戏图集的 PNG。 可开启战斗光影，跟随场景变化或指定时段和天气。",
+  "description": "登录、大厅、战斗和结算共用同一无边框窗口。可选择渲染分辨率、HUD 大小与可选 2×/4× 离屏 MSAA 抗锯齿；画面可等比适配窗口，也可在本地应用匹配游戏图集的 PNG。战斗光影可随地图变化，也可以指定昼夜、天气和雨声、风声、水声的音量。",
   "presentation": "configurable",
-  "mechanism": "复用客户端渲染和输入映射。战斗 HUD 独立缩放，可选 2×/4× 离屏 D3D9 MSAA 抗锯齿并在后处理和呈现前通过 StretchRect 解析，设备 Reset/Release 前自动释放；本地图集保留原版裁剪范围、布局和点击区域。 在战斗三维场景内合成天空、光源与空气透视，在界面绘制前完成光照。",
+  "mechanism": "复用客户端渲染和输入映射。战斗 HUD 独立缩放，可选 2×/4× 离屏 D3D9 MSAA 抗锯齿并在后处理和呈现前通过 StretchRect 解析，设备 Reset/Release 前自动释放；本地图集保留原版裁剪范围、布局和点击区域。战斗时根据场景几何、材质和灯光绘制天空、阴影、倒影与降水，在 HUD 前完成合成。环境声跟随游戏音效音量。",
   "settings": [
     {
       "id": "resolution",
@@ -155,6 +155,19 @@
       "label": "光影强度（%）",
       "type": "integer",
       "default": 100,
+      "minimum": 0,
+      "maximum": 100,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    },
+    {
+      "id": "environment_volume",
+      "key": "EnvironmentVolume",
+      "label": "环境音量（跟随游戏音效音量，0 为静音）",
+      "type": "integer",
+      "default": 60,
       "minimum": 0,
       "maximum": 100,
       "file": "mod.ini",

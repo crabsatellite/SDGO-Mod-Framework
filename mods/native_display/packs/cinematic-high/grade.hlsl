@@ -1,3 +1,4 @@
+sampler2D Scene : register(s1);
 sampler2D Input : register(s0);
 sampler2D Depth : register(s2);
 sampler2D Glow : register(s3);
@@ -17,113 +18,131 @@ float4 Key : register(c15);
 float4 Manual : register(c30);
 float4 Lamps[14] : register(c16); // alternating view centre / inverse radius and linear RGB
 
-// Only forced precipitation uses this extra field. Maps with their own ZFX
-// keep the game's particles. Slice depths allow nearby armor to mask flakes.
+sampler2D Shelter:register(s15);
+row_major float4x4 ViewToRoof:register(c85);
+float4 Precipitation:register(c89);
+float exposed(float3 eyePosition) {
+    if(Precipitation.x<.5)return 1;
+    float3 q=mul(float4(eyePosition,1),ViewToRoof).xyz;
+    float2 st=.5+.5*float2(q.x,-q.y);
+    float r=tex2Dlod(Shelter,float4(st,0,0)).r;
+    float fade=smoothstep(.86,.98,max(abs(q.x),abs(q.y)));
+    return lerp(1-smoothstep(.00046,.00125,q.z-r),1,fade);
+}
+float4 Camera:register(c31);
+// Intersect the sightline with a moving lattice of vertical or horizontal
+// planes. Dominant-axis selection gives world parallax even looking down.
 float precip(float2 uv, float z, float snow) {
-    float2 xy=(uv-.5)*float2(Frame.w,1);
-    float2 wind=float2(.15+snow*.3,1);
+    float3 local=float3((uv.x*2-1)*Projection.z,(1-uv.y*2)*Projection.w,1);
+    float3 ray=Forward.xyz+Right.xyz*local.x+Up.xyz*local.y;
+    float3 axis=abs(ray);
+    float3 a=axis.x>axis.z ? float3(1,0,0) : float3(0,0,1);
+    if(axis.y>max(axis.x,axis.z))a=float3(0,1,0);
+    float3 velocity=lerp(float3(77,-688,34),float3(19,-65,9),snow);
+    float3 eye=Camera.xyz-velocity*Frame.x;
+    float stepD=111;
+    float side=dot(a,ray);
+    float first=frac(-sign(side)*dot(a,eye)/stepD);
     float sum=0;
-    float3 ray=normalize(Forward.xyz+Right.xyz*(2*xy.x*Projection.z/Frame.w)-Up.xyz*(2*xy.y*Projection.w));
-    float2 at=float2(atan2(ray.x,ray.z),-asin(clamp(ray.y,-1.,1.)));
-    [loop] for(int i=0;i<4;i++) {
-        float dist=92.+i*145.;
-        float2 q=at*(24.+i*15.)-wind*Frame.x*(snow>.5?1.1+i*.49:19.+i*3.);
-        q.x-=q.y*wind.x;
-        if(snow>.5) q.x+=sin(q.y*.13+Frame.x*.8)*.34;
+    [loop] for(int i=0;i<7;i++) {
+        float dist=(first+i)*stepD/abs(side);
+        if(dist>=z)break;
+        float3 dropPos=eye+ray*dist;
+        float2 q=float2(a.x>.5?dropPos.z:dropPos.x,a.y>.5?dropPos.z:dropPos.y)/float2(27,lerp(57,27,snow));
+        if(snow>.5) q.x+=sin(q.y*.19+Frame.x*1.12)*.3;
         float2 cell=floor(q);
         float2 seed=frac(sin(float2(dot(cell,float2(73.7,311.1)),dot(cell,float2(107.4,53.6))))*9342.2);
-        float2 delta=frac(q)-.15-.70*seed;
-        delta.y*=lerp(.12,1,snow);
-        float size=lerp(.037,.072,snow)*(1-.09*i);
+        float2 delta=frac(q)-.18-.64*seed;
+        delta.y*=lerp(.143,1,max(a.y,snow));
+        float size=lerp(.021,.057,snow)+.000013*dist;
         float value=saturate(1-length(delta)/size);
-        sum+=value*step(.71,seed.y)*smoothstep(dist*.73,dist,z);
+        float fade=smoothstep(44,133,dist)*(1-smoothstep(475,737,dist));
+        sum+=value*step(.59,seed.y)*fade*exposed(local*dist);
     }
     return sum;
 }
-float4 main(float2 uv:TEXCOORD0):COLOR0 {
-    float4 original=tex2D(Input,uv);
-    float3 color=pow(max(original.rgb,0),2.2);
-    float night=step(3.5,Climate.x)*(1-Climate.z);
-    float dawn=1-step(1.5,Climate.x);
-    float dusk=1-step(.5,abs(Climate.x-3));
-    float storm=saturate((Climate.w-.12)*1.8);
-    float3 skyLight=lerp(float3(.84,.96,1.14),float3(.63,.88,1.43),night);
-    float3 direct=lerp(float3(1.08,1,.91),float3(1.62,.83,.47),dusk);
-    direct=lerp(direct,float3(1.39,.93,.79),dawn);
-    direct=lerp(direct,float3(.83,1,1.39),night);
+float4 Conditions:register(c37);
+sampler2D Exposure:register(s10);
+sampler2D History:register(s11);
+row_major float4x4 PrevClip:register(c80);
+float4 Temporal:register(c84);
+
+float luminance(float3 c){return dot(c,float3(.2126,.7152,.0722));}
+float4 Meter(float2 uv:TEXCOORD0):COLOR0 {
+    // Weighted log average. A muzzle flash should not black out the world.
+    float sum=0,weight=0;
+    [loop] for(int i=0;i<80;i++) {
+        float2 st=(float2(i%10,i/10)+.5)/float2(10,8);
+        float4 x=tex2Dlod(Input,float4(st,0,0));
+        float w=(.32+.68*step(.01,x.a))*(1-.96*length(st-.5));
+        sum+=w*log2(clamp(luminance(x.rgb),.004,1.5));weight+=w;
+    }
+    float night=step(3.5,Climate.x);
+    float target=clamp(pow(.146/exp2(sum/weight),.56),.6,lerp(1.72,1.41,night));
+    target=lerp(target,1.18,Climate.z*.72);
+    float old=tex2Dlod(Exposure,float4(.5,.5,0,0)).r;
+    float t=Temporal.x>.5 ? 1-exp(-Temporal.y*(target>old?1.48:3.75)) : 1.;
+    return lerp(old,target,t);
+}
+
+float4 Accumulate(float2 uv:TEXCOORD0):COLOR0 {
+    float4 surface=tex2D(Input,uv);
+    float4 air=tex2D(Occlusion,uv);
     float3 glow=tex2D(Glow,uv).rgb;
-    float brightest=max(original.r,max(original.g,original.b));
-    float chroma=brightest-min(original.r,min(original.g,original.b));
-    float emissive=smoothstep(.5,.96,brightest)*smoothstep(.1,.55,chroma)
-        *saturate(4*max(glow.r,max(glow.g,glow.b)));
-    float outdoor=dot(Fog.rgb,float3(.21,.72,.07));
-    float dayBoost=Manual.x*(1-smoothstep(.20,.48,outdoor))*(1-night)*(1-Climate.z);
-    float toNight=night*smoothstep(.28,.72,outdoor);
-    float3 adaptation=lerp(float3(1,1,1),float3(.185,.25,.43),toNight);
-    adaptation*=lerp(1,2.05,dayBoost);
-    float d=tex2D(Depth,uv*Manual.yz).r;
-    float z=Projection.y/min(-.000001,d-Projection.x);
-    float3 p=float3((uv.x*2-1)*Projection.z,(1-uv.y*2)*Projection.w,1)*z;
-    float3 tangent=ddx(p),bitangent=ddy(p);
-    float3 n=cross(tangent,bitangent);
-    n*=rsqrt(max(dot(n,n),1e-8))*(n.z>0?-1:1);
-    float3 albedo=color;
-    if(Frame.z>.5 && d<.999999) {
-        float3 mask=0;
-        float weight=0;
-        [unroll] for(int y=0;y<2;y++) [unroll] for(int x=0;x<2;x++) {
-            float2 q=uv+(float2(x,y)-.5)*Size.xy*2;
-            float qd=tex2D(Depth,q*Manual.yz).r;
-            float qz=Projection.y/min(-.000001,qd-Projection.x);
-            float w=1/(1+abs(z-qz)*.25);
-            mask+=tex2D(Occlusion,q).rgb*w; weight+=w;
-        }
-        mask/=max(weight,.001);
-        float ambient=lerp(1,saturate(mask.r),Effects.z);
-        float facing=saturate(mask.b*2-1);
-        float energy=(1-.7*storm)*(1-.58*night);
-        float3 diffuse=skyLight*(.79+.08*storm)+direct*energy*(.16+.47*facing)*mask.g;
-        float aoShadow=lerp(1,mask.g,.26*energy);
-        color*=ambient*aoShadow*diffuse*adaptation;
-        float rim=pow(1-saturate(dot(n,normalize(-p))),3)*facing;
-        color+=rim*.065*direct*energy*mask.g;
-        // Read only enabled native point lights, including imported TRN lamps.
-        [unroll] for(int i=0;i<7;i++) {
-            float3 delta=Lamps[2*i].xyz-p;
-            float d2=max(dot(delta,delta),.001);
-            float fall=saturate(1-d2*Lamps[2*i].w*Lamps[2*i].w);
-            float intensity=saturate(dot(n,delta)*rsqrt(d2))*fall*fall;
-            color+=(albedo+.08)*Lamps[2*i+1].rgb*intensity;
-        }
-        // A broader return on wet upward-facing surfaces.
-        float ground=saturate(n.x*Right.y+n.y*Up.y+n.z*Forward.y);
-        float wet=1-step(.5,abs(Climate.y-3));
-        float fresnel=pow(1-saturate(dot(n,normalize(-p))),3);
-        color+=wet*ground*(.025+.21*fresnel)*skyLight;
-        float3 air=lerp(float3(.42,.62,.87),float3(.65,.76,.83),storm);
-        air=lerp(air,float3(.94,.54,.27),(dawn+dusk)*.65);
-        air=lerp(air,float3(.026,.057,.13),night);
-        float haze=(1-exp(-max(0,z-170)*(.00011+Climate.w*.00035)))*Climate.w;
-        color=lerp(color,air,haze);
-    } else if(Frame.z<.5) {
-        color*=lerp(skyLight,direct,.42)*adaptation;
+    float3 now=lerp(surface.rgb,surface.rgb*(1-air.a)+air.rgb,max(Conditions.w,step(.08,surface.a)));
+    now+=glow*Effects.y*.45;
+    float3 eyeRay=float3((uv.x*2-1)*Projection.z,(1-uv.y*2)*Projection.w,1);
+    float4 prev=mul(float4(eyeRay*max(surface.a,1.),step(.1,surface.a)),PrevClip);
+    float2 at=.5+float2(.5,-.5)*prev.xy/max(.001,prev.w);
+    float4 old=tex2D(History,saturate(at));
+    float delta=abs(old.a-prev.w);
+    float valid=(1-smoothstep(.015,.048,delta/max(1.,prev.w)));
+    valid=lerp(1-step(.1,old.a),valid,step(.1,surface.a));
+    valid*=all(at>.001) && all(at<.999) && prev.w>.01 ? Temporal.x : 0.;
+    float3 lo=now,hi=now;
+    [unroll]for(int j=0;j<4;j++){
+        float2 off=j<2?float2(j*2-1,0):float2(0,(j-2)*2-1);
+        float3 q=tex2D(Input,uv+off*Size.xy).rgb*(1-air.a)+air.rgb+glow*Effects.y*.45;
+        lo=min(lo,q);hi=max(hi,q);
     }
-    color=lerp(color,albedo,emissive);
-    // Scatter and reflect visible particle, beam, engine and lamp energy.
-    color+=glow*(.055+.36*night+.18*Climate.z)*Effects.y + glow*glow*Effects.y*.42;
-    color*=Effects.x;
-    float luminance=dot(color,float3(.2126,.7152,.0722));
-    color=lerp(luminance.xxx,color,Grade.x);
-    // Compress highlights without turning a large lit surface into a white patch.
-    float peak=max(color.r,max(color.g,color.b));
-    float roll=max(0,peak-.62);
-    color*=min(1,(.62+roll/(1+roll*2.15))/max(peak,.001));
-    color=pow(max(color,0),1/2.2);
-    color=(color-.5)*Grade.y+.5;
-    if(Key.w>.5 && Climate.z<.5 && Climate.y>=3 && Climate.y<=4) {
+    float diff=abs(luminance(old.rgb)-luminance(now))/(.05+luminance(now));
+    float blend=lerp(.70,.06,smoothstep(.12,.46,diff))*valid;
+    return float4(lerp(now,clamp(old.rgb,lo-.003,hi+.003),blend),surface.a);
+}
+
+// A continuous shoulder and soft toe. Preserve hue as coloured highlights
+// approach display white instead of clipping individual channels.
+float3 film(float3 c){
+    float y=max(.0001,luminance(c));
+    float mapped=y*(1.64*y+.126)/(y*(1.6*y+.605)+.145);
+    float3 result=c*mapped/y;
+    float peak=max(result.r,max(result.g,result.b));
+    float desat=saturate((peak-1)/max(.01,peak-mapped))*.27;
+    return lerp(result,mapped.xxx,desat)/max(1.,lerp(peak,mapped,desat));
+}
+float4 main(float2 uv:TEXCOORD0):COLOR0 {
+    float4 hdr=tex2D(Input,uv);
+    float4 raw=tex2D(Scene,uv);
+    float gain=tex2D(Exposure,.5).r;
+    float3 c=max(hdr.rgb*(gain*Effects.x),0);
+    float night=step(3.5,Climate.x);
+    float3 image=film(c);
+    image=lerp(luminance(image).xxx,image,Grade.x);
+    image=pow(saturate(image),1./2.2);
+    image=(image-.5)*Grade.y+.5;
+    image+=(1-smoothstep(.02,.32,luminance(image)))*float3(.004,.012,.025);
+    if(Conditions.w<.5 && Key.w>.5 && Climate.z<.5 && Climate.y>=3 && Climate.y<=4) {
         float snow=step(3.5,Climate.y);
-        float drops=precip(uv,Frame.z>.5?z:1400,snow);
-        color=lerp(color,float3(.84,.93,1),saturate(drops*lerp(.31,.86,snow)));
+        float drops=precip(uv,hdr.a>.05?hdr.a:1450,snow);
+        image=lerp(image,float3(.84,.93,1)*lerp(1,.58,night),saturate(drops*lerp(.285,.91,snow)));
     }
-    return float4(lerp(original.rgb,saturate(color),Grade.z),original.a);
+    // Saturated team indicators and emissive sprites may be part of the
+    // scene colour despite drawing no depth. Keep their contrast underwater.
+    if(Conditions.w>.5){
+        float peak=max(raw.r,max(raw.g,raw.b));
+        float chroma=peak-min(raw.r,min(raw.g,raw.b));
+        float emission=smoothstep(.23,.51,chroma)*smoothstep(.40,.81,peak);
+        image=lerp(image,raw.rgb,emission*.85);
+    }
+    return float4(lerp(raw.rgb,saturate(image),Grade.z),raw.a);
 }

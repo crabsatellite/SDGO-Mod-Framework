@@ -1,0 +1,171 @@
+// Linear-light scene stage. Encoded material properties are captured from the
+// original triangles. Fall back to depth normals where the mesh did not submit.
+sampler2D Original:register(s0);
+sampler2D Depth:register(s2);
+sampler2D Contact:register(s3);
+sampler2D NormalZ:register(s5);
+sampler2D Albedo:register(s6);
+sampler2D Shadow:register(s7);
+sampler2D Noise:register(s9);
+sampler2D SkyColor:register(s13);
+float4 SkyResponse:register(c39);
+float4 Size:register(c0);
+float4 Frame:register(c1);
+float4 Projection:register(c2);
+float4 Effects:register(c3);
+float4 Sun:register(c6);
+float4 Right:register(c8);
+float4 Up:register(c9);
+float4 Forward:register(c10);
+float4 Climate:register(c13);
+float4 Fog:register(c14);
+float4 Key:register(c15);
+float4 Manual:register(c30);
+float4 Camera:register(c31);
+row_major float4x4 ViewToSun:register(c32);
+float4 Active:register(c36);
+float4 Conditions:register(c37);
+float4 Local[40]:register(c40);
+
+float3 worldDir(float3 v) {return v.x*Right.xyz+v.y*Up.xyz+v.z*Forward.xyz;}
+float shadowTerm(float3 p,float3 normal,float nl) {
+    if(Active.y<.5)return 1;
+    float3 pos=mul(float4(p+normal*2.5,1),ViewToSun).xyz;
+    float2 at=.5+.5*float2(pos.x,-pos.y);
+    float fade=smoothstep(.0,.075,min(min(at.x,at.y),min(1-at.x,1-at.y)));
+    if(fade<.001 || pos.z<0 || pos.z>1) return 1;
+    float bias=(1.45+3.*(1-nl))/19000.;
+    float block=tex2Dlod(Shadow,float4(at,0,0)).r;
+    float radius=clamp((pos.z-block)*92.,1.04,3.2);
+    float visible=0;
+    [unroll] for(int i=0;i<12;++i) {
+        float a=2.3999632*i;
+        float2 offset=float2(cos(a),sin(a))*sqrt((i+.45)/12.)*(radius/2048.);
+        float d=tex2Dlod(Shadow,float4(at+offset,0,0)).r;
+        visible+=smoothstep(-.00003,.00003,d+bias-pos.z);
+    }
+    return lerp(1,visible/12,fade);
+}
+float4 main(float2 uv:TEXCOORD0):COLOR0 {
+    float3 original=tex2D(Original,uv).rgb;
+    float4 captured=tex2D(NormalZ,uv);
+    float4 props=tex2D(Albedo,uv);
+    float3 native=pow(max(original,0),2.2);
+    float d=tex2D(Depth,uv*Manual.yz).r;
+    float z=Frame.z>.5?Projection.y/min(-.000001,d-Projection.x):captured.a;
+    float3 p=float3((uv.x*2-1)*Projection.z,(1-uv.y*2)*Projection.w,1)*z;
+    float3 tangent=ddx(p),bitangent=ddy(p);
+    float3 gradient=cross(tangent,bitangent);
+    float3 n=gradient*rsqrt(max(dot(gradient,gradient),1e-7));
+    float valid=Active.x*step(1,captured.a)*(1-smoothstep(max(4.,z*.002),max(16.,z*.012),abs(captured.a-z)));
+    float3 raw=lerp(n,captured.rgb,valid);
+    n=raw*rsqrt(max(1e-7,dot(raw,raw)));
+    n*=dot(n,p)>0?-1:1;
+    float3 nv=normalize(-p+float3(0,0,.0001));
+    float3 xyz=worldDir(p)+Camera.xyz;
+    float3 wn=worldDir(n);
+    float3 contacts=tex2D(Contact,uv).rgb;
+    float3 base=pow(saturate(props.rgb),2.2);
+    float peak=max(original.r,max(original.g,original.b));
+    float saturation=peak-min(original.r,min(original.g,original.b));
+    float night=step(3.5,Climate.x);
+    float dawn=1-step(.5,abs(Climate.x-1));
+    float dusk=1-step(.5,abs(Climate.x-3));
+    float storm=smoothstep(.58,.98,Sun.w);
+    float3 sunny=lerp(float3(1.0,.921,.786),float3(1.65,.646,.233),dusk);
+    sunny=lerp(sunny,float3(1.43,.762,.494),dawn);
+    sunny=lerp(sunny,float3(.32,.53,.90),night);
+    float3 tint=lerp(float3(.43,.62,1),float3(.32,.374,.60),dusk+dawn);
+    tint=lerp(tint,float3(.092,.163,.36),night);
+    tint=lerp(tint,float3(.47,.56,.68),storm*.65*(1-.75*night));
+    float sky=Frame.z>.5?step(.999999,d):1-step(1,captured.a);
+    float sunFacing=saturate(dot(n,Key.xyz));
+    float vis=shadowTerm(p,n,sunFacing);
+    float2 weatherUV=xyz.xz/18500.+Frame.x*float2(.001,.00019);
+    float clouds=tex2Dlod(Noise,float4(weatherUV*.065,0,0)).r;
+    vis*=1.-.29*storm*smoothstep(.18,.71,clouds);
+    vis*=lerp(.45,1.,contacts.g);
+    float hemi=wn.y*.5+.5;
+    float occlusion=lerp(1,saturate(contacts.r),Effects.z);
+    float3 ambient=lerp(float3(.255,.192,.171)*(.72-.5*night),tint*.72,hemi);
+    float3 direct=sunny*(1.27-.91*storm)*(.88-.28*night);
+    ambient=lerp(ambient,float3(.17,.236,.342),Climate.z);
+    direct=lerp(direct,float3(1.68,1.70,1.81),Climate.z);
+    float3 radiance=ambient*occlusion+direct*sunFacing*vis;
+    // Keep original indirect light on surfaces facing away from the key.
+    radiance+=float3(.093,.096,.112)*(1.-.62*vis*sunFacing)*occlusion;
+    float darkMap=1-smoothstep(.20,.56,dot(Fog.rgb,float3(.2126,.7152,.0722)));
+    float3 response=native*lerp(1,1.54,Manual.x*darkMap*(1-night));
+    // Keep animated native decals and baked texture detail in the base estimate.
+    float confidence=valid*smoothstep(.002,.029,dot(base,float3(.24,.65,.11)));
+    float3 albedo=lerp(response,base,.26*confidence);
+    if(Climate.z<.5 && Conditions.w>.5)albedo=lerp(albedo,native,.42);
+    float3 color=albedo*radiance;
+    // Saturated alpha particles and lamp masks also need to light nearby
+    // receivers. Integrate a short-range diffuse bounce in camera space.
+    float3 bounceLight=0;
+    float noisePhase=frac(Frame.y*.61803+tex2D(Noise,uv*Size.zw/256).r)*6.283185;
+    [loop] for(int k=0;k<10;++k) {
+        float phi=2.399963*k+noisePhase;
+        float2 at=uv+float2(cos(phi),sin(phi))*min(.16,90/max(z,1))*float2(1/Frame.w,1)*sqrt((k+.5)/10.);
+        float3 incoming=tex2Dlod(Original,float4(at,0,0)).rgb;
+        float dep=tex2Dlod(Depth,float4(at*Manual.yz,0,0)).r;
+        float sampleZ=Projection.y/min(-.000001,dep-Projection.x);
+        float3 q=float3((at.x*2-1)*Projection.z,(1-at.y*2)*Projection.w,1)*sampleZ;
+        float3 diff=q-p;
+        float facing=saturate(dot(n,diff)*rsqrt(max(.1,dot(diff,diff))));
+        float weight=saturate(1-length(diff)/350);
+        float bright=max(incoming.r,max(incoming.g,incoming.b));
+        float lum=smoothstep(.70,1.,bright)*smoothstep(.12,.48,bright-min(incoming.r,min(incoming.g,incoming.b)));
+        bounceLight+=incoming*incoming*(.13*facing+lum*(.24+facing*.62))*weight;
+    }
+    color+=bounceLight*(albedo+.075)*.26*Frame.z;
+    float gloss=lerp(.22,saturate(props.a),valid);
+    float spec=pow(saturate(dot(n,normalize(nv+Key.xyz))),lerp(15,92,gloss));
+    color+=direct*vis*spec*(.035+.18*gloss)*sunFacing;
+    float rim=pow(1-saturate(dot(n,nv)),4);
+    color+=tint*rim*.092*(.35+.65*vis);
+    [loop] for(int i=0;i<20;i++){
+        if(i>=Active.z)break;
+        float4 center=Local[i*2], energy=Local[i*2+1];
+        float3 v=center.xyz-p;
+        float r2=max(dot(v,v),.0001);
+        float facing=saturate(dot(n,v)*rsqrt(r2));
+        float fall=saturate(1-r2*center.w*center.w);
+        float3 lightColor=energy.rgb;
+        if(energy.w<.99) {
+            float2 at=.5+float2(.5,-.5)*center.xy/(max(1,center.z)*Projection.zw);
+            float3 pixel=tex2Dlod(Original,float4(saturate(at),0,0)).rgb;
+            float high=max(pixel.r,max(pixel.g,pixel.b));
+            lightColor=lerp(lightColor,pixel/max(.02,high),smoothstep(.25,.8,high));
+        }
+        float3 source=lightColor*(energy.w*fall*fall/(1+4*r2*center.w*center.w));
+        color+=(albedo*.85+.07)*source*(.12+1.7*facing);
+        color+=source*pow(saturate(dot(reflect(-nv,n),v*rsqrt(r2))),16)*.28;
+    }
+    // Bright additive particles retain their original radiance, even where
+    // a translucent sprite lies in front of a dark surface.
+    float emission=smoothstep(.55,.99,peak)*smoothstep(.13,.58,saturation);
+    float hot=smoothstep(.91,1,peak)*smoothstep(.42,.84,saturation);
+    float3 hdr=lerp(color,native,emission)+native*hot*.18;
+    float uiChroma=saturate((peak-.87)*10)*step(.81,saturation);
+    hdr=lerp(hdr,native,uiChroma*.74);
+    float3 cleanSky=tex2D(SkyColor,uv).rgb;
+    // Restore cloud detail lost to the game's pre-existing focus blur.
+    float dome=SkyResponse.x*(1-smoothstep(.10,.44,length(original-cleanSky)));
+    hdr=lerp(hdr,lerp(native,pow(max(cleanSky,0),2.2),dome*.94),sky);
+    if(Conditions.w>.5){
+        // Wavelength-dependent absorption plus refracted caustics attached to
+        // world positions. Underwater segments terminate at the surface.
+        float path=min(z,SkyResponse.z/max(.001,dot(worldDir(p/max(z,.001)),float3(0,1,0))));
+        float2 at=(xyz.xz-Sun.xz*xyz.y*.43)*.029;
+        float2 flow=tex2Dlod(Noise,float4(at*.004+Frame.x*float2(.002,-.001),0,0)).rg;
+        float3 lens=sin(float3(at,at.x-at.y)*float3(2.2,1.5,1.1)+flow.xyx*6.+Frame.x*float3(.62,-.73,.89));
+        float caustic=pow(saturate(1-abs(dot(lens,float3(.55,.63,.72)))),9);
+        float subDepth=max(0,path-108.);
+        hdr*=exp(-float3(.00089,.00029,.000145)*subDepth);
+        hdr+=albedo*float3(.14,.39,.50)*caustic*(.26+.74*vis)*(.32+.68*sunFacing)*(1-night)*(1-.56*Sun.w)*(1-sky);
+        hdr=lerp(hdr,float3(.028,.125,.152)*(1-.82*night),sky*.81);
+    }
+    return float4(max(hdr,0),sky>0?0:min(z,60000.));
+}

@@ -3533,6 +3533,9 @@ def collect_hashes(root: Path, launcher_path: str = '') -> tuple[dict, dict]:
         if not folder.exists():continue
         for path in sorted(folder.rglob('*'),key=lambda item:item.as_posix().lower()):
             if path.is_file():bind(path,immutable)
+    scene = root / 'sdgo/local-state/lighting/environment.bin'
+    if scene.is_file():
+        bind(scene, immutable)
     artwork = root / 'sdgo/local-state/native-display/artwork'
     for path in sorted(artwork.glob('*.png')):
         bind(path, immutable)
@@ -4450,6 +4453,9 @@ def prepare(
         entry = client / (launcher_path or GAME_EXE)
         if not entry.is_file() or not is_relative_to(entry.resolve(), client.resolve()):
             raise GameTestError(f"configured process entry is not inside the copied client: {entry}")
+        if (client / 'sdgo/mods/native_display/mod.ini').is_file():
+            from manager.lighting_cache import prepare as prepare_scene_lighting
+            prepare_scene_lighting(client)
         immutable, initial = collect_hashes(client,launcher_path or '')
         source_root = Path(__file__).resolve().parents[1]
         metadata = {

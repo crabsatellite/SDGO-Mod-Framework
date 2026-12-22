@@ -89,7 +89,7 @@ Everyday frame-rate, display, hangar and claim controls.
 | Feature | Overview |
 |---|---|
 | [FPS cap](docs/fps-limit.md) <!-- catalog: `fps_limit` --> | Raise the rendering ceiling while keeping native gameplay speed |
-| [Native borderless display](docs/native-display.md) <!-- catalog: `native_display` --> | A consistent window for menus, widescreen battles and results, time and weather lighting, optional 2×/4× offscreen MSAA, independent HUD sizing, and custom local UI artwork |
+| [Native borderless display](docs/native-display.md) <!-- catalog: `native_display` --> | A consistent window for menus, widescreen battles and results, world shadows, wet reflections, weather and ambient sound, optional 2×/4× offscreen MSAA, independent HUD sizing, and custom local UI artwork |
 | [Floating damage numbers](docs/damage-numbers.md) <!-- catalog: `damage_numbers` --> | Display floating real HP damage numbers (normal, heavy gold crit, optional self/ally/heal) above units in battle using the native digit atlas |
 | [3D motion afterimages](docs/motion-echo.md) <!-- catalog: `motion_echo` --> | Render live 3D pose-captured afterimages during Trans-Am, MEPE, Hyper Mode, Wings of Light, and local-only stealth states |
 | [Hangar manager](docs/hangar-manager.md) <!-- catalog: `hangar_manager` --> | Sort and exchange duplicate units (including imported units), track refresh progress with slow-connection recovery, and batch-clean duplicate or owned-unit blueprints for GB in the owner panel |

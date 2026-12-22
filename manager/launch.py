@@ -186,6 +186,8 @@ def run(controller,host,token):
             # Fail here instead of claiming an automatic workflow was installed.
             if b'SdgoLaunchGateProtocol'not in(root/'d3d9.dll').read_bytes():raise ValueError('服主选定的框架尚不支持启动前校验，请服主发布配套框架')
             if controller.operation_stop.is_set():raise InterruptedError('启动已取消')
+            from .lighting_cache import prepare as prepare_scene_lighting
+            prepare_scene_lighting(root)
             progress('launch',message='文件校验通过，正在启动游戏')
             permit=grant(root,token);env=dict(os.environ,SDGO_LAUNCH_PERMIT=token)
             try:process=start_original(request['command'],root,env)

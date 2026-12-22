@@ -1,5 +1,7 @@
 #pragma once
 #include "pack.h"
+#include "terrain.h"
+#include "ambience.h"
 #include "atmosphere.h"
 #include <d3d9.h>
 #include <wrl/client.h>
@@ -22,12 +24,15 @@ public:
     bool BeforeUI();
     void End();
     bool Rendered() const { return processedFrame_; }
-    void Observe(bool space);
+    void Observe(bool space,const TerrainKey* terrain=nullptr);
+    void Record(const DrawCall& call) { if (!processedFrame_ && initialized_) world_.Record(call); }
+    WorldStats Survey() const { return world_.Stats(true); }
     void SetClimate(Hour time, Weather weather) { options_.hour = time; options_.weather = weather; }
     bool Readable() const { return depthValid_ && (padded_ ? paddedDepth_.Get() : depth_.Get()); }
     const Environment& Conditions() const { return conditions_; }
+    const native_display::SoundScene& Sound() const { return sound_; }
     void Lost();
-    bool Capture(const std::filesystem::path& file);
+    bool Capture(const std::filesystem::path& file, bool beforeLighting = false);
     bool DepthAvailable() const { return depthAttached_; }
     unsigned long long Frames() const { return frames_; }
     unsigned long long Processed() const { return processed_; }
@@ -38,9 +43,19 @@ private:
     bool MakeTarget(Target& target, UINT width, UINT height, D3DFORMAT format = D3DFMT_UNKNOWN);
     bool Compile(const std::filesystem::path& file, const char* entry, Com<IDirect3DPixelShader9>& shader);
     void RestoreDepth();
+    bool EffectsTargets(UINT width,UINT height);
     void Constants(UINT width, UINT height, UINT inputWidth, UINT inputHeight);
     HRESULT Quad(IDirect3DPixelShader9* shader, UINT width, UINT height, float z = 0.f);
     Target* Resolve(const std::string& reference, size_t before);
+    native_display::SoundScene sound_{};
+    float lastCamera_[3]{};
+    bool hasCamera_=false;
+    World world_;
+    TerrainIndex index_;
+    const TerrainLighting* terrain_=nullptr;
+    std::vector<SceneLight> lights_;
+    ULONGLONG lastTick_{};
+    float dt_=0.f;
     Pack pack_;
     Options options_;
     Logger log_;
@@ -51,8 +66,19 @@ private:
     Com<IDirect3DTexture9> paddedDepth_;
     bool padded_ = false;
     UINT paddedWidth_ = 0, paddedHeight_ = 0;
-    Com<IDirect3DPixelShader9> sky_;
-    Target scene_;
+    Com<IDirect3DPixelShader9> sky_, compositeSky_;
+    Target skyFront_,skyBack_,hemisphere_;
+    unsigned long long probeFrame_{};
+    Hour probeHour_{};
+    Weather probeWeather_{};
+    unsigned long long skyFrame_{};
+    D3DMATRIX skyView_{}, skyProjection_{};
+    Hour skyHour_{};
+    Weather skyWeather_{};
+    Target scene_, history_, meter_;
+    bool temporalReady_=false;
+    D3DMATRIX lastView_{}, lastProjection_{};
+    float wetness_=0.f;
     std::vector<Target> targets_;
     std::vector<Com<IDirect3DPixelShader9>> shaders_;
     HMODULE compiler_ = nullptr;

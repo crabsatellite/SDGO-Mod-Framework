@@ -14,7 +14,7 @@ float3 threshold(float3 color,float3 local) {
     float3 delta=max(0,color-local);
     float contrast=max(delta.r,max(delta.g,delta.b));
     float emissive=knee*(.11+.80*chroma+.11*night)*smoothstep(.08,.46,contrast);
-    return color*emissive;
+    return color*(emissive+.35*smoothstep(1.,2.4,brightness));
 }
 float4 Extract(float2 uv:TEXCOORD0):COLOR0 {
     float2 d=InputSize.xy;
@@ -40,5 +40,5 @@ float4 Combine(float2 uv:TEXCOORD0):COLOR0 {
         float angle=i*.785398;
         indirect+=tex2D(Input,uv+float2(cos(angle),sin(angle))*InputSize.xy*4).rgb;
     }
-    return float4(glow*.84+indirect*.069+tex2D(Auxiliary,uv).rgb*(1-Climate.z),1);
+    return float4(glow*.84+indirect*.069,1);
 }

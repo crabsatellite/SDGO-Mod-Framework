@@ -1,4 +1,5 @@
 #include "pipeline.h"
+#include <DirectXMath.h>
 #include <d3dcompiler.h>
 #include <wincodec.h>
 #include <algorithm>
@@ -26,7 +27,7 @@ struct State {
     }
     ~State() {
         if (!valid) return;
-        for (DWORD i = 0; i < 5; ++i) device->SetTexture(i, nullptr);
+        for (DWORD i = 0; i < 16; ++i) device->SetTexture(i, nullptr);
         device->SetDepthStencilSurface(nullptr);
         // Clear secondary MRTs before changing RT0 dimensions.
         for (DWORD i = 1; i < targets.size(); ++i) device->SetRenderTarget(i, nullptr);
@@ -73,6 +74,8 @@ bool Pipeline::Configure(Pack pack, Options options, Logger log) {
     Lost(); pack_ = std::move(pack); options_ = options; log_ = std::move(log);
     std::copy_n(pack_.sun,3,sun_);
     conditions_ = Classify(0,false,options.hour,options.weather);
+    index_.Load(pack_.directory.parent_path().parent_path().parent_path().parent_path()/L"local-state/lighting/environment.bin");
+    if (log_) log_("local scene entries="+std::to_string(index_.Size()));
     configured_ = true; failed_ = false; start_ = GetTickCount64(); return true;
 }
 void Pipeline::RestoreDepth() {
@@ -86,8 +89,11 @@ void Pipeline::RestoreDepth() {
 }
 void Pipeline::Lost() {
     RestoreDepth();
+    world_.Reset(); terrain_=nullptr; lastTick_=0; sound_={};hasCamera_=false;
     paddedSurface_.Reset(); paddedDepth_.Reset(); paddedWidth_ = paddedHeight_ = 0; padded_ = false;
-    shaders_.clear(); targets_.clear(); scene_ = {};
+    shaders_.clear(); targets_.clear(); scene_ = {}; history_={}; meter_={}; temporalReady_=false; wetness_=0;
+    skyFront_={};skyBack_={};skyFrame_=0;compositeSky_.Reset();
+    hemisphere_={};probeFrame_=0;
     noise_.Reset(); sky_.Reset(); skyTexture_.Reset(); depthSurface_.Reset(); depth_.Reset(); black_.Reset();
     initialized_ = false; opaqueSeen_ = false; sceneSeen_ = false; processedFrame_ = false; projectionValid_ = false; depthValid_ = false;
     width_ = height_ = 0; device_ = nullptr;
@@ -118,6 +124,23 @@ bool Pipeline::MakeTarget(Target& target, UINT width, UINT height, D3DFORMAT for
     return SUCCEEDED(device_->CreateTexture(width, height, 1, D3DUSAGE_RENDERTARGET, format == D3DFMT_UNKNOWN ? desc.Format : format, D3DPOOL_DEFAULT, &target.texture, nullptr)) &&
         SUCCEEDED(target.texture->GetSurfaceLevel(0, &target.surface));
 }
+bool Pipeline::EffectsTargets(UINT w,UINT h) {
+    temporalReady_=false;
+    for(size_t i=0;i+1<pack_.passes.size();++i) {
+        const auto& pass=pack_.passes[i];
+        const bool metering=pass.name=="meter";
+        UINT x=metering?1:std::max(1U,w*pass.scale/100);
+        UINT y=metering?1:std::max(1U,h*pass.scale/100);
+        auto format=(pass.name=="occlusion" || pass.name=="grade")?D3DFMT_A8R8G8B8:D3DFMT_A16B16G16R16F;
+        if(!MakeTarget(targets_[i],x,y,format))return false;
+        if(metering && !MakeTarget(meter_,x,y,format))return false;
+        if(pass.name=="temporal" && !MakeTarget(history_,x,y,format))return false;
+    }
+    return true;
+}
+static DirectX::XMMATRIX Matrix(const D3DMATRIX& m) {
+    DirectX::XMFLOAT4X4 tmp;std::memcpy(&tmp,&m,sizeof(tmp));return DirectX::XMLoadFloat4x4(&tmp);
+}
 bool Pipeline::Initialize() {
     if (initialized_) return true;
     if (!configured_ || failed_ || !device_) return false;
@@ -132,13 +155,19 @@ bool Pipeline::Initialize() {
     }
     if (!compiler_) return fail("Windows d3dcompiler_47.dll unavailable; original graphics retained");
     if (!pack_.sky.empty() && !Compile(pack_.sky, "main", sky_)) return fail("sky compilation failed; original graphics retained");
+    if(sky_ && pack_.directory.filename()==L"cinematic-high" && pack_.skyTexture.empty()) {
+        if(!Compile(pack_.sky,"Composite",compositeSky_)||
+            !MakeTarget(skyFront_,std::max(1u,width_/2),std::max(1u,height_/2),D3DFMT_A16B16G16R16F)||
+            !MakeTarget(skyBack_,skyFront_.width,skyFront_.height,D3DFMT_A16B16G16R16F)||
+            !MakeTarget(hemisphere_,448,448,D3DFMT_A16B16G16R16F))
+            return fail("volumetric sky buffers unavailable");
+    }
     shaders_.resize(pack_.passes.size()); targets_.resize(pack_.passes.size());
     if (!MakeTarget(scene_, width_, height_)) return fail("scene texture allocation failed; original graphics retained");
     for (size_t i = 0; i < pack_.passes.size(); ++i) {
         if (!Compile(pack_.passes[i].shader, pack_.passes[i].entry.c_str(), shaders_[i])) return fail("pack compilation failed; original graphics retained");
-        if (i + 1 < pack_.passes.size() && !MakeTarget(targets_[i], std::max(1U, width_ * pack_.passes[i].scale / 100), std::max(1U, height_ * pack_.passes[i].scale / 100)))
-            return fail("effect texture allocation failed; original graphics retained");
     }
+    if(!EffectsTargets(width_,height_))return fail("HDR effect texture allocation failed; original graphics retained");
     if (FAILED(device_->CreateTexture(1, 1, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &black_, nullptr))) return fail("fallback texture allocation failed");
     D3DLOCKED_RECT black = {};
     if (FAILED(black_->LockRect(0, &black, nullptr, 0))) return fail("fallback texture initialization failed");
@@ -166,6 +195,8 @@ bool Pipeline::Initialize() {
     if (options_.depth && SUCCEEDED(device_->CreateTexture(width_,height_,1,D3DUSAGE_DEPTHSTENCIL,
             kIntz,D3DPOOL_DEFAULT,&depth_,nullptr)))
         depth_->GetSurfaceLevel(0,&depthSurface_);
+    if(!world_.Create(device_,compiler_,pack_.directory,width_,height_,log_) && log_)
+        log_("geometry pass unsupported; retaining native scene and depth effects");
     initialized_ = true;
     if (log_) log_("pack ready: " + std::to_string(width_) + "x" + std::to_string(height_) + ", passes=" + std::to_string(shaders_.size()) +
         ", readable-depth=" + (depthSurface_ ? "yes" : "no (depth effects disabled)") + ", sky=" + (sky_ ? "yes" : "no"));
@@ -179,6 +210,10 @@ void Pipeline::Begin(IDirect3DDevice9* device) {
     if (device_ != device || width_ != desc.Width || height_ != desc.Height) { Lost(); failed_ = false; }
     device_ = device; width_ = desc.Width; height_ = desc.Height;
     if (!Initialize()) return;
+    world_.Begin();
+    const auto now=GetTickCount64();
+    dt_=lastTick_?std::clamp((now-lastTick_)*.001f,.001f,.1f):.016f;
+    lastTick_=now;
     // Some paths clear before BeginScene. Initialize only our own surface.
     if (AttachDepth() && FAILED(device_->Clear(0,nullptr,D3DCLEAR_ZBUFFER|D3DCLEAR_STENCIL,0,1.f,0)))
         RestoreDepth();
@@ -210,7 +245,7 @@ bool Pipeline::AttachDepth() {
     depthAttached_=true;
     return true;
 }
-void Pipeline::Observe(bool space) {
+void Pipeline::Observe(bool space,const TerrainKey* terrain) {
     if (!device_ || !initialized_ || processedFrame_) return;
     DWORD fog = 0;
     device_->GetRenderState(D3DRS_FOGCOLOR, &fog);
@@ -220,7 +255,17 @@ void Pipeline::Observe(bool space) {
         D3DLIGHT9 light{};
         if (FAILED(device_->GetLight(i,&light))) continue;
         if (light.Type == D3DLIGHT_DIRECTIONAL && i == 0) {
-            const float x=light.Direction.x, z=light.Direction.z;
+            const auto match=terrain?index_.Find(*terrain,fog,light):nullptr;
+            if (match!=terrain_ && match && log_)
+                log_("terrain selected: lights="+std::to_string(match->lamps.size())+" water="+std::to_string(match->water.size())+" weather="+std::to_string(match->weather));
+            if (match) {
+                terrain_=match;
+                if (match->hasGround) world_.Terrain(*terrain);
+            }
+            if (match && options_.weather==Weather::Auto && match->weather==4)
+                conditions_=Classify(fog,space,options_.hour,Weather::Snow);
+            const float sign=light.Direction.y<0.f?-1.f:1.f;
+            const float x=light.Direction.x*sign, z=light.Direction.z*sign;
             const float len=std::sqrt(x*x+z*z);
             float y=std::clamp(std::abs(light.Direction.y),.15f,.93f);
             if (conditions_.hour == Hour::Dawn || conditions_.hour == Hour::Dusk) y=.105f;
@@ -349,7 +394,7 @@ HRESULT Pipeline::Quad(IDirect3DPixelShader9* shader, UINT width, UINT height, f
         device_->SetSamplerState(i, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP); device_->SetSamplerState(i, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
         device_->SetSamplerState(i, D3DSAMP_SRGBTEXTURE, FALSE);
     }
-    if (z > 0.f) {
+    if (shader==sky_.Get()) {
         device_->SetSamplerState(1,D3DSAMP_ADDRESSU,D3DTADDRESS_WRAP);
         device_->SetSamplerState(1,D3DSAMP_ADDRESSV,D3DTADDRESS_WRAP);
     }
@@ -367,7 +412,27 @@ bool Pipeline::Sky() {
     device_->SetTexture(0, skyTexture_ ? skyTexture_.Get() : black_.Get());
     for (DWORD i = 1; i < 5; ++i) device_->SetTexture(i, nullptr);
     device_->SetTexture(1,noise_.Get());
-    const HRESULT result = Quad(sky_.Get(), skyWidth, skyHeight, .9999999f);
+    if(compositeSky_){
+        using namespace DirectX;
+        const bool reuse=skyFrame_+1==frames_ && skyFrame_ && skyHour_==conditions_.hour && skyWeather_==conditions_.weather;
+        XMFLOAT4X4 prev;
+        XMStoreFloat4x4(&prev,reuse?XMMatrixInverse(nullptr,Matrix(view_))*Matrix(skyView_)*Matrix(skyProjection_):XMMatrixIdentity());
+        device_->SetPixelShaderConstantF(80,&prev._11,4);
+        float params[]={reuse?1.f:0.f,dt_,0,0};device_->SetPixelShaderConstantF(84,params,1);
+        if(FAILED(device_->SetDepthStencilSurface(nullptr)) ||
+           FAILED(device_->SetRenderTarget(0,skyFront_.surface.Get())))return false;
+        Constants(skyFront_.width,skyFront_.height,skyWidth,skyHeight);
+        device_->SetTexture(3,reuse?skyBack_.texture.Get():black_.Get());
+        if(FAILED(Quad(sky_.Get(),skyFront_.width,skyFront_.height)) ||
+            FAILED(device_->SetRenderTarget(0,saved.targets[0].Get())) ||
+            FAILED(device_->SetDepthStencilSurface(saved.depth.Get())))return false;
+        skyView_=view_;skyProjection_=projection_;skyFrame_=frames_;
+        skyHour_=conditions_.hour;skyWeather_=conditions_.weather;
+        std::swap(skyFront_,skyBack_);
+        device_->SetTexture(0,skyBack_.texture.Get());
+        device_->SetTexture(3,nullptr);
+    }
+    const HRESULT result = Quad(compositeSky_?compositeSky_.Get():sky_.Get(), skyWidth, skyHeight, .9999999f);
     if (SUCCEEDED(result)) ++skies_;
     return SUCCEEDED(result);
 }
@@ -400,8 +465,7 @@ bool Pipeline::BeforeUI() {
     const UINT outputWidth=viewport.Width, outputHeight=viewport.Height;
     if(snapshot.Format != color.Format || scene_.width!=outputWidth || scene_.height!=outputHeight) {
         if(!MakeTarget(scene_,outputWidth,outputHeight,color.Format)) return false;
-        for(size_t i=0;i+1<targets_.size();++i)
-            if(!MakeTarget(targets_[i],std::max(1U,outputWidth*pack_.passes[i].scale/100),std::max(1U,outputHeight*pack_.passes[i].scale/100),color.Format)) return false;
+        if(!EffectsTargets(outputWidth,outputHeight))return false;
     }
     device_->GetDepthStencilSurface(&currentDepth);
     const bool readable = Readable();
@@ -415,6 +479,103 @@ bool Pipeline::BeforeUI() {
     if (FAILED(copy) || FAILED(begin)) { if (log_) log_("scene snapshot failed; effects skipped"); return false; }
     device_->SetDepthStencilSurface(nullptr);
     for (DWORD i = 1; i < 4; ++i) device_->SetRenderTarget(i, nullptr);
+    WorldFrame frame;
+    frame.view=view_;frame.projection=projection_;frame.space=conditions_.space;frame.night=conditions_.hour==Hour::Night;
+    std::copy_n(sun_,3,frame.sun);frame.dt=dt_;
+    frame.seconds=float((GetTickCount64()-start_)%3600000)*.001f;
+    frame.rain=conditions_.weather==Weather::Rain?1.f:0.f;
+    frame.snow=conditions_.weather==Weather::Snow;
+    lights_.clear();
+    if(terrain_){frame.water=&terrain_->water;lights_=terrain_->lamps;}
+    for(int i=0;i<lampCount_;++i){
+        const auto& m=lamps_[i];
+        lights_.push_back({{m.Position.x,m.Position.y,m.Position.z},m.Range,{m.Diffuse.r,m.Diffuse.g,m.Diffuse.b},1.f});
+    }
+    frame.lamps=&lights_;
+    wetness_+=std::clamp(frame.rain-wetness_,-dt_*.21f,dt_*.65f);
+    if (frame.space)wetness_=0;
+    frame.wetness=wetness_;
+    using namespace DirectX;
+    XMFLOAT4X4 inverse;
+    XMStoreFloat4x4(&inverse,XMMatrixInverse(nullptr,Matrix(view_)));
+    const float cx=inverse._41,cy=inverse._42,cz=inverse._43;
+    const float shift=std::hypot(cx-lastCamera_[0],cz-lastCamera_[2]);
+    float speed=hasCamera_ && shift<500.f?std::clamp(shift/(dt_*1650.f),0.f,1.f):0.f;
+    if(!hasCamera_ || shift>500.f || std::abs(cy-lastCamera_[1])>500.f)temporalReady_=false;
+    hasCamera_=true;
+    lastCamera_[0]=cx;lastCamera_[1]=cy;lastCamera_[2]=cz;
+    float shore=0,submerged=0,immersion=0;
+    if(frame.water && !frame.space) for(const auto& water:*frame.water) {
+        const float dx=cx-water.x,dz=cz-water.z;
+        const float x=std::max(0.f,std::abs(dx*water.dirZ-dz*water.dirX)-water.extentX);
+        const float z=std::max(0.f,std::abs(dx*water.dirX+dz*water.dirZ)-water.extentZ);
+        if(x==0 && z==0 && cy<water.level-1) {
+            submerged=1;
+            immersion=std::max(immersion,water.level-cy);
+        }
+        const float distance=std::hypot(x,z)+std::abs(cy-water.level)*.68f;
+        shore=std::max(shore,1.f-std::min(1.f,distance/1250.f));
+    }
+    sound_={frame.rain,shore,std::max(frame.rain,conditions_.weather==Weather::Snow?.65f:0.f),speed,submerged,0};
+    if(frame.space)sound_={};
+    world_.Render(frame);
+    device_->SetDepthStencilSurface(nullptr);
+    for (DWORD i=1;i<4;++i) device_->SetRenderTarget(i,nullptr);
+    float empty[4]={};device_->SetPixelShaderConstantF(36,empty,1);
+    device_->SetPixelShaderConstantF(89,empty,1);
+    // A world-oriented hemisphere keeps reflected clouds available beyond
+    // the camera frustum. Only refresh it while a wet surface can use it.
+    bool probe=options_.sky && hemisphere_.texture && !frame.space && !submerged &&
+               (wetness_>.01f || (frame.water && !frame.water->empty()));
+    if (probe && (!probeFrame_ || frames_-probeFrame_>=7 ||
+            probeHour_!=conditions_.hour || probeWeather_!=conditions_.weather)) {
+        const float mode[]={0,dt_,1,0};
+        device_->SetPixelShaderConstantF(84,mode,1);
+        device_->SetTexture(0,black_.Get());
+        device_->SetTexture(1,noise_.Get());
+        device_->SetTexture(3,black_.Get());
+        device_->SetTexture(14,nullptr);
+        Constants(hemisphere_.width,hemisphere_.height,1,1);
+        probe=SUCCEEDED(device_->SetRenderTarget(0,hemisphere_.surface.Get())) &&
+              SUCCEEDED(Quad(sky_.Get(),hemisphere_.width,hemisphere_.height));
+        if(probe){probeFrame_=frames_;probeHour_=conditions_.hour;probeWeather_=conditions_.weather;}
+    }
+    if(FAILED(device_->SetRenderTarget(0,rt.Get())))return false;
+    world_.Bind();
+    const float weather[]={frame.rain*(1-submerged),wetness_,frame.dt,submerged};
+    const bool dome=skyFrame_==frames_ && skyBack_.texture;
+    const float skyResponse[]={dome?1.f:0.f,probe?1.f:0.f,immersion,0};
+    device_->SetPixelShaderConstantF(39,skyResponse,1);
+    device_->SetTexture(13,dome?skyBack_.texture.Get():black_.Get());
+    device_->SetTexture(14,probe?hemisphere_.texture.Get():black_.Get());
+    for(DWORD slot=13;slot<=14;slot++){
+        device_->SetSamplerState(slot,D3DSAMP_MAGFILTER,D3DTEXF_LINEAR);
+        device_->SetSamplerState(slot,D3DSAMP_MINFILTER,D3DTEXF_LINEAR);
+        device_->SetSamplerState(slot,D3DSAMP_MIPFILTER,D3DTEXF_NONE);
+        device_->SetSamplerState(slot,D3DSAMP_ADDRESSU,D3DTADDRESS_CLAMP);
+        device_->SetSamplerState(slot,D3DSAMP_ADDRESSV,D3DTADDRESS_CLAMP);
+        device_->SetSamplerState(slot,D3DSAMP_SRGBTEXTURE,FALSE);
+    }
+    device_->SetPixelShaderConstantF(37,weather,1);
+    using namespace DirectX;
+    const auto previous=temporalReady_?XMMatrixInverse(nullptr,Matrix(view_))*Matrix(lastView_)*Matrix(lastProjection_):XMMatrixIdentity();
+    XMFLOAT4X4 previousClip;XMStoreFloat4x4(&previousClip,previous);
+    device_->SetPixelShaderConstantF(80,&previousClip._11,4);
+    const float historyParams[]={temporalReady_?1.f:0.f,frame.dt,0,0};
+    device_->SetPixelShaderConstantF(84,historyParams,1);
+    device_->SetTexture(9,noise_.Get());
+    device_->SetTexture(10,temporalReady_?meter_.texture.Get():black_.Get());
+    device_->SetTexture(11,temporalReady_?history_.texture.Get():black_.Get());
+    for(DWORD sampler=9;sampler<=11;++sampler) {
+        device_->SetSamplerState(sampler,D3DSAMP_MINFILTER,D3DTEXF_LINEAR);
+        device_->SetSamplerState(sampler,D3DSAMP_MAGFILTER,D3DTEXF_LINEAR);
+        device_->SetSamplerState(sampler,D3DSAMP_MIPFILTER,D3DTEXF_NONE);
+        device_->SetSamplerState(sampler,D3DSAMP_ADDRESSU,sampler==9?D3DTADDRESS_WRAP:D3DTADDRESS_CLAMP);
+        device_->SetSamplerState(sampler,D3DSAMP_ADDRESSV,sampler==9?D3DTADDRESS_WRAP:D3DTADDRESS_CLAMP);
+        device_->SetSamplerState(sampler,D3DSAMP_SRGBTEXTURE,FALSE);
+    }
+    Target* meterTarget=nullptr;
+    Target* temporalTarget=nullptr;
     for (size_t i = 0; i < shaders_.size(); ++i) {
         for (DWORD slot = 0; slot < 5; ++slot) device_->SetTexture(slot, nullptr);
         const bool last = i + 1 == shaders_.size();
@@ -423,6 +584,9 @@ bool Pipeline::BeforeUI() {
         Target* extra = Resolve(pack_.passes[i].extra, i);
         const UINT w = last ? outputWidth : targets_[i].width, h = last ? outputHeight : targets_[i].height;
         if (FAILED(device_->SetRenderTarget(0, last ? rt.Get() : targets_[i].surface.Get()))) return false;
+        if (meterTarget) device_->SetTexture(10,meterTarget->texture.Get());
+        if (pack_.passes[i].name=="meter" && !last) meterTarget=&targets_[i];
+        if (pack_.passes[i].name=="temporal" && !last) temporalTarget=&targets_[i];
         Constants(w, h, input ? input->width : 1, input ? input->height : 1);
         // Override the validity bit after unbinding the depth surface for sampling.
         float timing[] = {static_cast<float>((GetTickCount64()-start_)%3600000)*.001f, static_cast<float>(frames_%65536), readable ? 1.f : 0.f, static_cast<float>(width_)/height_};
@@ -432,18 +596,26 @@ bool Pipeline::BeforeUI() {
         device_->SetTexture(3, aux ? aux->texture.Get() : black_.Get()); device_->SetTexture(4, extra ? extra->texture.Get() : black_.Get());
         if (FAILED(Quad(shaders_[i].Get(), w, h))) { failed_ = true; if (log_) log_("effect draw failed; pack disabled until device recreation"); return false; }
     }
+    if(meterTarget && temporalTarget) {
+        std::swap(*meterTarget,meter_);
+        std::swap(*temporalTarget,history_);
+        lastView_=view_;lastProjection_=projection_;
+        temporalReady_=true;
+    }
     processedFrame_ = true;
     ++processed_;
     if (processed_ == 1 && log_) log_("first scene processed before UI; depth=" + std::to_string(readable) +
         " skies=" + std::to_string(skies_) + " lamps=" + std::to_string(lampCount_));
     return true;
 }
-void Pipeline::End() { RestoreDepth(); }
-bool Pipeline::Capture(const std::filesystem::path& file) {
+void Pipeline::End() { world_.Finish(); RestoreDepth(); }
+bool Pipeline::Capture(const std::filesystem::path& file, bool beforeLighting) {
     if (!device_ || !initialized_) return false;
     Com<IDirect3DSurface9> back, read;
     D3DSURFACE_DESC desc = {}; D3DLOCKED_RECT locked = {};
-    if (FAILED(device_->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&back)) || FAILED(back->GetDesc(&desc)) ||
+    if (beforeLighting) back=scene_.surface;
+    else if(FAILED(device_->GetBackBuffer(0,0,D3DBACKBUFFER_TYPE_MONO,&back))) return false;
+    if (!back || FAILED(back->GetDesc(&desc)) ||
         (desc.Format != D3DFMT_A8R8G8B8 && desc.Format != D3DFMT_X8R8G8B8) ||
         FAILED(device_->CreateOffscreenPlainSurface(desc.Width,desc.Height,desc.Format,D3DPOOL_SYSTEMMEM,&read,nullptr)) ||
         FAILED(device_->GetRenderTargetData(back.Get(),read.Get())) || FAILED(read->LockRect(&locked,nullptr,D3DLOCK_READONLY))) return false;
@@ -453,9 +625,35 @@ bool Pipeline::Capture(const std::filesystem::path& file) {
         for(UINT x=0;x<desc.Width;++x) pixels[static_cast<size_t>(y)*desc.Width+x]=row[x]|0xff000000;
     }
     read->UnlockRect();
+    // Only diagnostics compare the actual linear colour before/after the
+    // water pass. A nonempty mirror alone says nothing about visible pixels.
+    if(!beforeLighting && log_ && processedFrame_ && pack_.passes.size()>3 &&
+            pack_.passes[1].name=="relight" && pack_.passes[2].name=="water") {
+        auto samples=[&](const Target& input) {
+            std::vector<std::array<WORD,3>> rgb;
+            Com<IDirect3DSurface9> copy;
+            D3DSURFACE_DESC fmt{};
+            if(!input.surface || FAILED(input.surface->GetDesc(&fmt)) || fmt.Format!=D3DFMT_A16B16G16R16F ||
+               FAILED(device_->CreateOffscreenPlainSurface(fmt.Width,fmt.Height,fmt.Format,D3DPOOL_SYSTEMMEM,&copy,nullptr)) ||
+               FAILED(device_->GetRenderTargetData(input.surface.Get(),copy.Get())) ||
+               FAILED(copy->LockRect(&locked,nullptr,D3DLOCK_READONLY)))return rgb;
+            for(UINT y=0;y<fmt.Height;y+=8) {
+                auto* row=reinterpret_cast<const WORD*>(static_cast<const BYTE*>(locked.pBits)+y*locked.Pitch);
+                for(UINT x=0;x<fmt.Width;x+=8)rgb.push_back({row[x*4],row[x*4+1],row[x*4+2]});
+            }
+            copy->UnlockRect();
+            return rgb;
+        };
+        const auto a=samples(targets_[1]),b=samples(targets_[2]);
+        if(a.size()==b.size() && !a.empty()) {
+            size_t changed=0;
+            for(size_t i=0;i<a.size();++i)if(a[i]!=b[i])++changed;
+            log_("water colour samples changed="+std::to_string(changed)+"/"+std::to_string(a.size()));
+        }
+    }
     // Count visible depth responses in the existing half-resolution AO pass.
     // Only diagnostic captures perform CPU readback.
-    if (log_ && !targets_.empty() && targets_[0].surface && pack_.passes[0].name=="occlusion") {
+    if (!beforeLighting && log_ && !targets_.empty() && targets_[0].surface && pack_.passes[0].name=="occlusion") {
         D3DSURFACE_DESC mask{};
         Com<IDirect3DSurface9> copy;
         if (SUCCEEDED(targets_[0].surface->GetDesc(&mask)) &&

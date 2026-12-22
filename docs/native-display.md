@@ -21,10 +21,13 @@ Enable Native borderless display in Manager, choose **高画质光影** under **
 
 ![Time of day and weather in battle](native-display-lighting.webp)
 
-- Ground scenes estimate time and cloud cover from fog colour and use the map's key light direction. Choose dawn, day, dusk or night and clear, cloudy, rainy, snowy or foggy conditions. Map particles and weapon effects keep rendering. Manual rain and snow add precipitation. Use Auto on maps with their own precipitation.
-- Space terrain keeps its star field and planets without clouds, fog or precipitation. Scenes without a sky pass keep their backdrop. Auto relies on terrain flags and fog colour. Unusual maps may need a manual override.
-- Beams, thrusters, flames and lamps cast a glow from local highlights. Contact shadows and ambient occlusion use visible depth. Off-screen objects cannot cast these shadows. Emissive pixels are separate from [author-placed point lights](map-import.md#map-lighting).
-- Shader Model 3.0 and the system shader compiler are required. MSAA or unavailable depth sampling leaves sky, colour and glow enabled while disabling depth effects. If compilation fails, the log identifies the file and error and native rendering continues.
+- On ground maps, Auto estimates time and cloud cover from fog colour, uses the map's main light and recognises supported native snowfall. You can also select dawn, day, dusk or night and clear, cloudy, rainy, snowy or foggy weather. Battle particles and map weather remain active. Use Auto if the map already has precipitation to avoid doubling it.
+- Sunlight or moonlight casts shadows across the terrain and units. Look for reflected colour near [author-placed point lights](map-import.md#map-lighting), beams, thrusters and explosions. The renderer selects up to 20 local lights by brightness and distance. Some transparent particles retain only their original glow.
+- Exposed flat ground gets wet in the rain. Water reflects buildings and clouds, and raindrops produce ripples. Overhead objects shelter surfaces from added precipitation. Underwater, distant objects fade and high frequencies soften. **环境音量** defaults to 60% of the game's effects level. Set it to zero to mute ambience separately. Save and restart after changing settings.
+- Space maps keep their star fields and planets. Ground clouds, fog, precipitation, water and ambience are disabled. Maps without a sky stage retain their backdrop.
+- Manager builds a local lighting index from installed maps. Launch through Manager after installing new maps to refresh it. Unrecognised terrain still uses the scene's geometry and lights. Existing maps need no edits. New maps can declare water surfaces and point lights.
+- Shadow range is limited and objects culled by the game may be missing. Reflections prioritise the nearest main water plane, with screen sampling for other elevations. Mesh and texture detail depend on the original assets.
+- Shader Model 3.0 and the system shader compiler are required. MSAA or missing native depth sampling can reduce contact shadows and edge accuracy. If compilation fails, native rendering continues and the log identifies the error. To improve performance, reduce the rendering resolution or turn off battle lighting.
 
 ## Display & battle HUD settings
 

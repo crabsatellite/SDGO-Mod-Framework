@@ -229,7 +229,10 @@ bool __fastcall Change(void* self, void*, bool windowed, int w, int h, bool vsyn
     const int state = Field<int>(0x4a0);
     // Entering combat (state 21) may itself request 1024x768. On the way
     // out the renderer restores the menu *before* the app leaves state 22.
-    SelectCanvas(w == menuWidth && h == menuHeight && state != 21);
+    const bool returningToMenu=w == menuWidth && h == menuHeight && state != 21;
+    if (returningToMenu && !previous && native_display::frameEvents.lost)
+        native_display::frameEvents.lost();
+    SelectCanvas(returningToMenu);
     RECT current{};
     if (!IsIconic(gameWindow) &&
         (!GetWindowRect(gameWindow, &current) || !EqualRect(&current, &bounds) ||

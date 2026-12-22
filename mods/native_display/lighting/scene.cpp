@@ -1,4 +1,5 @@
 #include "scene.h"
+#include "world_device.h"
 #include "../offscreen_msaa.h"
 #include "pipeline.h"
 #include <algorithm>
@@ -18,6 +19,7 @@ const bool* menu;
 BYTE** document;
 IDirect3DDevice9* device;
 sdgo::graphics::Pipeline pipeline;
+Ambience ambience;
 unsigned limit, captured;
 unsigned long long lastFrame;
 bool active, seen, traced, sweep;
@@ -25,6 +27,28 @@ sdgo::graphics::Options initial;
 unsigned traceFrames;
 unsigned int segments;
 std::filesystem::path output;
+
+bool SampleTerrain(sdgo::graphics::TerrainKey& key) {
+    __try {
+        if (!document || !*document) return false;
+        auto* terrain=*reinterpret_cast<BYTE**>(*document+0x82C0);
+        if (!terrain) return false;
+        auto heights=*reinterpret_cast<const float**>(terrain+0x10);
+        auto w=*reinterpret_cast<UINT*>(terrain+0x24), h=*reinterpret_cast<UINT*>(terrain+0x28);
+        if (!heights||!w||!h||w>4096||h>4096||*reinterpret_cast<UINT*>(terrain+0xd1ec)!=(w+1)*(h+1)-1)return false;
+        key.width=w;key.height=h;key.grid=heights;
+        const auto cells=*reinterpret_cast<const DWORD**>(terrain+0x18);
+        const auto nx=*reinterpret_cast<UINT*>(terrain+0x64),nz=*reinterpret_cast<UINT*>(terrain+0x68);
+        if (cells && nx && nz && nx<=4096 && nz<=4096) {
+            for(unsigned j=1;j<16;j+=2)for(unsigned i=1;i<16;i+=2)key.flags+=cells[(j*nz/16)*nx+i*nx/16];
+        }
+        key.dx=*reinterpret_cast<float*>(terrain+0x3c);
+        key.dz=*reinterpret_cast<float*>(terrain+0x44);
+        int n=0;
+        for(unsigned j=1;j<8;j+=2)for(unsigned i=1;i<8;i+=2)key.heights[n++]=heights[(j*h/8)*(w+1)+i*w/8];
+        return true;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
 
 bool InSpace() {
     // Same CTerrain flags as the native battle navigation. The global field
@@ -65,7 +89,8 @@ void Context(const char* stage) {
     TracePhase(stage);
     if (!device) return;
     const bool space = InSpace();
-    pipeline.Observe(space);
+    sdgo::graphics::TerrainKey key{};
+    pipeline.Observe(space,SampleTerrain(key)?&key:nullptr);
     if (!seen || (limit && !traced && pipeline.Frames()%600 == 0)) {
         traced = true;
         DWORD fog = 0, ambient = 0;
@@ -85,15 +110,32 @@ void Context(const char* stage) {
     }
 }
 
+sdgo::graphics::WorldDevice world;
+unsigned long long collectTicks, gameTicks, shadingTicks, finishTicks, totalTicks, started;
+unsigned long long Clock() {
+    LARGE_INTEGER t; QueryPerformanceCounter(&t); return t.QuadPart;
+}
+HRESULT Submit(IDirect3DDevice9* d, const sdgo::graphics::DrawCall& call) {
+    const auto t0=limit?Clock():0;
+    // Later segments reuse the geometry for native depth-of-field and
+    // distortion. Replaying those batches would double-count every caster.
+    if (active && segments==1 && !pipeline.Rendered()) pipeline.Record(call);
+    const auto t1=limit?Clock():0;
+    const auto hr=call.Draw(d);
+    if(limit){collectTicks+=t1-t0;gameTicks+=Clock()-t1;}
+    return hr;
+}
 void __fastcall Begin(void* renderer, void*) {
     // The world, built-in post effects and HUD are separate BeginScene
     // pairs within one Present. Keep the world projection across those pairs.
     if (!active && !*menu) {
         segments = 0;
         active = true;
+        started=Clock();
         traced = false;
         std::memcpy(&device, static_cast<const BYTE*>(renderer) + 8, sizeof(device));
         pipeline.Begin(device);
+        world.Begin(renderer,device,Submit);
     }
     ++segments;
     TracePhase("begin");
@@ -113,24 +155,49 @@ void __fastcall Sky(void* sky, void*, const D3DMATRIX* matrix) {
     skyScene(sky, matrix);
 }
 void __fastcall BeforeUI(void* renderer, void*, int width, int height, char screen) {
+    if (active && screen) world.End();
     TracePhase(screen ? "hud" : "lens");
+    const auto before=Clock();
     if (active && screen && pipeline.BeforeUI() && traceFrames < 3) {
         host->Log(owner,SDGO_LOG_INFO,"lighting HUD boundary frame=%llu segments=%u screen=%dx%d depth=%d",
                   pipeline.Frames(),segments,width,height,pipeline.DepthAvailable());
         ++traceFrames;
     }
+    if (active) shadingTicks+=Clock()-before;
     beginUi(renderer, width, height, screen);
 }
 void Finish() {
     if (!active) return;
+    const auto t=Clock();
+    world.End();
     pipeline.End();
+    if (pipeline.Rendered()) ambience.Tick(pipeline.Sound()); else ambience.Stop();
+    if(limit) {
+        finishTicks+=Clock()-t;
+        totalTicks+=Clock()-started;
+        if(pipeline.Frames()%90==0) {
+            LARGE_INTEGER freq; QueryPerformanceFrequency(&freq);
+            const double factor=1000./freq.QuadPart/90.;
+            host->Log(owner,SDGO_LOG_INFO,"render timing ms collect %.2f native %.2f shade %.2f release %.2f total %.2f",collectTicks*factor,gameTicks*factor,shadingTicks*factor,finishTicks*factor,totalTicks*factor);
+            collectTicks=gameTicks=shadingTicks=finishTicks=totalTicks=0;
+        }
+    }
     if (limit && pipeline.Frames()%600 == 0)
         host->Log(owner,SDGO_LOG_INFO,"lighting present frame=%llu segments=%u processed=%llu skies=%llu",
                   pipeline.Frames(),segments,pipeline.Processed(),pipeline.Skies());
+    if (limit && pipeline.Rendered() && pipeline.Frames()%30==0) {
+        const auto& a=pipeline.Sound();
+        host->Log(owner,SDGO_LOG_INFO,"environment mix t=%llu rain=%.3f shore=%.3f wind=%.3f speed=%.3f submerged=%.3f",
+            GetTickCount64(),a.rainfall,a.shore,a.wind,a.speed,a.submerged);
+    }
     if (captured < limit && pipeline.Rendered() && pipeline.Processed() > lastFrame + (sweep ? 360 : 145)) {
         lastFrame = pipeline.Processed();
+        if (sweep) pipeline.Capture(output/(L"before-lighting-"+std::to_wstring(captured+1)+L".png"),true);
         if (pipeline.Capture(output / (L"frame-" + std::to_wstring(captured+1) + L".png"))) {
             ++captured;
+            auto s=pipeline.Survey();
+            host->Log(owner,SDGO_LOG_INFO,"draw summary all=%u meshes=%u programmable=%u skipped=%u fx=%u lights=%u water=%u material=%u shadow=%u samples=%u/%u/%u reflections=%u/%u shelter=%u/%u",
+                s.submitted,s.meshes,s.actorShaders,s.skipped,s.effects,s.nearLights,s.waterPlanes,s.materialDraws,s.shadowDraws,s.surfaceSamples,s.shadowSamples,s.waterSamples,s.mirrorDraws,s.mirrorSamples,s.shelterDraws,s.shelterSamples);
             const auto& env = pipeline.Conditions();
             host->Log(owner,SDGO_LOG_INFO,"lighting capture %u, frames=%llu processed=%llu skies=%llu hour=%d weather=%d space=%d readable=%d",
                 captured,pipeline.Frames(),pipeline.Processed(),pipeline.Skies(),
@@ -153,6 +220,8 @@ void Finish() {
     active = false;
 }
 void Lost() {
+    world.End();
+    ambience.Stop();
     pipeline.Lost();
     device = nullptr;
     active = seen = false;
@@ -177,6 +246,7 @@ bool InstallLighting(const SdgoApi* api, SdgoMod* mod, const bool* menuState, bo
     }
     limit = std::clamp(api->SettingInt(mod,"LightingCaptures",0),0,12);
     output = base / L"captures";
+    ambience.Configure(base.parent_path().parent_path().parent_path(),api->SettingInt(mod,"EnvironmentVolume",60));
     sdgo::graphics::Options options;
     using namespace sdgo::graphics;
     char time[24]{}, weather[24]{};

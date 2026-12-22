@@ -1,0 +1,142 @@
+"""Build a local-only scene lighting index from the installed terrain definitions."""
+from __future__ import annotations
+
+import hashlib
+import stat
+import math
+from pathlib import Path
+import struct
+
+from . import storage
+
+MAGIC = b'SDGOENV5'
+MAX_SCENES = 1024
+MAX_LIGHTS = 1024
+MAX_PLANES = 512
+
+
+def _properties(t):
+    w, h = t.sections_x*t.tiles_x, t.sections_z*t.tiles_z
+    if not (1 <= w <= 4096 and 1 <= h <= 4096 and len(t.heights) == (w+1)*(h+1)):
+        raise ValueError('invalid terrain dimensions')
+    # Samples distinguish similarly lit maps. Do not write height grids, meshes or textures.
+    probes = [t.heights[(j*h//8)*(w+1)+i*w//8] for j in range(1, 8, 2) for i in range(1, 8, 2)]
+    water = []
+    for plane in t.waters:
+        pose = plane.transform
+        if abs(pose.up[1]) < .96:
+            continue
+        x, y, z = pose.position
+        dx, _, dz = pose.forward
+        sx, _, sz = pose.scale
+        size = math.hypot(dx, dz)
+        if size > 1e-5 and 0 < abs(sx) <= 1e6 and 0 < abs(sz) <= 1e6:
+            water.append((x, y, z, abs(sx)/2, abs(sz)/2, dx/size, dz/size))
+    lights = [(*m.position, m.range, *m.diffuse[:3], 1.) for m in t.dynamic_lights
+              if m.type == 1 and .1 < m.range <= 1e6 and any(c > 0. for c in m.diffuse[:3])]
+    if len(lights) > MAX_LIGHTS or len(water) > MAX_PLANES:
+        raise ValueError('oversize environment record')
+    weather = (t.props.weather_effect or b'').decode('utf-16-le').split('\0')[0].lower()
+    # Numeric references identify native weather systems, never package their assets.
+    weather_id = {'fxrs\\0092.zfx': 4, 'fxrs\\0368.zfx': 6, 'fxrs\\0507.zfx': 7}.get(weather, 0)
+    if t.props.terrain_render:
+        weather_id |= 0x100
+    flags = 0
+    if t.attributes:
+        nx, nz = round(w*t.scale[0]/32), round(h*t.scale[2]/32)
+        if nx*nz == len(t.attributes):
+            flags = sum(t.attributes[(j*nz//16)*nx+i*nx//16] for j in range(1,16,2) for i in range(1,16,2)) & 0xffffffff
+    scene = (*t.scale[::2], *t.light_vector, *probes)
+    if not all(math.isfinite(v) for group in [scene, *lights, *water] for v in group):
+        raise ValueError('non-finite terrain lighting')
+    return (struct.pack('<8I21f', w, h, t.fog_color, t.light_diffuse, flags, weather_id, len(lights), len(water), *scene)
+            + b''.join(struct.pack('<8f', *row) for row in lights)
+            + b''.join(struct.pack('<7f', *row) for row in water))
+
+
+def build(client: Path):
+    from owner.collection_capsule.client import ArchiveReader
+    from owner.maps import trn_format
+    from owner.native_archive import OverlayReader
+    from contextlib import ExitStack
+    with ExitStack() as stack:
+        base = ArchiveReader(client/'GPackData.zdx', client/'GPackData.zpk', loose_root=client)
+        from owner.units.assets import Baseline
+        # Referenced terrains take priority over unused prototypes with
+        # identical height/lighting but unrelated prop and lamp placement.
+        records = Baseline(client)._records('gdrs/0254.gdt', 844)
+        active = {raw[0xd1:0x135].decode('utf-16-le').split(chr(0))[0].replace(chr(92), '/').lower()
+                  for raw in records.values()}
+        resources = {name: base for name in active if name.startswith('trns/') and name.endswith('.trn') and base.has(name)}
+        folder = client/'sdgo/mods/map_catalog'
+        if (folder/'resources.zdx').is_file() and (folder/'resource-overlay.ini').is_file():
+            cfg = storage.ini_values((folder/'resource-overlay.ini').read_bytes())['runtime']
+            maps = stack.enter_context(OverlayReader((folder/'resources.zdx').read_bytes(),
+                                                     folder/'resources.zpk', cfg.getint('parts', 1),
+                                                     cfg.getint('part_chunks', 0)))
+            resources.update((name, maps) for name in maps.names() if name.startswith('trns/') and name.endswith('.trn'))
+        if len(resources) > MAX_SCENES:
+            raise ValueError('oversize terrain list')
+        rows, errors = [], []
+        for name, archive in sorted(resources.items()):
+            try:
+                rows.append(_properties(trn_format.parse(archive.read(name))))
+            except (ValueError, OSError, UnicodeError, struct.error, OverflowError) as exc:
+                errors.append({'terrain': name, 'reason': type(exc).__name__})
+    return MAGIC + struct.pack('<I', len(rows)) + b''.join(rows), errors
+
+
+def prepare(client: Path, *, force=False):
+    """Refresh before launch, once per installed pack revision. Fail back to native scene inputs."""
+    directory = client/'sdgo/local-state/lighting'
+    record = directory/'index.json'
+    target = directory/'environment.bin'
+    try:
+        if not force:
+            cfg = client/'sdgo/mods/native_display/mod.ini'
+            if not cfg.is_file():
+                return
+            ini = storage.ini_values(cfg.read_bytes())
+            if not ini.getboolean('mod', 'enabled', fallback=False) or ini.get('settings', 'Lighting', fallback='off').lower() == 'off':
+                return
+        for path in (client/'sdgo', directory.parent, directory, record, target):
+            try:
+                info = path.lstat()
+            except FileNotFoundError:
+                continue
+            if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                return
+        if not directory.resolve().is_relative_to(client.resolve()):
+            return
+    except Exception as error:
+        return {'build_error': type(error).__name__}
+    try:
+        entries = [client/'GPackData.zdx', client/'GPackData.zpk', client/'gdrs/0254.gdt']
+        entries.extend(sorted(client.glob('GPackData*.zpk*')))
+        mod = client/'sdgo/mods/map_catalog'
+        entries.extend([mod/'resources.zdx', mod/'resource-overlay.ini', *sorted(mod.glob('resources.zpk*'))])
+        entries.extend(sorted((client/'trns').glob('*.trn')))
+        stamp = [[p.relative_to(client).as_posix(), p.stat().st_size, p.stat().st_mtime_ns]
+                 for p in entries if p.is_file()]
+        try:
+            state = storage.read_json(record, {}) if record.is_file() and record.stat().st_size <= 2*1024**2 else {}
+        except (ValueError, UnicodeError):
+            state = {}
+        if (not force and isinstance(state, dict) and state.get('format') == MAGIC.decode() and
+                state.get('inputs') == stamp and target.is_file() and target.stat().st_size <= 16*1024**2 and
+                hashlib.sha256(target.read_bytes()).hexdigest() == state.get('sha256')):
+            return state
+        raw, errors = build(client)
+        result = {'format': MAGIC.decode(), 'inputs': stamp, 'sha256': hashlib.sha256(raw).hexdigest(),
+                  'scenes': struct.unpack_from('<I',raw,8)[0], 'errors': errors}
+        storage.atomic(target, raw)
+        storage.atomic(record, storage.json_bytes(result))
+        return result
+    except Exception as error:
+        # A cache problem must never block a launch or serve another map's old lighting.
+        try:
+            storage.atomic(target, MAGIC + bytes(4))
+            storage.atomic(record, storage.json_bytes({'build_error': type(error).__name__}))
+        except OSError:
+            pass
+        return {'build_error': type(error).__name__}
