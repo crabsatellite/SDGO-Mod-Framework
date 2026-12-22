@@ -2,6 +2,8 @@
 // clipped to the actual water-plane silhouettes or upward-facing rain patches.
 sampler2D Lit:register(s0);
 sampler2D Scene:register(s1);
+sampler2D Emission:register(s3);
+float4 InputSize:register(c5);
 sampler2D NormalZ:register(s5);
 sampler2D WaterZ:register(s8);
 sampler2D Noise:register(s9);
@@ -40,7 +42,7 @@ float2 drops(float2 p,float t) {
     [unroll] for(int i=0;i<4;++i){
         float2 cell=f+float2(i%2,i/2)-step(frac(p),.5);
         float2 rnd=noise(cell+.5);
-        float age=frac(t*.97+rnd.y);
+        float age=frac(t*1.42+rnd.y);
         float2 q=p-cell-.12-.76*rnd;
         float r=length(q);
         float x=r-age*.53;
@@ -65,11 +67,39 @@ float3 sky(float3 v) {
     c+=float3(1,.73,.39)*(pow(mu,18)*.37+pow(mu,430)*2.5)*(1.-Sun.w);
     return lerp(c,c*float3(.04,.062,.16),night);
 }
+// Integrate additive light over the ray footprint. The native scene has
+// no particle depth. Resolving individual sprite texels at each step leaves
+// a row of disconnected copies of the same thruster on wet surfaces.
+float4 EmissionHorizontal(float2 uv:TEXCOORD0):COLOR0 {
+    if(Climate.z>.5 || Conditions.w>.5 || (Active.w<.5 && Conditions.y<.01))return 0;
+    float3 colour=0;float mass=0;
+    [unroll] for(int j=-5;j<=5;++j) {
+        float weight=exp(-.117*j*j);
+        float3 rgb=tex2Dlod(Lit,float4(uv+float2(j*2.1*InputSize.x,0),0,0)).rgb;
+        float high=max(rgb.r,max(rgb.g,rgb.b));
+        float saturation=high-min(rgb.r,min(rgb.g,rgb.b));
+        colour+=weight*rgb*smoothstep(.42,.93,high)*smoothstep(.07,.48,saturation);
+        mass+=weight;
+    }
+    return float4(colour/mass,1);
+}
+float4 EmissionVertical(float2 uv:TEXCOORD0):COLOR0 {
+    if(Climate.z>.5 || Conditions.w>.5 || (Active.w<.5 && Conditions.y<.01))return 0;
+    float3 colour=0;float mass=0;
+    [unroll] for(int j=-6;j<=6;++j) {
+        float weight=exp(-.096*j*j);
+        float3 rgb=tex2Dlod(Lit,float4(uv+float2(0,j*1.6*InputSize.y),0,0)).rgb;
+        colour+=weight*rgb;
+        mass+=weight;
+    }
+    return float4(colour/mass,1);
+}
 float3 reflectScene(float3 start,float3 direction,float3 backdrop,float roughness) {
     float3 q=start;
     float3 stepV=direction*clamp(start.z*.018,4,100);
     float3 color=backdrop;
     float3 radiant=0;
+    float2 lastUV=.5+float2(.5,-.5)*start.xy/(max(.01,start.z)*Projection.zw);
     [loop] for(int j=0;j<24;j++) {
         q+=stepV;
         if(q.z<=.05)break;
@@ -81,15 +111,24 @@ float3 reflectScene(float3 start,float3 direction,float3 backdrop,float roughnes
         float width=max(4.,abs(stepV.z)*1.9+q.z*.023);
         // Bright alpha sprites have no depth. Pick up their colour near the
         // first opaque hit, keeping it out of occluded sections of the ray.
-        float3 rgb=max(h.rgb,0);
-        float high=max(rgb.r,max(rgb.g,rgb.b));
-        float tint=high-min(rgb.r,min(rgb.g,rgb.b));
-        float heat=smoothstep(.49,1.07,high)*smoothstep(.12,.53,tint);
+        float3 radiance=tex2Dlod(Emission,float4(uv,0,0)).rgb;
         float nearHit=h.a>.05?saturate(1+min(0,dz)/max(80.,h.a*.44)):0;
-        radiant=max(radiant,rgb*heat*nearHit*smoothstep(.01,.12,edge));
+        // Perspective can spread two successive samples farther apart
+        // than a narrow engine flare. Integrate the intervening screen
+        // segment on long steps without extending the ray through walls.
+        float2 distanceUV=abs(uv-lastUV);
+        float extent=max(distanceUV.x*Frame.w,distanceUV.y);
+        if(nearHit>.02 && extent>.012 && extent<.11) {
+            float3 m=tex2Dlod(Emission,float4(lerp(lastUV,uv,.3333),0,0)).rgb;
+            float3 n=tex2Dlod(Emission,float4(lerp(lastUV,uv,.6667),0,0)).rgb;
+            radiance=max(radiance,max(m,n));
+        }
+        lastUV=uv;
+        radiant=max(radiant,radiance*nearHit*smoothstep(.01,.12,edge));
         if (h.a>0 && dz>0 && dz<width && j>0) {
             float fade=smoothstep(.005,.09,edge)*(1-.38*j/24.);
-            color=lerp(color,h.rgb,fade*(1-roughness*.7));
+            float3 matte=max(0,h.rgb-radiance*.85);
+            color=lerp(color,matte,fade*(1-roughness*.7));
             break;
         }
         stepV*=1.16;
@@ -125,7 +164,7 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     float2 wave=noise(xz*float2(.032,.084)+t*float2(.7,-.53))+noise(xz*float2(.018,.031)-t*float2(.38,.64))-1;
     float2 ripple=noise(xz*float2(.127,.244)+float2(.62,-.84)*t)-.5;
     wave=(wave*(.034+.052*weather)+ripple*.012)*validWater;
-    wave+=drops(xz/58.,t)*weather*.218;
+    wave+=drops(xz/35.,t)*weather*.162;
     float3 normal=normalize(toView(float3(wave.x,1,wave.y)));
     float3 incident=normalize(p);
     float3 bounce=reflect(incident,normal);
@@ -175,7 +214,7 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
         c=lerp(c,through,smoothstep(.24,.46,contrast)*.88);
     } else {
         c*=1-.32*damp;
-        c=lerp(c,reflected,damp*(.42+.51*fresnel));
+        c=lerp(c,reflected,damp*(.34+.59*fresnel));
         float rippleGlow=dot(wave,wave);
         c+=weather*float3(.33,.53,.69)*rippleGlow*flat;
         c+=reflected*weather*damp*float3(.11,.13,.18);

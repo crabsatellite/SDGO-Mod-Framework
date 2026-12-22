@@ -21,6 +21,7 @@ IDirect3DDevice9* device;
 sdgo::graphics::Pipeline pipeline;
 Ambience ambience;
 unsigned limit, captured;
+int lastAcoustics=-1;
 unsigned long long lastFrame;
 bool active, seen, traced, sweep;
 sdgo::graphics::Options initial;
@@ -185,8 +186,10 @@ void Finish() {
     if (limit && pipeline.Frames()%600 == 0)
         host->Log(owner,SDGO_LOG_INFO,"lighting present frame=%llu segments=%u processed=%llu skies=%llu",
                   pipeline.Frames(),segments,pipeline.Processed(),pipeline.Skies());
-    if (limit && pipeline.Rendered() && pipeline.Frames()%30==0) {
-        const auto& a=pipeline.Sound();
+    const auto& a=pipeline.Sound();
+    const int acoustics=int(a.rainfall>0)+2*int(a.submerged>0)+4*int(a.wind>0);
+    if (limit && pipeline.Rendered() && (pipeline.Frames()%12==0 || acoustics!=lastAcoustics)) {
+        lastAcoustics=acoustics;
         host->Log(owner,SDGO_LOG_INFO,"environment mix t=%llu rain=%.3f shore=%.3f wind=%.3f speed=%.3f submerged=%.3f",
             GetTickCount64(),a.rainfall,a.shore,a.wind,a.speed,a.submerged);
     }
@@ -222,6 +225,7 @@ void Finish() {
 void Lost() {
     world.End();
     ambience.Stop();
+    lastAcoustics=-1;
     pipeline.Lost();
     device = nullptr;
     active = seen = false;

@@ -8,6 +8,8 @@ sampler2D Albedo:register(s6);
 sampler2D Shadow:register(s7);
 sampler2D Noise:register(s9);
 sampler2D SkyColor:register(s13);
+sampler2D Hemisphere:register(s14);
+sampler2D SkyEnergy:register(s4);
 float4 SkyResponse:register(c39);
 float4 Size:register(c0);
 float4 Frame:register(c1);
@@ -27,6 +29,33 @@ float4 Active:register(c36);
 float4 Conditions:register(c37);
 float4 Local[40]:register(c40);
 
+// Cosine-weighted hemispherical irradiance for the six faces of an
+// ambient cube. Integrate the actual HDR atmosphere, including the cloud
+// field. The sharp solar disc is already handled by the directional light.
+float4 Irradiance(float2 uv:TEXCOORD0):COLOR0 {
+    if(SkyResponse.w<.5)return 0;
+    float3 normal=uv.x<.333?float3(1,0,0):uv.x<.667?float3(0,1,0):float3(0,0,1);
+    normal*=uv.y>.5?-1:1;
+    float3 sum=0;
+    [loop]for(int i=0;i<96;++i){
+        float y=(i+.5)/96.;
+        float phi=2.39996323*i;
+        float r=sqrt(1.-y*y);
+        float3 ray=float3(cos(phi)*r,y,sin(phi)*r);
+        float2 sampleUV=.5+.5*ray.xz/(1+y);
+        float3 sky=tex2Dlod(Hemisphere,float4(sampleUV,0,0)).rgb;
+        float cosine=max(dot(normal,ray),0);
+        sum+=min(float3(1.6,1.4,1.3),sky)*cosine;
+    }
+    return float4(sum*(2./96.),1);
+}
+float3 diffuseSky(float3 n) {
+    float3 wt=n*n;
+    float3 x=tex2Dlod(SkyEnergy,float4(1./6.,n.x>0?.25:.75,0,0)).rgb;
+    float3 y=tex2Dlod(SkyEnergy,float4(.5,n.y>0?.25:.75,0,0)).rgb;
+    float3 z=tex2Dlod(SkyEnergy,float4(5./6.,n.z>0?.25:.75,0,0)).rgb;
+    return x*wt.x+y*wt.y+z*wt.z;
+}
 float3 worldDir(float3 v) {return v.x*Right.xyz+v.y*Up.xyz+v.z*Forward.xyz;}
 float shadowTerm(float3 p,float3 normal,float nl) {
     if(Active.y<.5)return 1;
@@ -88,6 +117,13 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     float hemi=wn.y*.5+.5;
     float occlusion=lerp(1,saturate(contacts.r),Effects.z);
     float3 ambient=lerp(float3(.255,.192,.171)*(.72-.5*night),tint*.72,hemi);
+    if(SkyResponse.w>.5) {
+        float3 ir=diffuseSky(wn);
+        float3 ground=float3(.147,.117,.104)*(1-.76*night);
+        float3 indirect=ir*lerp(.86,.76,dusk+dawn)+ground*(1-hemi);
+        indirect+=float3(.092,.025,.010)*(dusk+dawn)*hemi*(1.-storm*.65);
+        ambient=lerp(ambient,indirect,lerp(.65,.49,night));
+    }
     float3 direct=sunny*(1.27-.91*storm)*(.88-.28*night);
     ambient=lerp(ambient,float3(.17,.236,.342),Climate.z);
     direct=lerp(direct,float3(1.68,1.70,1.81),Climate.z);

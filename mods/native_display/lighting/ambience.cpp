@@ -75,11 +75,13 @@ void WeatherMixer::Render(int16_t* buffer,unsigned frames,const SoundScene& scen
 }
 
 namespace {
-constexpr unsigned Samples=2048;
+// Keep about 105 ms queued so water entry does not trail the camera
+// by a quarter second. Four blocks cover short frame-time spikes.
+constexpr unsigned Samples=1152;
 struct AudioBlock { WAVEHDR hdr{}; std::array<int16_t,Samples*2> data{}; };
 struct Output {
     HWAVEOUT device{};
-    std::array<AudioBlock,5> buffers{};
+    std::array<AudioBlock,4> buffers{};
     unsigned next=0;
     WeatherMixer mixer;
     bool Open() {

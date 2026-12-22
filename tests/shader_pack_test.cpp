@@ -13,7 +13,7 @@ int wmain(int argc, wchar_t** argv) {
         Check(argc == 2, "expected source packs directory");
         Pack pack; std::string error;
         Check(LoadPack(argv[1], "cinematic-high", pack, error), error.c_str());
-        Check(pack.passes.size() == 12 && !pack.sky.empty(), "bundled graph incomplete");
+        Check(pack.passes.size() == 15 && pack.passes[5].auxiliary=="emit_y" && pack.passes[2].extra=="sky_irradiance" && !pack.sky.empty(), "bundled graph incomplete");
         Check(!LoadPack(argv[1], "../cinematic-high", pack, error), "directory traversal accepted");
         Check(!LoadPack(argv[1], "C:pack", pack, error), "drive-relative path accepted");
         wchar_t temp[MAX_PATH] = {}; GetTempPathW(MAX_PATH, temp);

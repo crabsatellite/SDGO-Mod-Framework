@@ -131,6 +131,7 @@ bool Pipeline::EffectsTargets(UINT w,UINT h) {
         const bool metering=pass.name=="meter";
         UINT x=metering?1:std::max(1U,w*pass.scale/100);
         UINT y=metering?1:std::max(1U,h*pass.scale/100);
+        if(pass.name=="sky_irradiance") { x=3; y=2; }
         auto format=(pass.name=="occlusion" || pass.name=="grade")?D3DFMT_A8R8G8B8:D3DFMT_A16B16G16R16F;
         if(!MakeTarget(targets_[i],x,y,format))return false;
         if(metering && !MakeTarget(meter_,x,y,format))return false;
@@ -524,9 +525,9 @@ bool Pipeline::BeforeUI() {
     float empty[4]={};device_->SetPixelShaderConstantF(36,empty,1);
     device_->SetPixelShaderConstantF(89,empty,1);
     // A world-oriented hemisphere keeps reflected clouds available beyond
-    // the camera frustum. Only refresh it while a wet surface can use it.
+    // the camera frustum and supplies diffuse sky irradiance on dry ground.
     bool probe=options_.sky && hemisphere_.texture && !frame.space && !submerged &&
-               (wetness_>.01f || (frame.water && !frame.water->empty()));
+               (skyFrame_==frames_ || wetness_>.01f || (frame.water && !frame.water->empty()));
     if (probe && (!probeFrame_ || frames_-probeFrame_>=7 ||
             probeHour_!=conditions_.hour || probeWeather_!=conditions_.weather)) {
         const float mode[]={0,dt_,1,0};
@@ -544,7 +545,8 @@ bool Pipeline::BeforeUI() {
     world_.Bind();
     const float weather[]={frame.rain*(1-submerged),wetness_,frame.dt,submerged};
     const bool dome=skyFrame_==frames_ && skyBack_.texture;
-    const float skyResponse[]={dome?1.f:0.f,probe?1.f:0.f,immersion,0};
+    const float skyResponse[]={dome?1.f:0.f,probe?1.f:0.f,immersion,
+                                (dome && probe && pack_.passes.size()>2 && pack_.passes[1].name=="sky_irradiance")?1.f:0.f};
     device_->SetPixelShaderConstantF(39,skyResponse,1);
     device_->SetTexture(13,dome?skyBack_.texture.Get():black_.Get());
     device_->SetTexture(14,probe?hemisphere_.texture.Get():black_.Get());
@@ -627,8 +629,8 @@ bool Pipeline::Capture(const std::filesystem::path& file, bool beforeLighting) {
     read->UnlockRect();
     // Only diagnostics compare the actual linear colour before/after the
     // water pass. A nonempty mirror alone says nothing about visible pixels.
-    if(!beforeLighting && log_ && processedFrame_ && pack_.passes.size()>3 &&
-            pack_.passes[1].name=="relight" && pack_.passes[2].name=="water") {
+    if(!beforeLighting && log_ && processedFrame_ && pack_.passes.size()>6 &&
+            pack_.passes[2].name=="relight" && pack_.passes[5].name=="water") {
         auto samples=[&](const Target& input) {
             std::vector<std::array<WORD,3>> rgb;
             Com<IDirect3DSurface9> copy;
@@ -644,7 +646,7 @@ bool Pipeline::Capture(const std::filesystem::path& file, bool beforeLighting) {
             copy->UnlockRect();
             return rgb;
         };
-        const auto a=samples(targets_[1]),b=samples(targets_[2]);
+        const auto a=samples(targets_[2]),b=samples(targets_[5]);
         if(a.size()==b.size() && !a.empty()) {
             size_t changed=0;
             for(size_t i=0;i<a.size();++i)if(a[i]!=b[i])++changed;
