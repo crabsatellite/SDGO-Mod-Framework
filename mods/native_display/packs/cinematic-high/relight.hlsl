@@ -11,6 +11,7 @@ sampler2D SkyColor:register(s13);
 sampler2D Hemisphere:register(s14);
 sampler2D SkyEnergy:register(s4);
 float4 SkyResponse:register(c39);
+float4 Ground:register(c90);
 float4 Size:register(c0);
 float4 Frame:register(c1);
 float4 Projection:register(c2);
@@ -139,12 +140,13 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     float3 color=albedo*radiance;
     // Saturated alpha particles and lamp masks also need to light nearby
     // receivers. Integrate a short-range diffuse bounce in camera space.
-    float3 bounceLight=0;
+    float3 bounceLight=0,neighbourhood=0;
     float noisePhase=frac(Frame.y*.61803+tex2D(Noise,uv*Size.zw/256).r)*6.283185;
     [loop] for(int k=0;k<10;++k) {
         float phi=2.399963*k+noisePhase;
         float2 at=uv+float2(cos(phi),sin(phi))*min(.16,90/max(z,1))*float2(1/Frame.w,1)*sqrt((k+.5)/10.);
         float3 incoming=tex2Dlod(Original,float4(at,0,0)).rgb;
+        neighbourhood+=incoming*.1;
         float dep=tex2Dlod(Depth,float4(at*Manual.yz,0,0)).r;
         float sampleZ=Projection.y/min(-.000001,dep-Projection.x);
         float3 q=float3((at.x*2-1)*Projection.z,(1-at.y*2)*Projection.w,1)*sampleZ;
@@ -155,7 +157,14 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
         float lum=smoothstep(.70,1.,bright)*smoothstep(.12,.48,bright-min(incoming.r,min(incoming.g,incoming.b)));
         bounceLight+=incoming*incoming*(.13*facing+lum*(.24+facing*.62))*weight;
     }
-    color+=bounceLight*(albedo+.075)*.26*Frame.z;
+    // A large, uniformly warm patch in a dust field is sunlit diffuse
+    // terrain. Only a contrasting flare should light the surroundings.
+    float soil=Ground.x*smoothstep(.036,.17,original.r-original.b)
+        *smoothstep(.39,.72,original.g/max(.01,original.r))
+        *(1-smoothstep(.19,.45,length(original-neighbourhood)))*Frame.z;
+    float dust=saturate(soil+Ground.x*valid*step(props.a,-.5)*.42);
+    color+=bounceLight*(albedo+.075)*.26*Frame.z*(1-.96*dust);
+    color=lerp(color,lerp(color,dot(color,float3(.213,.715,.072)).xxx*float3(.54,.71,.99),.57),night*dust);
     float gloss=lerp(.22,saturate(props.a),valid);
     float spec=pow(saturate(dot(n,normalize(nv+Key.xyz))),lerp(15,92,gloss));
     color+=direct*vis*spec*(.035+.18*gloss)*sunFacing;
@@ -183,6 +192,8 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     // a translucent sprite lies in front of a dark surface.
     float emission=smoothstep(.55,.99,peak)*smoothstep(.13,.58,saturation);
     float hot=smoothstep(.91,1,peak)*smoothstep(.42,.84,saturation);
+    emission*=1-dust;
+    hot*=1-dust;
     float3 hdr=lerp(color,native,emission)+native*hot*.18;
     float uiChroma=saturate((peak-.87)*10)*step(.81,saturation);
     hdr=lerp(hdr,native,uiChroma*.74);

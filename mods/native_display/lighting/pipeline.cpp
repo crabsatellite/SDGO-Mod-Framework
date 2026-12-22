@@ -548,6 +548,10 @@ bool Pipeline::BeforeUI() {
     const float skyResponse[]={dome?1.f:0.f,probe?1.f:0.f,immersion,
                                 (dome && probe && pack_.passes.size()>2 && pack_.passes[1].name=="sky_irradiance")?1.f:0.f};
     device_->SetPixelShaderConstantF(39,skyResponse,1);
+    // The native dust weather system also identifies porous ground on
+    // imported terrains. Do not infer this from the selected hour or map id.
+    const float ground[]={terrain_ && terrain_->weather==6 && !frame.space ? 1.f:0.f,0,0,0};
+    device_->SetPixelShaderConstantF(90,ground,1);
     device_->SetTexture(13,dome?skyBack_.texture.Get():black_.Get());
     device_->SetTexture(14,probe?hemisphere_.texture.Get():black_.Get());
     for(DWORD slot=13;slot<=14;slot++){

@@ -22,6 +22,8 @@ sampler2D Mirror:register(s12);
 float4 Plane:register(c38);
 sampler2D Atmosphere:register(s14);
 float4 SkyResponse:register(c39);
+float4 Ground:register(c90);
+sampler2D Material:register(s6);
 sampler2D Shelter:register(s15);
 row_major float4x4 ViewToRoof:register(c85);
 float4 Precipitation:register(c89);
@@ -157,6 +159,13 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     float2 patch=noise(pos.xz*.006+.43);
     float puddle=smoothstep(.28,.77,.7*patch.x+.3*noise(pos.xz*.021).y);
     float damp=Conditions.y*flat*(.43+.57*puddle);
+    if(Ground.x>.5 && validWater<.5) {
+        float3 raw=tex2Dlod(Scene,float4(uv,0,0)).rgb;
+        float porous=max(step(tex2Dlod(Material,float4(uv,0,0)).a,-.5),
+                         smoothstep(.045,.16,raw.r-raw.b)*smoothstep(.42,.65,raw.g/max(.01,raw.r)));
+        surface.rgb*=1-.32*Conditions.y*porous*saturate(n.y);
+        damp*=1.-.987*porous;
+    }
     float reflectivity=max(damp,validWater);
     if(reflectivity<.025)return surface;
     float t=Frame.x;
