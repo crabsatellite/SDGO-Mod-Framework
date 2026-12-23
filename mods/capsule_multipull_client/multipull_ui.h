@@ -13,6 +13,26 @@
 
 namespace sdgo::capsule_multipull::client {
 
+// Preserve the native border outside the hit rectangle in each state.
+constexpr int ButtonFrameExtent(int control, int normal, int frame) noexcept {
+    const auto extent = static_cast<std::int64_t>(control) + frame - normal;
+    return control > 0 && normal > 0 && frame > 0 && extent > 0 && extent <= INT32_MAX
+        ? static_cast<int>(extent) : 0;
+}
+
+// Keep both native compact skins at 1:1 if they fit the row and can carry
+// the confirmation caption. Give the leftover width to the purchase button.
+inline bool UseCompactButton(ThreeButtonRow& row, int w, int h) noexcept {
+    if (w > row.ten_w || w < 96 || h != row.height) return false;
+    const int right = row.cancel_x + row.cancel_w;
+    const int gap = row.ten_x - row.buy_x - row.buy_w;
+    row.cancel_w = row.ten_w = w;
+    row.cancel_x = right - w;
+    row.ten_x = row.cancel_x - gap - w;
+    row.buy_w = row.ten_x - gap - row.buy_x;
+    return true;
+}
+
 struct NativeWString {
     union {
         wchar_t small[8];

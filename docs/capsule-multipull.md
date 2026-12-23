@@ -6,7 +6,7 @@ Open an ordinary GP, coin, activity or collection capsule. **Buy** draws once. *
 
 ![Preview the count and price, check reward cards and return to the machine](capsule-multipull.webp)
 
-The batch-draw and confirmation buttons use the purchase dialog’s native hover and pressed styles and keep the current draw count visible.
+The batch and confirmation buttons use the purchase dialog’s native compact skin. The glow extends beyond the button on hover while its face and caption stay in place. Moving away restores the normal colors. Buy and Cancel retain the original localized captions and spacing.
 
 ## Buying and collecting rewards
 

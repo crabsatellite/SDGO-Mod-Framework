@@ -200,6 +200,20 @@ void TestUiLayoutAndPriceMath() {
     assert(row.cancel_x >= row.ten_x + row.ten_w);
     assert(row.cancel_x + row.cancel_w <= 220);
 
+    assert(!client::UseCompactButton(row, 100, 31));
+    assert(ComputeThreeButtonPlacement(410, 70, 215, 160, 31, 245, 100, &row));
+    assert(client::UseCompactButton(row, 100, 31));
+    assert(row.buy_w == 133 && row.ten_w == 100 && row.cancel_w == 100);
+    assert(row.ten_x - (row.buy_x + row.buy_w) == 8);
+    assert(row.cancel_x - (row.ten_x + row.ten_w) == 8);
+    assert(client::ButtonFrameExtent(row.ten_w, 100, 100) == 100);
+    assert(client::ButtonFrameExtent(row.ten_w, 100, 108) == 108);
+    assert(client::ButtonFrameExtent(row.height, 31, 39) == 39);
+    assert(client::ButtonFrameExtent(row.buy_w, 160, 168) == row.buy_w + 8);
+    assert(client::ButtonFrameExtent(111, 160, 160) == 111);
+    assert(client::ButtonFrameExtent(100, 0, 100) == 0);
+    assert(client::ButtonFrameExtent(INT32_MAX, 1, 2) == 0);
+
     // Reject impossibly narrow dialog.
     assert(!ComputeThreeButtonPlacement(140, 10, 170, 50, 24, 80, 50, &row));
 

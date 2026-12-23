@@ -96,6 +96,35 @@ bool CopySkinsFromButton(const UiBindings& ui, void* target, void* source,
     return HasThreeSkins(target);
 }
 
+// The button frame includes the native glow beyond the hit box. Fit the
+// normal face once and keep the original extra pixels on the other states.
+// The native renderer already applies the per-state origin offsets.
+bool FitButtonFrames(void* button) noexcept {
+    auto** first = Read<void**>(button, 0x1A4);
+    auto** last = Read<void**>(button, 0x1A8);
+    if (!first || !last || last <= first || last - first > 16) return false;
+    const int width = Read<int>(button, 0x154);
+    const int height = Read<int>(button, 0x158);
+    if (width <= 0 || height <= 0) return false;
+    int baseWidth = 0, baseHeight = 0;
+    for (auto** slot = first; slot != last; ++slot) {
+        auto* sprite = *slot ? Read<void*>(*slot) : nullptr;
+        auto* data = sprite ? Read<void*>(sprite, 0x168) : nullptr;
+        auto** frames = data ? Read<void**>(data, 0x0C) : nullptr;
+        if (!frames || !*frames) continue;
+        const int w = Read<int>(*frames, 4), h = Read<int>(*frames, 8);
+        if (w <= 0 || h <= 0) continue;
+        if (!baseWidth) { baseWidth = w; baseHeight = h; }
+        const int targetW = ButtonFrameExtent(width, baseWidth, w);
+        const int targetH = ButtonFrameExtent(height, baseHeight, h);
+        if (targetW <= 0 || targetH <= 0) return false;
+        Write<float>(sprite, 0x94, static_cast<float>(targetW) / w);
+        Write<float>(sprite, 0x98, static_cast<float>(targetH) / h);
+        Write<std::uint8_t>(sprite, 0xA0, 1);
+    }
+    return baseWidth != 0;
+}
+
 struct TextItems {
     std::uint8_t** first{};
     std::size_t count{};
@@ -125,7 +154,7 @@ void StyleButtonCaption(const UiBindings& ui, void* button, void* style,
     if (Read<float>(button,0x150) != depth) {
         Write<float>(button,0x150,depth);
         ui.refresh(button);
-        native_ui::FitSkins(button);
+        FitButtonFrames(button);
     }
     const int width = Read<int>(button, 0x154);
     const int height = Read<int>(button, 0x158);
@@ -298,7 +327,7 @@ void* UiBindings::CreateClonedButton(
                 ChildOf(existing, container) &&
                 HasThreeSkins(existing)) {
                 native_ui::Place(existing, refresh, x, y, width, height);
-                native_ui::FitSkins(existing);
+                FitButtonFrames(existing);
                 StyleButtonCaption(*this, existing, skin_source, caption);
                 return existing;
             }
@@ -315,7 +344,7 @@ void* UiBindings::CreateClonedButton(
         Write<std::uint8_t>(btn, 0x168, 0);
         if (!CopySkinsFromButton(*this, btn, skin_source, false)) return nullptr;
         native_ui::Place(btn, refresh, x, y, width, height);
-        if (!native_ui::FitSkins(btn)) return nullptr;
+        if (!FitButtonFrames(btn)) return nullptr;
         StyleButtonCaption(*this, btn, skin_source, caption);
         return btn;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -487,9 +516,10 @@ bool BuyDialogUi::Attach(
             return false;
         }
 
+        const bool compact = UseCompactButton(row, cw, Read<int>(cancel, 0x158));
         void* tenBtn = ui.CreateClonedButton(
             root, L"ModCapsuleTenBtn", row.ten_x, row.y, row.ten_w, row.height,
-            buy, L"连抽");
+            compact ? cancel : buy, L"连抽");
         if (!tenBtn) return false;
 
         back_btn_ = ui.CreateClonedButton(
@@ -567,24 +597,29 @@ void BuyDialogUi::UpdateAvailable(bool allowed) noexcept {
     ui_->SetControlState(back_btn_, false, false);
     auto place = [&](void* button, int x, int width) {
         native_ui::Place(button, ui_->refresh, x, row_.y, width, row_.height);
-        native_ui::FitSkins(button);
-        auto** first = Read<void**>(button, 0x190);
-        auto** end = Read<void**>(button, 0x194);
-        if (first && end && end > first && end - first <= 8) {
-            for (auto** t = first; t < end; ++t) {
-                if (!*t) continue;
-                Write<float>(*t, 0x48, 2.f);
-                Write<int>(*t, 0x50, width - 4);
-            }
+        FitButtonFrames(button);
+        // Reset the native text layout cache after a resize, without
+        // changing the localized caption, spacing or state colours.
+        const auto items = ButtonTextItems(button);
+        for (std::size_t i = 0; i < items.count; ++i) {
+            const auto* text = items.At(i);
+            if (!text) continue;
+            const auto original = Read<NativeWString>(text);
+            if (original.length > original.capacity || original.length > 128) continue;
+            const auto* value = original.capacity < 8 ? original.data.small : original.data.pointer;
+            if (!value) continue;
+            wchar_t buffer[129]{};
+            std::memcpy(buffer, value, original.length * sizeof(wchar_t));
+            const auto caption = View({buffer, original.length});
+            ui_->text_item(button, static_cast<int>(i), &caption, 0, static_cast<int>(Read<float>(text, 0x4C)),
+                           width, Read<int>(text, 0x54), Read<std::uint32_t>(text, 0x58),
+                           Read<std::uint32_t>(text, 0x5C), Read<std::uint8_t>(text, 0x64),
+                           Read<std::uint32_t>(text, 0x6C), Read<int>(text, 0x68));
         }
     };
     place(buy_btn_, show ? row_.buy_x : original_buy_x_, show ? row_.buy_w : original_buy_w_);
     place(cancel_btn_, show ? row_.cancel_x : original_cancel_x_, show ? row_.cancel_w : original_cancel_w_);
     native_ui::Place(ten_btn_, ui_->refresh, row_.ten_x, row_.y, row_.ten_w, row_.height);
-    if (show) {
-        ui_->SetControlText(buy_btn_, L"购买", 0xFF8FDCFFu, 2);
-        ui_->SetControlText(cancel_btn_, L"取消", 0xFF8FDCFFu, 2);
-    }
     StyleButtonCaption(*ui_,ten_btn_,buy_btn_,L"连抽");
     StyleButtonCaption(*ui_,back_btn_,cancel_btn_,L"返回");
     ui_->SetControlState(ten_btn_, show, show);
