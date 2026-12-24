@@ -163,9 +163,13 @@ def build_publication(builds: list[CompiledMap], output: Path, *, program: dict[
                                             sort_keys=True, default=str).encode()).hexdigest(),
         'runtime_policy': runtime_policy,
         'client_policy': {'retreats':retreats},
+        **({'environment': [(b.map_no,b.report.get('environment',{})) for b in builds]}
+           if any(b.report.get('environment') for b in builds) else {}),
     }, sort_keys=True).encode()).hexdigest()[:16]
     maps = [{'map_key': b.report['map_key'], 'map_no': b.map_no, 'map_id': b.map_id, 'variant': b.variant,
-             'trn': b.report['trn'], 'blocks': b.report.get('blocks', [])} for b in builds]
+             'trn': b.report['trn'], 'blocks': b.report.get('blocks', []),
+             **({k:b.report[k] for k in ('environment','environment_name')} if b.report.get('environment') else {})}
+            for b in builds]
     files = {PREFIX + 'catalog.bin': catalog,
              PREFIX + 'definitions.json': json.dumps({'protocol': 'sdgo.map-package', 'schema_version': 2,
                                                       'revision': revision, 'maps': maps, 'missions': mission_reports,

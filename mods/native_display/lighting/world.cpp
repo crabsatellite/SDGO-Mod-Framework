@@ -413,7 +413,7 @@ struct World::Impl {
         const bool precipitation=!f.space && (f.rain>0 || f.wetness>.01f || f.snow);
         for(int pass=0;pass<4;++pass) {
             const bool roof=pass==3,casting=pass==0 || roof,mirroring=pass==2;
-            if((mirroring&&!reflect)||(roof&&!precipitation))continue;
+            if((mirroring&&!reflect)||(roof&&!precipitation)||(pass==0 && !f.castShadows))continue;
             if(roof){
                 // Vertical orthographic depth, independent of the sun. Snap to
                 // a texel to keep rainfall stable while the camera moves.

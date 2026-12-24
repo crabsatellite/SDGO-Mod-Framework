@@ -1,3 +1,4 @@
+float4 SurfaceSettings:register(c92); // reflection, waves, wetness, cloud cover
 // Light and reflection are evaluated in linear space. Surface fragments are
 // clipped to the actual water-plane silhouettes or upward-facing rain patches.
 sampler2D Lit:register(s0);
@@ -158,7 +159,7 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     float weather=Conditions.x*outside;
     float2 patch=noise(pos.xz*.006+.43);
     float puddle=smoothstep(.28,.77,.7*patch.x+.3*noise(pos.xz*.021).y);
-    float damp=Conditions.y*flat*(.43+.57*puddle);
+    float damp=saturate(SurfaceSettings.z*Conditions.y*flat*(.43+.57*puddle));
     if(Ground.x>.5 && validWater<.5) {
         float3 raw=tex2Dlod(Scene,float4(uv,0,0)).rgb;
         float porous=max(step(tex2Dlod(Material,float4(uv,0,0)).a,-.5),
@@ -174,6 +175,7 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     float2 ripple=noise(xz*float2(.127,.244)+float2(.62,-.84)*t)-.5;
     wave=(wave*(.034+.052*weather)+ripple*.012)*validWater;
     wave+=drops(xz/35.,t)*weather*.162;
+    wave*=SurfaceSettings.y;
     float3 normal=normalize(toView(float3(wave.x,1,wave.y)));
     float3 incident=normalize(p);
     float3 bounce=reflect(incident,normal);
@@ -218,17 +220,17 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
         transmitted=lerp(transmitted,through,.62*faceOn);
         c=lerp(waterBody,transmitted,.28+transmission*.67);
         float reflectance=.052+.28*grazing*grazing+.66*fresnel;
-        c=lerp(c,reflected,reflectance)+foam*.12;
+        c=lerp(c,reflected,saturate(reflectance*SurfaceSettings.x))+foam*.12;
         float contrast=max(original.r,max(original.g,original.b))-min(original.r,min(original.g,original.b));
         c=lerp(c,through,smoothstep(.24,.46,contrast)*.88);
     } else {
         c*=1-.32*damp;
-        c=lerp(c,reflected,damp*(.34+.59*fresnel));
+        c=lerp(c,reflected,saturate(damp*(.34+.59*fresnel)*SurfaceSettings.x));
         float rippleGlow=dot(wave,wave);
         c+=weather*float3(.33,.53,.69)*rippleGlow*flat;
-        c+=reflected*weather*damp*float3(.11,.13,.18);
+        c+=SurfaceSettings.x*reflected*weather*damp*float3(.11,.13,.18);
     }
     float sparkle=pow(saturate(dot(fromView(bounce),Sun.xyz)),172);
-    c+=float3(1,.84,.6)*sparkle*reflectivity*(1-.9*Sun.w);
+    c+=float3(1,.84,.6)*sparkle*SurfaceSettings.x*reflectivity*(1-.9*Sun.w);
     return float4(c,z);
 }

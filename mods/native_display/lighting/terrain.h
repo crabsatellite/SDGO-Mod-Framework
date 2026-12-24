@@ -1,5 +1,6 @@
 #pragma once
 #include "world.h"
+#include "environment.h"
 #include <fstream>
 #include <array>
 #include <limits>
@@ -15,6 +16,7 @@ struct TerrainKey {
 };
 struct TerrainLighting {
     TerrainKey key{};
+    Profile profile{};
     DWORD fog{}, diffuse{};
     UINT weather{};
     bool hasGround{};
@@ -34,7 +36,7 @@ public:
         records.clear();
         std::ifstream in(file,std::ios::binary);
         char magic[8]; UINT size;
-        if (!in || !Read(in,magic) || std::memcmp(magic,"SDGOENV5",8) ||
+        if (!in || !Read(in,magic) || (std::memcmp(magic,"SDGOENV5",8) && std::memcmp(magic,"SDGOENV6",8)) ||
             !Read(in,size) || size>1024) return false;
         std::vector<TerrainLighting> result(size);
         static_assert(sizeof(SceneLight)==32 && sizeof(Water)==28);
@@ -58,6 +60,7 @@ public:
                 if(!Read(in,q) || !std::isfinite(q.x+q.z+q.level+q.dirX+q.dirZ+q.extentX+q.extentZ) ||
                     q.extentX<=0 || q.extentZ<=0) return false;
             }
+            if(magic[7]=='6' && (!Read(in,m.profile) || !m.profile.Valid()))return false;
         }
         if (in.peek()!=EOF) return false;
         records.swap(result);

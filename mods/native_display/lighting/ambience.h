@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <vector>
 #include <filesystem>
 
 namespace native_display {
@@ -10,20 +11,15 @@ struct SoundScene {
 class WeatherMixer {
 public:
     static constexpr int Rate=44100;
+    bool Load(const std::filesystem::path& sounds);
+    void Reset();
     void Render(int16_t* buffer,unsigned frames,const SoundScene& scene);
 private:
-    float Random();
-    float Noise();
-    struct Band { float bass{},low{},mid{},high{}; };
-    struct Drop { float current{},previous{},coefficient{},decay{},pan{},power{}; };
-    std::array<Band,2> bands_{};
-    std::array<Drop,24> drops_{};
-    SoundScene smooth_;
-    uint32_t state_=0x4af1827du;
-    uint64_t sample_=0;
-    unsigned next_=0;
-    float gust_=0,swell_=0,impact_=0;
-    bool immersed_=false;
+    std::array<std::vector<int16_t>,3> samples_;
+    std::array<unsigned,3> cursors_{};
+    SoundScene smooth_{};
+    float filtered_[2]{},impact_{};
+    bool immersed_{},started_{};
 };
 
 class Ambience {

@@ -1003,6 +1003,8 @@ def compile_map(package: Package, *, map_no: int, map_id: int, variant: str = 'p
                   'spawns': {k: len(v) for k, v in package.spawns.items()},
                   'item_patterns': {k: len(v) for k, v in package.item_patterns.items()},
                   'trn': _native(trn_name), 'trn_bytes': len(resources[trn_name]), **models.stats}
+    if package.environment:
+        out.report.update(environment=package.environment,environment_name=package.name['zh'])
     return out
 
 

@@ -10,7 +10,11 @@
 using namespace native_display;
 int main(int argc,char** argv) {
     constexpr unsigned n=WeatherMixer::Rate;
+    const auto clips=std::filesystem::path(WEATHER_AUDIO_DIR);
     WeatherMixer mixer;
+    if(!mixer.Load(clips))throw std::runtime_error("missing or invalid PCM");
+    WeatherMixer empty;
+    if(empty.Load(clips/"absent"))throw std::runtime_error("missing tracks accepted");
     std::vector<int16_t> raw(n*2*14);
     auto part=[&](unsigned start,unsigned length,SoundScene opts) {
         auto data=raw.data()+start*n*2;
@@ -41,6 +45,7 @@ int main(int argc,char** argv) {
         unsigned ms=0;
         SoundScene scene{};
         WeatherMixer replay;
+        if(!replay.Load(clips))throw std::runtime_error("missing clips");
         raw.clear();
         while(trace>>ms>>scene.rainfall>>scene.shore>>scene.wind>>scene.speed>>scene.submerged>>scene.gain){
             if(!ms || ms>5000 || raw.size()>2*n*120)throw std::runtime_error("trace duration");

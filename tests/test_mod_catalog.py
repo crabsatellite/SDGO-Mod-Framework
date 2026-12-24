@@ -335,7 +335,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(catalog.safe_file("settings\\owner.json"), "settings/owner.json")
 
     def test_config_cannot_preserve_code_or_manifest(self):
-        for bad in ("ime_fix.dll", "mod.ini", "../sdgo.ini"):
+        for bad in ("ime_fix.dll", "mod.ini", "../sdgo.ini", "sky.png"):
             path = self.root / "mods/ime_fix/mod.ini"
             original = path.read_text(encoding="utf-8")
             path.write_text(original.replace("id=ime_fix", f"id=ime_fix\nconfig_files={bad}"), encoding="utf-8")

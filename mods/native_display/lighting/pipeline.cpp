@@ -74,7 +74,8 @@ bool Pipeline::Configure(Pack pack, Options options, Logger log) {
     Lost(); pack_ = std::move(pack); options_ = options; log_ = std::move(log);
     std::copy_n(pack_.sun,3,sun_);
     conditions_ = Classify(0,false,options.hour,options.weather);
-    index_.Load(pack_.directory.parent_path().parent_path().parent_path().parent_path()/L"local-state/lighting/environment.bin");
+    state_=pack_.directory.parent_path().parent_path().parent_path().parent_path()/L"local-state/lighting";
+    index_.Load(state_/L"environment.bin");
     if (log_) log_("local scene entries="+std::to_string(index_.Size()));
     configured_ = true; failed_ = false; start_ = GetTickCount64(); return true;
 }
@@ -90,6 +91,7 @@ void Pipeline::RestoreDepth() {
 void Pipeline::Lost() {
     RestoreDepth();
     world_.Reset(); terrain_=nullptr; lastTick_=0; sound_={};hasCamera_=false;
+    profile_={};current_={};seed_=0;elapsed_=0;customImage_=0;diagnostic_=false;skyAttempted_=false;
     paddedSurface_.Reset(); paddedDepth_.Reset(); paddedWidth_ = paddedHeight_ = 0; padded_ = false;
     shaders_.clear(); targets_.clear(); scene_ = {}; history_={}; meter_={}; temporalReady_=false; wetness_=0;
     skyFront_={};skyBack_={};skyFrame_=0;compositeSky_.Reset();
@@ -215,6 +217,8 @@ void Pipeline::Begin(IDirect3DDevice9* device) {
     const auto now=GetTickCount64();
     dt_=lastTick_?std::clamp((now-lastTick_)*.001f,.001f,.1f):.016f;
     lastTick_=now;
+    if(!seed_){seed_=MixSeed(DWORD(now)^GetCurrentProcessId())|1u;}
+    if(terrain_ && processed_)elapsed_+=dt_;
     // Some paths clear before BeginScene. Initialize only our own surface.
     if (AttachDepth() && FAILED(device_->Clear(0,nullptr,D3DCLEAR_ZBUFFER|D3DCLEAR_STENCIL,0,1.f,0)))
         RestoreDepth();
@@ -260,11 +264,28 @@ void Pipeline::Observe(bool space,const TerrainKey* terrain) {
             if (match!=terrain_ && match && log_)
                 log_("terrain selected: lights="+std::to_string(match->lamps.size())+" water="+std::to_string(match->water.size())+" weather="+std::to_string(match->weather));
             if (match) {
+                if(match!=terrain_){
+                    elapsed_=0;temporalReady_=false;probeFrame_=skyFrame_=0;
+                    const auto& rule=match->profile;
+                    if(log_)log_("environment map="+std::to_string(rule.number)+" zone="+std::to_string(rule.zone)+
+                        " sky="+std::to_string(rule.sky)+" weather="+std::to_string(rule.weather)+
+                        " dynamic="+std::to_string(rule.dynamic)+" chance="+std::to_string(rule.chance));
+                }
                 terrain_=match;
                 if (match->hasGround) world_.Terrain(*terrain);
             }
-            if (match && options_.weather==Weather::Auto && match->weather==4)
-                conditions_=Classify(fog,space,options_.hour,Weather::Snow);
+            if(terrain_){
+                profile_=terrain_->profile;
+                if(terrain_->weather==4 && !profile_.zone){profile_.zone=unsigned(Zone::Polar);profile_.flags|=8;}
+                current_=Evaluate(profile_,fog,space,options_.hour,options_.weather,seed_,elapsed_,diagnostic_);
+                conditions_=current_.air;
+                SelectPanorama();
+            }else{
+                Profile fallback{};
+                fallback.chance=0;
+                current_=Evaluate(fallback,fog,space,options_.hour,options_.weather,seed_,elapsed_,diagnostic_);
+                conditions_=current_.air;
+            }
             const float sign=light.Direction.y<0.f?-1.f:1.f;
             const float x=light.Direction.x*sign, z=light.Direction.z*sign;
             const float len=std::sqrt(x*x+z*z);
@@ -339,7 +360,7 @@ void Pipeline::Constants(UINT width, UINT height, UINT inputWidth, UINT inputHei
     c[4][0] = pack_.saturation; c[4][1] = pack_.contrast; c[4][2] = options_.intensity; c[4][3] = pack_.fog;
     c[5][0] = 1.f / inputWidth; c[5][1] = 1.f / inputHeight; c[5][2] = static_cast<float>(inputWidth); c[5][3] = static_cast<float>(inputHeight);
     for (int i = 0; i < 3; ++i) c[6][i] = sun_[i];
-    c[6][3] = conditions_.cover; c[7][0] = pack_.cloudSpeed; c[7][1] = pack_.skyExposure; c[7][2] = skyTexture_ ? 1.f : 0.f;
+    c[6][3] = std::clamp(conditions_.cover*profile_.clouds,0.f,1.f); c[7][0] = pack_.cloudSpeed*profile_.speed; c[7][1] = pack_.skyExposure; c[7][2] = skyTexture_ ? 1.f : 0.f;
     for (int i = 0; i < 3; ++i) for (int j = 0; j < 3; ++j) c[8+i][j] = view_.m[j][i];
     float sunView[3] = {};
     for (int i = 0; i < 3; ++i) for (int j = 0; j < 3; ++j) sunView[i] += sun_[j] * c[8+i][j];
@@ -358,7 +379,7 @@ void Pipeline::Constants(UINT width, UINT height, UINT inputWidth, UINT inputHei
     c[14][3] = float(lampCount_);
     for (int j=0;j<3;++j)
         for (int k=0;k<3;++k) c[15][j] += sun_[k]*view_.m[k][j];
-    c[15][3] = options_.weather == Weather::Auto ? 0.f : 1.f;
+    c[15][3] = current_.customPrecipitation ? 1.f : 0.f;
     c[30][0] = options_.hour == Hour::Auto ? 0.f : 1.f;
     for (int l=0;l<lampCount_;++l) {
         const auto& lamp=lamps_[l];
@@ -370,6 +391,10 @@ void Pipeline::Constants(UINT width, UINT height, UINT inputWidth, UINT inputHei
     c[30][1] = padded_ ? float(width_)/paddedWidth_ : 1.f;
     c[30][2] = padded_ ? float(height_)/paddedHeight_ : 1.f;
     device_->SetPixelShaderConstantF(0,c[0],31);
+    const float controls[][4]={{profile_.sun,profile_.ambient,profile_.height,float(profile_.shadows)},
+        {profile_.reflection,profile_.waves,profile_.wet,profile_.clouds},
+        {current_.rain,current_.snow,current_.dust,current_.wind}};
+    device_->SetPixelShaderConstantF(91,controls[0],3);
 }
 HRESULT Pipeline::Quad(IDirect3DPixelShader9* shader, UINT width, UINT height, float z) {
     struct Vertex { float x, y, z, rhw, u, v; };
@@ -402,9 +427,34 @@ HRESULT Pipeline::Quad(IDirect3DPixelShader9* shader, UINT width, UINT height, f
     if (z > 0.f && skyTexture_) device_->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
     return device_->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, vertices, sizeof(Vertex));
 }
+void Pipeline::SelectPanorama() {
+    if(!pack_.skyTexture.empty())return;
+    const UINT source=profile_.sky==unsigned(SkyMode::Custom)?(profile_.flags&3):0;
+    if(source==customImage_)return;
+    skyTexture_.Reset();customImage_=source;probeFrame_=skyFrame_=0;
+    if(!source)return;
+    auto path=source==1 ? state_/L"sky.png" : pack_.directory.parent_path().parent_path()/L"sky.png";
+    DWORD attr=GetFileAttributesW(path.c_str());
+    if(attr==INVALID_FILE_ATTRIBUTES || (attr&FILE_ATTRIBUTE_REPARSE_POINT) || !LoadImage(device_,path,skyTexture_)){
+        if(log_)log_("panorama unavailable; using procedural sky");
+    }else if(log_)log_("panorama loaded, layer="+std::to_string(source));
+}
+
+void Pipeline::Background() {
+    // Some terrains skip the native sky call entirely. Render at the
+    // opaque stage, depth-tested behind any existing backdrop geometry.
+    if(!terrain_ || !profile_.MissingSky() || !profile_.CanSky() || conditions_.space ||
+       skyFrame_==frames_ || !projectionValid_ || !opaqueSeen_)return;
+    if(Sky() && !skyAttempted_){
+        skyAttempted_=true;
+        if(log_)log_("independent sky drew on map "+std::to_string(profile_.number));
+    }
+}
+
 bool Pipeline::Sky() {
     if (!MarkScene(true)) return false;
-    if (conditions_.space) return false;
+    if (conditions_.space || !profile_.CanSky()) return false;
+    if(skyFrame_ && skyFrame_==frames_)return true;
     if (!initialized_ || !options_.sky || !sky_ || !projectionValid_ || processedFrame_) return false;
     State saved(device_); if (!saved.valid || !saved.depth) return false;
     for (DWORD i = 1; i < 4; ++i) device_->SetRenderTarget(i, nullptr);
@@ -484,8 +534,9 @@ bool Pipeline::BeforeUI() {
     frame.view=view_;frame.projection=projection_;frame.space=conditions_.space;frame.night=conditions_.hour==Hour::Night;
     std::copy_n(sun_,3,frame.sun);frame.dt=dt_;
     frame.seconds=float((GetTickCount64()-start_)%3600000)*.001f;
-    frame.rain=conditions_.weather==Weather::Rain?1.f:0.f;
-    frame.snow=conditions_.weather==Weather::Snow;
+    frame.rain=current_.rain;
+    frame.snow=current_.snow>.01f;
+    frame.castShadows=profile_.shadows!=0;
     lights_.clear();
     if(terrain_){frame.water=&terrain_->water;lights_=terrain_->lamps;}
     for(int i=0;i<lampCount_;++i){
@@ -517,8 +568,12 @@ bool Pipeline::BeforeUI() {
         const float distance=std::hypot(x,z)+std::abs(cy-water.level)*.68f;
         shore=std::max(shore,1.f-std::min(1.f,distance/1250.f));
     }
-    sound_={frame.rain,shore,std::max(frame.rain,conditions_.weather==Weather::Snow?.65f:0.f),speed,submerged,0};
-    if(frame.space)sound_={};
+    sound_={frame.rain*profile_.rainVolume,shore*profile_.waterVolume,current_.wind*profile_.windVolume,
+            speed,submerged,0};
+    if(frame.space || profile_.zone==unsigned(Zone::Indoor))sound_={};
+    if(profile_.zone==unsigned(Zone::Submerged) && !frame.space){
+        sound_.wind=0;sound_.rainfall=0;
+    }
     world_.Render(frame);
     device_->SetDepthStencilSurface(nullptr);
     for (DWORD i=1;i<4;++i) device_->SetRenderTarget(i,nullptr);
@@ -526,13 +581,13 @@ bool Pipeline::BeforeUI() {
     device_->SetPixelShaderConstantF(89,empty,1);
     // A world-oriented hemisphere keeps reflected clouds available beyond
     // the camera frustum and supplies diffuse sky irradiance on dry ground.
-    bool probe=options_.sky && hemisphere_.texture && !frame.space && !submerged &&
+    bool probe=options_.sky && profile_.CanSky() && hemisphere_.texture && !frame.space && !submerged &&
                (skyFrame_==frames_ || wetness_>.01f || (frame.water && !frame.water->empty()));
     if (probe && (!probeFrame_ || frames_-probeFrame_>=7 ||
             probeHour_!=conditions_.hour || probeWeather_!=conditions_.weather)) {
         const float mode[]={0,dt_,1,0};
         device_->SetPixelShaderConstantF(84,mode,1);
-        device_->SetTexture(0,black_.Get());
+        device_->SetTexture(0,skyTexture_?skyTexture_.Get():black_.Get());
         device_->SetTexture(1,noise_.Get());
         device_->SetTexture(3,black_.Get());
         device_->SetTexture(14,nullptr);

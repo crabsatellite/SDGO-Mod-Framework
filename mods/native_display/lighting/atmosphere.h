@@ -4,8 +4,8 @@
 #include <cstdint>
 
 namespace sdgo::graphics {
-enum class Hour { Auto, Dawn, Day, Dusk, Night };
-enum class Weather { Auto, Clear, Cloudy, Rain, Snow, Fog };
+enum class Hour { Auto, Dawn, Day, Dusk, Night, Random };
+enum class Weather { Auto, Clear, Cloudy, Rain, Snow, Fog, Native, Random, Dust };
 
 struct Environment {
     Hour hour = Hour::Day;
@@ -48,6 +48,7 @@ inline Environment Classify(uint32_t fog, bool space, Hour time, Weather weather
     case Weather::Cloudy: out.cover=.79f; out.haze=.24f; break;
     case Weather::Rain: out.cover=.94f; out.haze=.42f; break;
     case Weather::Snow: out.cover=.86f; out.haze=.48f; break;
+    case Weather::Dust: out.cover=.65f; out.haze=.56f; break;
     case Weather::Fog: out.cover=.87f; out.haze=.78f; break;
     default: out.cover=time==Hour::Night?.34f:.46f; break;
     }

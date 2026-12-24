@@ -1,3 +1,4 @@
+float4 Lighting:register(c91); // sun, ambient, cloud height, shadow quality
 // Linear-light scene stage. Encoded material properties are captured from the
 // original triangles. Fall back to depth normals where the mesh did not submit.
 sampler2D Original:register(s0);
@@ -68,13 +69,14 @@ float shadowTerm(float3 p,float3 normal,float nl) {
     float block=tex2Dlod(Shadow,float4(at,0,0)).r;
     float radius=clamp((pos.z-block)*92.,1.04,3.2);
     float visible=0;
-    [unroll] for(int i=0;i<12;++i) {
+    int count=Lighting.w<1.5 ? 4 : 12;
+    [loop] for(int i=0;i<count;++i) {
         float a=2.3999632*i;
-        float2 offset=float2(cos(a),sin(a))*sqrt((i+.45)/12.)*(radius/2048.);
+        float2 offset=float2(cos(a),sin(a))*sqrt((i+.45)/count)*(radius/2048.);
         float d=tex2Dlod(Shadow,float4(at+offset,0,0)).r;
         visible+=smoothstep(-.00003,.00003,d+bias-pos.z);
     }
-    return lerp(1,visible/12,fade);
+    return lerp(1,visible/count,fade);
 }
 float4 main(float2 uv:TEXCOORD0):COLOR0 {
     float3 original=tex2D(Original,uv).rgb;
@@ -128,6 +130,8 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     float3 direct=sunny*(1.27-.91*storm)*(.88-.28*night);
     ambient=lerp(ambient,float3(.17,.236,.342),Climate.z);
     direct=lerp(direct,float3(1.68,1.70,1.81),Climate.z);
+    ambient*=Lighting.y;
+    direct*=Lighting.x;
     float3 radiance=ambient*occlusion+direct*sunFacing*vis;
     // Keep original indirect light on surfaces facing away from the key.
     radiance+=float3(.066,.071,.086)*(1.-.62*vis*sunFacing)*occlusion;

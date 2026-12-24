@@ -119,7 +119,10 @@ def read_catalog(root: Path, *, check_build: bool = True) -> dict:
             if not payload.is_relative_to(path.parent.resolve()) or not payload.is_file():
                 raise ValueError(f"Missing or external mod payload: {name}")
         for name in configs:
-            if Path(name).suffix.lower() not in CONFIG_EXTENSIONS or Path(name).name.lower() == "mod.ini":
+            # An optional owner-supplied equirectangular image is a display
+            # setting. It is never an executable or a public programme asset.
+            panorama = mod_id == "native_display" and name == "sky.png" and name not in files
+            if (Path(name).suffix.lower() not in CONFIG_EXTENSIONS and not panorama) or Path(name).name.lower() == "mod.ini":
                 raise ValueError(f"Not a user config file: {name}")
         enabled = cfg.getint("enabled", fallback=1)
         if enabled not in {0, 1}:

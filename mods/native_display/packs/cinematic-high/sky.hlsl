@@ -1,3 +1,5 @@
+float4 Lighting:register(c91);
+float4 SurfaceSettings:register(c92);
 // Distances in km. A curved horizon, a sun-lit cumulus layer and higher
 // cirrus share one atmosphere. All procedural textures are local.
 sampler2D Panorama:register(s0);
@@ -94,7 +96,9 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     }
     if(Sky.z>.5){
         float2 st=float2(atan2(ray.z,ray.x)*.159154943+.5,acos(clamp(ray.y,-1,1))*.318309886);
-        return float4(tex2Dlod(Panorama,float4(st,0,0)).rgb*Sky.y,1);
+        float3 panorama=tex2Dlod(Panorama,float4(st,0,0)).rgb*Sky.y;
+        if(History.z>.5) panorama=pow(max(.0,panorama),2.2);
+        return float4(panorama,1);
     }
     float night=step(3.5,Climate.x);
     float late=saturate(1-abs(Climate.x-1))+saturate(1-abs(Climate.x-3));
@@ -107,13 +111,13 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
         +sample3(float3(uvWeather.x*3.8,.5,uvWeather.y*10.5))*.29;
     float3 incandescent=lerp(float3(1,.95,.895),float3(1.05,.373,.170),late);
     incandescent=lerp(incandescent,float3(.112,.178,.355),night);
-    air=lerp(air,incandescent,smoothstep(.55,.85,cirrus)*.18*smoothstep(0,.3,ray.y));
+    air=lerp(air,incandescent,smoothstep(.55,.85,cirrus)*.18*saturate(SurfaceSettings.w)*smoothstep(0,.3,ray.y));
     float jitter=tex2Dlod(Noise,float4(uv*Size.zw/256.,0,0)).b;
     float3 scattering=0;
     float transmission=1;
-    if(ray.y>-.015){
+    if(ray.y>-.015 && SurfaceSettings.w>.001){
         float el=max(.04,ray.y);
-        float start=1.34/el, len=1.62/el;
+        float start=1.34*Lighting.z/el, len=1.62/el;
         float stepLength=len/28.;
         float3 top=lerp(float3(.375,.508,.715),float3(.118,.102,.196),late);
         top=lerp(top,float3(.183,.227,.289),storm);

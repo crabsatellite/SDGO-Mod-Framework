@@ -145,6 +145,30 @@ def ids():
 
 
 class PackageTests(unittest.TestCase):
+    def test_optional_environment_is_revisioned_and_exported(self):
+        from owner.maps import bundle
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=Path(tmp)
+            root=write_package(folder/'map')
+            manifest=json.loads((root/'map.json').read_text(encoding='utf-8'))
+            settings={'sky':'dynamic','weather':'snow','hour':'dusk','sun':90}
+            for idx,weather in enumerate(('snow','rain')):
+                settings['weather']=weather
+                manifest['terrain']['environment']=settings
+                (root/'map.json').write_text(json.dumps(manifest),encoding='utf-8')
+                build=compiler.compile_map(P.load(root),map_no=143,map_id=500,variant='pvp')
+                target=folder/str(idx)
+                bundle.build_publication([build],target)
+                with zipfile.ZipFile(target/'SDGO-MapImport-Client.zip') as z:
+                    doc=json.loads(z.read('client/sdgo/mods/map_catalog/definitions.json'))
+                self.assertEqual(doc['maps'][0]['environment'],settings)
+                if idx:self.assertNotEqual(revision,doc['revision'])
+                revision=doc['revision']
+            manifest['terrain']['environment']={'sky':'custom'}
+            (root/'map.json').write_text(json.dumps(manifest),encoding='utf-8')
+            with self.assertRaises(P.MapPackageError):
+                P.load(root)
+
     def test_description_length_reserves_the_bloom_parameter(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = write_package(Path(tmp))

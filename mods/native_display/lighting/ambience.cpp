@@ -3,73 +3,70 @@
 #include <mmsystem.h>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <fstream>
 #include <string>
 #include <charconv>
 
 namespace native_display {
-float WeatherMixer::Random() {
-    state_^=state_<<13;state_^=state_>>17;state_^=state_<<5;
-    return (state_>>8)*(1.f/16777216.f);
+bool WeatherMixer::Load(const std::filesystem::path& sounds) {
+    Reset();
+    bool complete=true;
+    // Bundled stereo PCM. A missing track mutes just that layer.
+    const wchar_t* names[]={L"rain.wav",L"wind.wav",L"water.wav"};
+    for(unsigned i=0;i<samples_.size();i++){
+        auto& data=samples_[i];data.clear();
+        std::ifstream input(sounds/names[i],std::ios::binary|std::ios::ate);
+        const std::streamoff length=input.tellg();
+        if(!input || length<44+Rate*4 || length>44+Rate*4*60){complete=false;continue;}
+        input.seekg(0);
+        unsigned char hdr[44]{};
+        auto u16=[&](int n){return unsigned(hdr[n])|(unsigned(hdr[n+1])<<8);};
+        auto u32=[&](int n){return u16(n)|(u16(n+2)<<16);};
+        if(!input.read(reinterpret_cast<char*>(hdr),44) ||
+           std::memcmp(hdr,"RIFF",4) || std::memcmp(hdr+8,"WAVEfmt ",8) ||
+           std::memcmp(hdr+36,"data",4) || u32(16)!=16 || u16(20)!=1 ||
+           u16(22)!=2 || u32(24)!=Rate || u32(28)!=Rate*4 || u16(32)!=4 || u16(34)!=16 ||
+           u32(40)%4 || static_cast<std::streamoff>(u32(40))+44!=length ||
+           u32(4)!=u32(40)+36){complete=false;continue;}
+        data.resize(u32(40)/sizeof(int16_t));
+        if(!input.read(reinterpret_cast<char*>(data.data()),u32(40))){data.clear();complete=false;}
+    }
+    return complete;
 }
-float WeatherMixer::Noise(){return 2*Random()-1;}
+void WeatherMixer::Reset(){
+    cursors_={};smooth_={};filtered_[0]=filtered_[1]=impact_=0;
+    started_=immersed_=false;
+}
 void WeatherMixer::Render(int16_t* buffer,unsigned frames,const SoundScene& scene) {
-    auto approach=[](float& current,float goal,float rate){current+=(goal-current)*rate;};
     const bool immersed=scene.submerged>.5f;
-    if(sample_ && immersed!=immersed_)impact_=immersed?1.f:.62f;
-    immersed_=immersed;
-    for(unsigned k=0;k<frames;k++,sample_++) {
-        impact_*=.999875f;
-        if(impact_<.0001f)impact_=0;
+    if(started_ && immersed!=immersed)impact_=immersed?.74f:.48f;
+    started_=true;immersed_=immersed;
+    auto approach=[](float& current,float goal,float rate){current+=(goal-current)*rate;};
+    for(unsigned k=0;k<frames;k++){
         approach(smooth_.gain,scene.gain,.0014f);
-        approach(smooth_.rainfall,scene.rainfall,.00017f);
-        approach(smooth_.shore,scene.shore,.00011f);
-        approach(smooth_.wind,scene.wind,.00008f);
-        approach(smooth_.speed,scene.speed,.00021f);
-        approach(smooth_.submerged,scene.submerged,.00027f);
-        if((sample_&63)==0) {
-            const float s=float(sample_%(Rate*600))/Rate;
-            gust_=.82f+.11f*std::sin(s*1.16f)+.07f*std::sin(s*.564f);
-            swell_=.52f+.28f*std::sin(s*1.68f)+.20f*std::sin(s*2.74f);
+        approach(smooth_.rainfall,scene.rainfall,.00021f);
+        approach(smooth_.wind,scene.wind,.000075f);
+        approach(smooth_.shore,scene.shore,.00016f);
+        approach(smooth_.speed,scene.speed,.00018f);
+        approach(smooth_.submerged,scene.submerged,.00038f);
+        impact_*=.99990f;
+        const float levels[]={smooth_.rainfall*.83f,smooth_.wind*.62f,
+            smooth_.shore*(.71f+.24f*smooth_.speed+impact_)};
+        float lr[2]{};
+        for(unsigned i=0;i<samples_.size();i++){
+            const auto& data=samples_[i];
+            if(data.empty()) continue;
+            auto& at=cursors_[i];
+            lr[0]+=levels[i]*data[at];lr[1]+=levels[i]*data[at+1];
+            at+=2;
+            if(at>=data.size())at=0;
         }
-        // Independent impacts excite damped resonances instead of looping a recording.
-        if(Random()*Rate < 78.f*smooth_.rainfall+23.f*smooth_.shore*(swell_+smooth_.speed)+impact_*132.f) {
-            Drop& drop=drops_[next_++%drops_.size()];
-            const bool water=Random()<.65f*smooth_.shore+impact_;
-            float freq=water?460.f+Random()*810.f:1280.f+Random()*3810.f;
-            float radians=freq*(6.2831853f/Rate);
-            drop.decay=water?.9967f+.00175f*Random():.982f+.015f*Random();
-            drop.coefficient=2.f*drop.decay*std::cos(radians);
-            drop.current=std::sin(radians);
-            drop.previous=0;drop.pan=.06f+.88f*Random();
-            float a=Random();
-            drop.power=(water?.138f:.095f)*(.18f+.82f*a*a);
-        }
-        float stereo[2]={};
-        for(auto& drop:drops_) {
-            if(drop.power==0)continue;
-            const float next=drop.coefficient*drop.current-drop.decay*drop.decay*drop.previous;
-            stereo[0]+=drop.power*drop.current*(1-drop.pan);
-            stereo[1]+=drop.power*drop.current*drop.pan;
-            drop.previous=drop.current;drop.current=next;
-            if(std::abs(next)+std::abs(drop.previous)<.00001f) drop.power=0;
-        }
-        for(int j=0;j<2;j++) {
-            Band& band=bands_[j];
-            const float white=Noise();
-            approach(band.high,white,.67f);
-            approach(band.mid,band.high,.278f);
-            approach(band.low,band.mid,.047f);
-            approach(band.bass,band.low,.014f);
-            float downpour=((band.high-band.mid)*.045f+(band.mid-band.low)*.148f+band.low*.235f);
-            float spray=(band.mid-band.low)*(.07f+.085f*smooth_.speed);
-            float surf=band.low*.28f*swell_+spray*(.26f+swell_);
-            float breeze=(band.low-band.bass)*.18f+band.bass*.24f;
-            const float mix=stereo[j]+smooth_.rainfall*downpour*gust_+smooth_.shore*surf+smooth_.wind*breeze*gust_;
-            const float splash=(band.bass*.86f+band.low*.43f+(band.mid-band.low)*.128f)*impact_;
-            const float filtered=mix*(1-.91f*smooth_.submerged)+band.bass*.36f*smooth_.submerged+splash;
-            const float value=std::clamp(filtered*smooth_.gain,-.82f,.82f);
-            buffer[k*2+j]=static_cast<int16_t>(value*32767);
+        for(int c=0;c<2;c++){
+            filtered_[c]+=(lr[c]-filtered_[c])*.068f;
+            const float wet=smooth_.submerged;
+            const float v=(lr[c]*(1-.96f*wet)+filtered_[c]*wet*.77f)*smooth_.gain;
+            buffer[k*2+c]=static_cast<int16_t>(std::clamp(v,-26500.f,26500.f));
         }
     }
 }
@@ -101,7 +98,7 @@ struct Output {
         if(!device)return;
         waveOutReset(device);
         for(auto& b:buffers)if(b.hdr.dwFlags&WHDR_PREPARED)waveOutUnprepareHeader(device,&b.hdr,sizeof(b.hdr));
-        waveOutClose(device);device=nullptr;next=0;mixer={};
+        waveOutClose(device);device=nullptr;next=0;mixer.Reset();
     }
     bool Fill(const SoundScene& scene) {
         for(unsigned j=0;j<buffers.size();j++) {
@@ -138,6 +135,7 @@ float Volume(const std::filesystem::path& path) {
 }
 void Ambience::Configure(const std::filesystem::path& client,int level) {
     config_=client/L"config.xml";
+    output.mixer.Load(client/L"sdgo/mods/native_display/packs/cinematic-high/sounds");
     gain_=std::clamp(level,0,100)*.01f;
     nextRead_=0;
 }

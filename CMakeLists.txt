@@ -536,6 +536,7 @@ if(BUILD_TESTING)
     add_test(NAME world_pass_test COMMAND world_pass_test "${CMAKE_CURRENT_SOURCE_DIR}/mods/native_display/packs/cinematic-high")
     add_executable(weather_audio_test tests/weather_audio_test.cpp)
     target_link_libraries(weather_audio_test PRIVATE shader_pack_engine)
+    target_compile_definitions(weather_audio_test PRIVATE WEATHER_AUDIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/mods/native_display/packs/cinematic-high/sounds")
     sdgo_strict(weather_audio_test)
     set_target_properties(weather_audio_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-renderer")
     add_test(NAME weather_audio_test COMMAND weather_audio_test)
@@ -556,6 +557,9 @@ sdgo_add_mod(native_display DESCRIPTION "native borderless display and render si
                      mods/native_display/artwork.cpp mods/native_display/offscreen_msaa.cpp
                      mods/native_display/lighting/scene.cpp
              FILES symbols.fragment.ini
+                   packs/cinematic-high/sounds/rain.wav
+                   packs/cinematic-high/sounds/water.wav
+                   packs/cinematic-high/sounds/wind.wav
                    packs/cinematic-high/bloom.hlsl
                    packs/cinematic-high/detail.hlsl
                    packs/cinematic-high/geometry.hlsl

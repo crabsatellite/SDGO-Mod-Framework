@@ -239,7 +239,21 @@ async function showProvider(id){
  if(developer()&&config.developer_protocol)root.append(developerProtocol(config.developer_protocol));
  if(!config.configured&&!config.panel_without_configuration){root.append(element('p',config.setup_notice||'先选择已有配置的位置（若首次使用可填写新路径）。这一步不会导入或重置数据库。','intro'),supportActions({provider:id}));return;}
  const mount=element('section',undefined,'provider-root');root.append(mount);
- const timers=new Set(),listeners=[];const ctx={token,developer:developer(),pick:opts=>request('/api/pick',opts),openProvider:id=>leave()&&showProvider(id),request:(path,body,method='POST',headers={})=>request('/api/providers/'+id+path,body,method,headers),fetch:async(path,options={})=>{const headers=new Headers(options.headers);headers.set('X-ModManager-Token',token);return fetch(String(path).startsWith('/api/providers/')?path:'/api/providers/'+id+path,{...options,headers});},setInterval:(fn,ms)=>{const t=setInterval(fn,ms);timers.add(t);return t;},onWindow:(name,fn)=>{window.addEventListener(name,fn);listeners.push([name,fn]);},message,
+ const timers=new Set(),listeners=[];const ctx={token,hostId,developer:developer(),
+  openSettings:(host,mod)=>leave()&&showSettings(host,mod),
+  setLighting:async(host,enabled)=>{
+    const mod='native_display';
+    const client=state.hosts.find(h=>h.id===host);
+    if(enabled && !client?.categories?.gameplay)throw Error('请先在游戏功能中启用客户端的游戏功能分类');
+    const data=await request('/api/settings?host='+encodeURIComponent(host)+'&mod='+mod);
+    const values={lighting:enabled?'cinematic-high':'off'};
+    if(enabled&&!data.values.lighting_intensity)values.lighting_intensity=100;
+    await request('/api/settings',{host,mod,values,revisions:data.revisions});
+    const current=await request('/api/state'), target=current.hosts.find(h=>h.id===host);
+    const item=target.mods.find(m=>m.id===mod);
+    if(enabled&&!item.enabled)accept(await request('/api/toggle',{host,mod,enabled:true,revision:{global:target.global_revision,manifest:item.revision}}));
+    else accept(current);
+  },pick:opts=>request('/api/pick',opts),openProvider:id=>leave()&&showProvider(id),request:(path,body,method='POST',headers={})=>request('/api/providers/'+id+path,body,method,headers),fetch:async(path,options={})=>{const headers=new Headers(options.headers);headers.set('X-ModManager-Token',token);return fetch(String(path).startsWith('/api/providers/')?path:'/api/providers/'+id+path,{...options,headers});},setInterval:(fn,ms)=>{const t=setInterval(fn,ms);timers.add(t);return t;},onWindow:(name,fn)=>{window.addEventListener(name,fn);listeners.push([name,fn]);},message,
   // A panel with unsaved edits registers a description of them; leaving the page asks first.
   guard:fn=>{if(sequence===navigation)guard=fn;}};
  message('正在读取…');const module=await import('/panels/'+id+'.js');if(sequence!==navigation)return;const dispose=await module.mount(mount,ctx);if(sequence===navigation){message('');mount.dataset.ready='1';root.append(supportActions({provider:id}));}

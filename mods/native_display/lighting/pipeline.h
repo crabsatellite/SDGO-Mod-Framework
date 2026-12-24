@@ -21,13 +21,14 @@ public:
     void BeforeDepthClear();
     bool MarkScene(bool sky = false);
     bool Sky();
+    void Background();
     bool BeforeUI();
     void End();
     bool Rendered() const { return processedFrame_; }
     void Observe(bool space,const TerrainKey* terrain=nullptr);
     void Record(const DrawCall& call) { if (!processedFrame_ && initialized_) world_.Record(call); }
     WorldStats Survey() const { return world_.Stats(true); }
-    void SetClimate(Hour time, Weather weather) { options_.hour = time; options_.weather = weather; }
+    void SetClimate(Hour time, Weather weather) { options_.hour=time;options_.weather=weather;diagnostic_=true; }
     bool Readable() const { return depthValid_ && (padded_ ? paddedDepth_.Get() : depth_.Get()); }
     const Environment& Conditions() const { return conditions_; }
     const native_display::SoundScene& Sound() const { return sound_; }
@@ -51,6 +52,14 @@ private:
     float lastCamera_[3]{};
     bool hasCamera_=false;
     World world_;
+    Profile profile_{};
+    WeatherSample current_{};
+    bool diagnostic_{}, skyAttempted_{};
+    unsigned seed_{};
+    float elapsed_{};
+    UINT customImage_{};
+    void SelectPanorama();
+    std::filesystem::path state_;
     TerrainIndex index_;
     const TerrainLighting* terrain_=nullptr;
     std::vector<SceneLight> lights_;

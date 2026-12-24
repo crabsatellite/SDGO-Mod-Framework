@@ -143,7 +143,7 @@ void __fastcall Begin(void* renderer, void*) {
     beginScene(renderer);
 }
 void __fastcall Opaque(void* manager, void*) {
-    if (active) { Context("opaque"); pipeline.MarkScene(); }
+    if (active) { Context("opaque"); if(pipeline.MarkScene())pipeline.Background(); }
     opaqueScene(manager);
 }
 void __fastcall Sky(void* sky, void*, const D3DMATRIX* matrix) {

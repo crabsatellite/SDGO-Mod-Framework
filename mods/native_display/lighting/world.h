@@ -25,7 +25,7 @@ struct WorldFrame {
     D3DMATRIX view{}, projection{};
     float sun[3]{};
     float seconds{}, dt{}, rain{}, wetness{};
-    bool space{}, night{}, snow{};
+    bool space{}, night{}, snow{}, castShadows=true;
     const std::vector<Water>* water{};
     const std::vector<SceneLight>* lamps{};
 };

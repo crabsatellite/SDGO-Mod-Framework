@@ -7,10 +7,10 @@ import stat
 from pathlib import Path
 import struct
 
-from . import storage
+from . import storage, environment_rules as env
 
-MAGIC = b'SDGOENV5'
-INDEX_REVISION = 2
+MAGIC = b'SDGOENV6'
+INDEX_REVISION = 5
 MAX_SCENES = 1024
 MAX_LIGHTS = 1024
 MAX_PLANES = 512
@@ -123,7 +123,7 @@ def _properties(t, read_parts=None):
             + b''.join(struct.pack('<7f', *row) for row in water))
 
 
-def build(client: Path):
+def build(client: Path, *, catalogue=None):
     from owner.collection_capsule.client import ArchiveReader
     from owner.maps import trn_format
     from owner.native_archive import OverlayReader
@@ -134,6 +134,16 @@ def build(client: Path):
         # Referenced terrains take priority over unused prototypes with
         # identical height/lighting but unrelated prop and lamp placement.
         records = Baseline(client)._records('gdrs/0254.gdt', 844)
+        lookup=env.labels(records)
+        imported=env.imported(client)
+        shared,player=env.documents(client)
+        legacy={}
+        mod=client/'sdgo/mods/native_display/mod.ini'
+        if mod.is_file():
+            cfg=storage.ini_values(mod.read_bytes())
+            for field,source,values in [('hour','TimeOfDay',env.HOURS),('weather','Weather',env.WEATHERS)]:
+                value=cfg.get('settings',source,fallback='auto')
+                if value!='auto' and value in values:legacy[field]=value
         active = {raw[0xd1:0x135].decode('utf-16-le').split(chr(0))[0].replace(chr(92), '/').lower()
                   for raw in records.values()}
         resources = {name: base for name in active if name.startswith('trns/') and name.endswith('.trn') and base.has(name)}
@@ -164,21 +174,38 @@ def build(client: Path):
             return parts.get(path, ())
 
 
+        identities={}
         for name, archive in sorted(resources.items()):
             try:
-                rows.append(_properties(trn_format.parse(archive.read(name)), read_parts if archive is not base else None))
+                terrain=trn_format.parse(archive.read(name))
+                info=env.metadata(name,terrain,lookup,imported)
+                resolved,image=env.resolve(info['key'],info['kind'],info['author'],shared,player,legacy)
+                raw=_properties(terrain,read_parts if archive is not base else None)
+                # Native aliases can share the exact same terrain, lights
+                # and probes. Expose one control for these indistinguishable
+                # variants instead of silently selecting the last override.
+                signature=hashlib.sha256(raw).digest()
+                previous=identities.get(signature)
+                if previous is not None:
+                    previous['aliases']=sorted(set(previous['aliases']+info['aliases']))
+                    previous.setdefault('variants',[]).append(info['name'])
+                    continue
+                identities[signature]=info
+                rows.append(raw+env.encode(info,resolved,image))
+                if catalogue is not None:
+                    catalogue.append(info)
             except (ValueError, OSError, UnicodeError, struct.error, OverflowError) as exc:
                 errors.append({'terrain': name, 'reason': type(exc).__name__})
     return MAGIC + struct.pack('<I', len(rows)) + b''.join(rows), errors
 
 
-def prepare(client: Path, *, force=False):
+def prepare(client: Path, *, force=False, inspect=False):
     """Refresh before launch, once per installed pack revision. Fail back to native scene inputs."""
     directory = client/'sdgo/local-state/lighting'
     record = directory/'index.json'
     target = directory/'environment.bin'
     try:
-        if not force:
+        if not force and not inspect:
             cfg = client/'sdgo/mods/native_display/mod.ini'
             if not cfg.is_file():
                 return
@@ -200,6 +227,9 @@ def prepare(client: Path, *, force=False):
         entries = [client/'GPackData.zdx', client/'GPackData.zpk', client/'gdrs/0254.gdt']
         entries.extend(sorted(client.glob('GPackData*.zpk*')))
         mod = client/'sdgo/mods/map_catalog'
+        entries.extend(env.checked(client,folder+'/'+name) for folder in [env.LOCAL,env.SHARED]
+                       for name in ['environment.json','sky.png'])
+        entries.extend([client/'sdgo/mods/native_display/mod.ini',mod/'definitions.json'])
         entries.extend([mod/'resources.zdx', mod/'resource-overlay.ini', *sorted(mod.glob('resources.zpk*'))])
         entries.extend(sorted((client/'trns').glob('*.trn')))
         stamp = [[p.relative_to(client).as_posix(), p.stat().st_size, p.stat().st_mtime_ns]
@@ -213,9 +243,10 @@ def prepare(client: Path, *, force=False):
                 state.get('inputs') == stamp and target.is_file() and target.stat().st_size <= 16*1024**2 and
                 hashlib.sha256(target.read_bytes()).hexdigest() == state.get('sha256')):
             return state
-        raw, errors = build(client)
+        catalogue=[]
+        raw, errors = build(client,catalogue=catalogue)
         result = {'format': MAGIC.decode(), 'revision': INDEX_REVISION, 'inputs': stamp, 'sha256': hashlib.sha256(raw).hexdigest(),
-                  'scenes': struct.unpack_from('<I',raw,8)[0], 'errors': errors}
+                  'scenes': struct.unpack_from('<I',raw,8)[0], 'errors': errors, 'catalogue':catalogue}
         storage.atomic(target, raw)
         storage.atomic(record, storage.json_bytes(result))
         return result

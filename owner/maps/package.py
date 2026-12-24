@@ -196,6 +196,7 @@ class Package:
     preview: str
     minimap: str
     lights: tuple[PointLight, ...] = ()
+    environment: dict = field(default_factory=dict)
     bgm_native: str = ''
     bgm_file: str = ''
     boundary_lines: bool = True     # paint the play area / movable area edges on the ground
@@ -382,6 +383,11 @@ def load(root: Path | str) -> Package:
         mask = '' if i == 0 and not layer.get('mask') else packaged(layer.get('mask'), f'terrain.layers[{i}].mask', ('.png',))
         layers.append(Layer(packaged(layer.get('texture'), f'terrain.layers[{i}].texture', ('.png', '.jpg', '.jpeg')), mask,
                             _number(layer.get('tiling', 32), f'terrain.layers[{i}].tiling', 1, 512)))
+    from .environment import validate as validate_environment
+    try:
+        environment=validate_environment(terrain.get('environment',{}),author=True)
+    except ValueError as exc:
+        _fail('terrain.environment '+str(exc))
     lighting = terrain.get('lighting', {})
     if not isinstance(lighting, dict):
         _fail('terrain.lighting 必须是对象')
@@ -548,7 +554,7 @@ def load(root: Path | str) -> Package:
                                 else {'zh': '', 'en': ''}),
                    modes=[x for x in modes if x != 'mission'], servers=servers, half_extent=half,
                    height_image=height_image, height_min=h_min, height_max=h_max, layers=layers,
-                   lights=_point_lights(lighting, half),
+                   lights=_point_lights(lighting, half), environment=environment,
                    sun_direction=sun, sun_color=_colour(lighting.get('sun_color', [1, 1, 1]), 'terrain.lighting.sun_color'),
                    ambient=_colour(lighting.get('ambient', [0.4, 0.4, 0.45]), 'terrain.lighting.ambient'),
                    bake_shadows=bool(lighting.get('bake_shadows', True)),

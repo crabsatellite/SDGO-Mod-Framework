@@ -1,3 +1,4 @@
+float4 Precip:register(c93); // rain, snow, dust, wind
 sampler2D Scene : register(s1);
 sampler2D Input : register(s0);
 sampler2D Depth : register(s2);
@@ -94,7 +95,7 @@ float4 Accumulate(float2 uv:TEXCOORD0):COLOR0 {
     if(Conditions.w<.5) {
         // The native colour already contains distance fog. Limit the extra
         // atmosphere to the distance beyond the player and aim reticle.
-        float fog=step(4.5,Climate.y);
+        float fog=smoothstep(.56,.78,Climate.w);
         float haze=saturate((Climate.w-.12)/.36);
         float density=lerp(.000008,.000061,haze*haze);
         density=lerp(density,.000224,fog);
@@ -146,10 +147,18 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     image=pow(saturate(image),1./2.2);
     image=(image-.5)*Grade.y+.5;
     image+=(1-smoothstep(.02,.32,luminance(image)))*float3(.002,.005,.011);
-    if(Conditions.w<.5 && Key.w>.5 && Climate.z<.5 && Climate.y>=3 && Climate.y<=4) {
-        float snow=step(3.5,Climate.y);
-        float drops=precip(uv,hdr.a>.05?hdr.a:1450,snow);
-        image=lerp(image,float3(.84,.93,1)*lerp(1,.58,night),saturate(drops*lerp(.285,.91,snow)));
+    if(Conditions.w<.5 && Key.w>.5 && Climate.z<.5) {
+        float distance=hdr.a>.05?hdr.a:1450;
+        float amount=0;
+        if(Precip.x>.001)amount+=precip(uv,distance,0)*Precip.x*.285;
+        if(Precip.y>.001)amount+=precip(uv,distance,1)*Precip.y*.91;
+        image=lerp(image,float3(.84,.93,1)*lerp(1,.58,night),saturate(amount));
+        if(Precip.z>.001){
+            float2 q=uv*float2(11,7)+Frame.x*float2(-.65,.047);
+            float field=sin(q.x*.9+sin(q.y*2))*sin(q.y*1.7+sin(q.x*1.4));
+            float dust=Precip.z*smoothstep(325.,2400.,distance)*(.39+.12*field);
+            image=lerp(image,float3(.75,.48,.239)*(1-.65*night),dust);
+        }
     }
     // Saturated team indicators and emissive sprites may be part of the
     // scene colour despite drawing no depth. Keep their contrast underwater.

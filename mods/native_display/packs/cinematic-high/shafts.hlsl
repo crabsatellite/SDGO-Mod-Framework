@@ -15,6 +15,7 @@ float4 Key:register(c15);
 float4 Camera:register(c31);
 row_major float4x4 ViewToSun:register(c32);
 float4 World:register(c36);
+float4 Lighting:register(c91);
 float4 Conditions:register(c37);
 float4 SkyResponse:register(c39);
 float4 main(float2 uv:TEXCOORD0):COLOR0 {
@@ -73,6 +74,6 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     scatter=lerp(scatter,float3(.113,.216,.391),night);
     float sun=sunlit/max(total,.001);
     float shafts=phase*sun*sun*(1-.93*cloud);
-    float3 colour=air*(.36+.64*sun)+scatter*shafts;
+    float3 colour=air*(.36+.64*sun)+scatter*shafts*Lighting.x;
     return float4(colour,total/12.);
 }
