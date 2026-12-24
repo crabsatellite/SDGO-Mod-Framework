@@ -165,6 +165,43 @@ Every package file (`.glb`/`.gltf`, `.bin`, PNG/JPEG textures, MP3 BGM, `mission
 
 Server plans emit `sdgo.map-import-server-plan/4` (older v1–v3 plans remain readable). GameTest `mission.import_flow` checks movable area containment (`imported mission local area ...` in logs).
 
+## Map environment
+
+Map packages can suggest defaults in `terrain.environment`. Omit it for automatic detection. Insert this fragment in the existing `terrain` object. The client map bundle carries these values and player and owner settings can override them. Panoramas are managed in Manager. A map package cannot refer to a local image path.
+
+```json
+{
+  "environment": {
+    "kind": "outdoor", "sky": "dynamic", "hour": "dusk",
+    "weather": "rain", "dynamic": "on", "interval": 150, "chance": 35
+  }
+}
+```
+
+Available values
+
+| Field | Allowed values |
+|---|---|
+| sky | auto, native, dynamic |
+| hour | auto, dawn, day, dusk, night, random |
+| weather | auto, clear, cloudy, rain, snow, fog, native, random, dust |
+| kind | outdoor, indoor, submerged, space, desert, polar, city |
+| shadows | off, low, high |
+| dynamic | off, on |
+| chance | 0–100% |
+| interval | 30–900 s |
+| sun | 0–200% |
+| ambient | 10–200% |
+| clouds | 0–180% |
+| height | 40–250% |
+| speed | 0–300% |
+| reflection | 0–150% |
+| waves | 0–200% |
+| wet | 0–150% |
+| rainVolume | 0–100% |
+| windVolume | 0–100% |
+| waterVolume | 0–100% |
+
 ## Map lighting
 
 ![Twin Valley Fortress lamps before and after recompilation](map-lamp-emission.webp)

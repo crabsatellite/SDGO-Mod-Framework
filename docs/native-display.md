@@ -15,6 +15,20 @@ Play battles in a borderless window at your chosen render resolution and HUD sca
 
 ![Result animation and reward panel in a borderless window](native-display-results.webp)
 
+## Map environment
+
+Open **光影与地图环境** in Manager, select a client and enable battle lighting. Public installations start with lighting off. Select all maps or search by name or number. A diamond marks an override. Save and restart the game. Restore inheritance to remove a map's overrides without changing its original files.
+
+![Map weather, clouds and audio settings](native-display-environment.webp)
+
+- **Sky and weather.** Keep the original background, render dynamic clouds or choose a panorama. Outdoor terrain without a native sky pass can render a background during the opaque stage. Roofs still occlude the sky. Indoor and submerged areas suppress added sky and precipitation by default. Space terrain retains its star field.
+- **Custom sky.** Use a still 2:1 PNG between 256 and 4096 pixels wide, up to 10 MB. Each scope has one panorama shared across maps that select it. Personal artwork stays local. Only publish artwork you may distribute.
+- **Automatic and random.** Auto uses fog colour, terrain type, existing weather and precipitation probability. Set a fixed time or weather or choose a random one each match. Polar terrain favours snow. Deserts default to dry conditions and support dust. Dynamic weather chooses a target every 150 seconds by default and blends for 12 seconds. Original weather effects remain active. Native mode adds no precipitation.
+- **Light and clouds.** Adjust direct and ambient light, shadows, cloud coverage, height and speed. Cloud settings affect dynamic skies.
+- **Water and audio.** Adjust reflections, ripples and puddles, then audition rain, wind and water separately. In battle the mix follows shoreline distance, camera motion and submersion, multiplied by the ambience and game effect volumes.
+- **Precedence.** Explicit values win per field in this order — personal map, personal global, owner map, owner global, [map author](map-import.md#map-environment), automatic. Manual time and weather in the basic display panel are fallback personal global choices. Entries sharing one terrain use a single rule.
+- **Server defaults.** In an owner client, edit the shared scope and publish through the existing profile workflow. Players keep their own preferences.
+
 ## Battle lighting
 
 Enable Native borderless display in Manager, choose **高画质光影** under **战斗光影**, save and restart. Lighting is off by default. Start with both time and weather on Auto and MSAA off for full depth effects. Setting intensity to zero disables lighting.
@@ -25,7 +39,7 @@ Enable Native borderless display in Manager, choose **高画质光影** under **
 - On ground maps, Auto estimates time and cloud cover from fog colour, uses the map's main light and recognises supported native snowfall. You can also select dawn, day, dusk or night and clear, cloudy, rainy, snowy or foggy weather. Battle particles and map weather remain active. Use Auto if the map already has precipitation to avoid doubling it.
 - Sunlight or moonlight casts shadows across the terrain and units. Look for reflected colour near [author-placed point lights](map-import.md#map-lighting), beams, thrusters and explosions. The renderer selects up to 20 local lights by brightness and distance. Some transparent particles retain only their original glow.
 - Exposed flat ground gets wet in the rain. Water reflects buildings and clouds, and raindrops produce ripples. Overhead objects shelter surfaces from added precipitation. Underwater, distant objects fade and high frequencies soften. **环境音量** defaults to 60% of the game's effects level. Set it to zero to mute ambience separately. Save and restart after changing settings.
-- Space maps keep their star fields and planets. Ground clouds, fog, precipitation, water and ambience are disabled. Maps without a sky stage retain their backdrop.
+- Space maps keep their star fields and planets. Ground clouds, fog, precipitation, water and ambience are disabled. Open ground maps can fill a missing sky pass.
 - Manager builds a local lighting index from installed maps. Launch through Manager after installing new maps to refresh it. Unrecognised terrain still uses the scene's geometry and lights. Existing maps need no edits. New maps can declare water surfaces and point lights.
 - Compact emissive meshes on stationary imported props cast light on nearby units. Range is estimated from mesh size. Overlapping lamp parts merge, and explicit point lights take priority. Moving or destructible props leave no fixed lights.
 - Shadow range is limited and objects culled by the game may be missing. Reflections prioritise the nearest main water plane, with screen sampling for other elevations. Mesh and texture detail depend on the original assets.
@@ -89,6 +103,8 @@ Under **`游戏功能`** -> **`原生无边框显示`** -> **`设置`**, expand 
 Menu and result panels and text draw directly into the selected render target. The 3D preview uses its own viewport and original animations. Available texture detail still depends on the source artwork.
 
 ## Attribution
+
+[AmbientSounds](https://github.com/CreativeMD/AmbientSounds) inspired the layered ambience controls. The bundled rain, wind and water effects were independently generated with OpenAI Sound and edited for looping. No audio or code from that Mod is included.
 
 Visual reference for the sky, clouds, aerial perspective and local glow came from **[Photon by SixthSurge](https://github.com/sixthsurge/photon)** running with [Iris](https://github.com/IrisShaders/Iris). This independent Direct3D 9 implementation uses procedural textures. No Photon or Iris code or assets are bundled.
 

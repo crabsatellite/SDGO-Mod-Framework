@@ -2,6 +2,16 @@
   "schema_version": 1,
   "demos": [
     {
+      "id": "native-display-environment",
+      "path": "docs/native-display-environment.webp",
+      "since": "1.17.16",
+      "mods": ["native_display"],
+      "title_zh": "逐图天气、光照和独立环境声设置",
+      "title_en": "Per-map weather, lighting and ambient audio controls",
+      "guide_zh": "docs/native-display.zh-CN.md",
+      "guide_en": "docs/native-display.md"
+    },
+    {
       "id": "map-lamp-emission",
       "path": "docs/map-lamp-emission.webp",
       "since": "1.17.11",

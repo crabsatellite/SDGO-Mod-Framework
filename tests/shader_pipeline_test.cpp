@@ -5,6 +5,7 @@
 #include <cstring>
 #include <filesystem>
 #include <iostream>
+#include <fstream>
 #include <stdexcept>
 #include <vector>
 
@@ -84,7 +85,7 @@ void Save(const Picture& p,const fs::path& path) {
     HR(frame->WritePixels(p.h,p.w*4,static_cast<UINT>(p.pixels.size()*4),reinterpret_cast<BYTE*>(const_cast<DWORD*>(p.pixels.data()))),"PNG pixels");
     HR(frame->Commit(),"frame commit");HR(encoder->Commit(),"PNG commit");
 }
-Picture Render(IDirect3DDevice9* d,Pipeline* pipeline,UINT w,UINT h,float yaw=0,bool offscreen=false,bool skyOnly=false,bool keepOffscreen=false,bool padded=false,bool space=false,bool distanceCards=false) {
+Picture Render(IDirect3DDevice9* d,Pipeline* pipeline,UINT w,UINT h,float yaw=0,bool offscreen=false,bool skyOnly=false,bool keepOffscreen=false,bool padded=false,bool space=false,bool distanceCards=false,const TerrainKey* terrain=nullptr) {
     Com<IDirect3DSurface9> initialDepth,paddedDepth;d->GetDepthStencilSurface(&initialDepth);
     HR(d->Clear(0,nullptr,D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER|D3DCLEAR_STENCIL,0xff526e8b,1,0),"clear");
     if(pipeline) pipeline->Begin(d);
@@ -109,7 +110,7 @@ Picture Render(IDirect3DDevice9* d,Pipeline* pipeline,UINT w,UINT h,float yaw=0,
     auto view=View(yaw),projection=Projection(w,h);D3DMATRIX world={};for(int i=0;i<4;i++)world.m[i][i]=1;
     d->SetTransform(D3DTS_WORLD,&world);d->SetTransform(D3DTS_VIEW,&view);d->SetTransform(D3DTS_PROJECTION,&projection);
     if(pipeline) {
-        pipeline->Observe(space);
+        pipeline->Observe(space,terrain);
         auto backdrop = projection;
         backdrop.m[2][2]=200000.f/199000.f;
         backdrop.m[3][2]=-1000.f*backdrop.m[2][2];
@@ -119,6 +120,7 @@ Picture Render(IDirect3DDevice9* d,Pipeline* pipeline,UINT w,UINT h,float yaw=0,
         HR(d->Clear(0,nullptr,D3DCLEAR_ZBUFFER,0,1,0),"between frusta");
         HR(d->SetTransform(D3DTS_PROJECTION,&projection),"playable frustum");
         pipeline->MarkScene();
+        if(terrain)pipeline->Background();
     }
     Box(d,{0,-4,0},{260,4,260},0xff8d9399);
     Box(d,{0,38,0},{24,38,19},0xffe5e8e5);Box(d,{-33,35,-1},{8,29,10},0xff8aafcf);Box(d,{33,35,-1},{8,29,10},0xffb83d32);
@@ -135,7 +137,7 @@ Picture Render(IDirect3DDevice9* d,Pipeline* pipeline,UINT w,UINT h,float yaw=0,
     DWORD before[5]={};for(int i=0;i<5;i++)d->GetRenderState(static_cast<D3DRENDERSTATETYPE>(states[i]),&before[i]);
     D3DVIEWPORT9 beforeVP={};d->GetViewport(&beforeVP);
     if(pipeline) {
-        Check(pipeline->Sky()!=space,"wrong atmospheric sky selection");
+        if(!terrain)Check(pipeline->Sky()!=space,"wrong atmospheric sky selection");
         if(offscreen && !keepOffscreen) {
             HR(d->EndScene(),"offscreen end");
             HR(d->StretchRect(offscreenSurface.Get(),nullptr,back.Get(),nullptr,D3DTEXF_NONE),"native offscreen resolve");
@@ -158,6 +160,61 @@ Picture Render(IDirect3DDevice9* d,Pipeline* pipeline,UINT w,UINT h,float yaw=0,
     }
     if(padded)HR(d->SetDepthStencilSurface(initialDepth.Get()),"restore native depth after padded frame");
     return Capture(d);
+}
+void EnvironmentFixture(IDirect3DDevice9* d, Pack pack,const fs::path& output) {
+    Profile options{};
+    options.number=55;options.interval=30;options.dynamic=1;options.chance=0;
+    options.weather=unsigned(Weather::Rain);
+    Check(options.Valid(),"valid settings rejected");
+    auto evaluate=[&](float t){return Evaluate(options,0xff6a89ca,false,Hour::Day,Weather::Auto,7,t);};
+    Check(evaluate(0).rain==1 && evaluate(29).rain==1,"opening rain missing");
+    Check(std::abs(evaluate(36).rain-.5f)<.001f && evaluate(43).rain==0,"rain transition discontinuity");
+    options.weather=unsigned(Weather::Random);options.chance=100;options.hour=unsigned(Hour::Random);
+    Check(evaluate(0).rain==1 && evaluate(1).air.hour==evaluate(43).air.hour,"random choice unstable within a round");
+    options.zone=unsigned(Zone::Polar);
+    Check(evaluate(0).snow==1 && evaluate(0).rain==0,"polar precipitation");
+    options.zone=unsigned(Zone::Submerged);
+    Check(!options.CanSky() && evaluate(0).wind==0 && evaluate(0).snow==0,"underwater precipitation");
+    options.zone=unsigned(Zone::Indoor);
+    Check(!options.CanSky() && evaluate(0).wind==0 && evaluate(0).rain==0,"indoor ambience");
+    options.zone=0;
+    Check(!Evaluate(options,0,true,Hour::Day,Weather::Rain,2,10).customPrecipitation,"space rain leak");
+    options.height=.01f;Check(!options.Valid(),"invalid cloud height");
+    // Match a terrain with no native sky callback against a real cache row.
+    const auto state=output/L"fixture"/L"local-state"/L"lighting";
+    fs::create_directories(state);
+    pack.directory=output/L"fixture"/L"mods"/L"native_display"/L"packs"/L"cinematic-high";
+    fs::create_directories(pack.directory);
+    TerrainKey key{};
+    key.width=key.height=32;key.dx=key.dz=4;
+    D3DLIGHT9 sun={};sun.Type=D3DLIGHT_DIRECTIONAL;sun.Direction={0,-1,0};sun.Diffuse={1,1,1,1};
+    auto run=[&](SkyMode mode){
+        options={};options.flags=4;options.sky=unsigned(mode);options.weather=unsigned(Weather::Clear);
+        if(mode==SkyMode::Custom)options.flags|=1;
+        const DWORD meta[]={1,32,32,0xff446688,0xffffffff,0,0,0,0};
+        const float spec[21]={4,4,0,1,0};
+        std::ofstream stream(state/L"environment.bin",std::ios::binary);
+        stream.write("SDGOENV6",8);stream.write(reinterpret_cast<const char*>(meta),sizeof(meta));
+        stream.write(reinterpret_cast<const char*>(spec),sizeof(spec));
+        stream.write(reinterpret_cast<const char*>(&options),sizeof(options));
+        stream.close();Check(bool(stream),"write sample environment");
+        Pipeline pipeline;
+        Check(pipeline.Configure(pack,{},{}),"configure missing sky fixture");
+        HR(d->SetRenderState(D3DRS_FOGCOLOR,0xff446688),"sky fixture fog");
+        HR(d->SetLight(0,&sun),"sky fixture light");
+        auto pic=Render(d,&pipeline,960,540,0,false,false,false,false,false,false,&key);
+        Check(pipeline.Skies()==(mode==SkyMode::Native?0:1),"independent sky count");
+        pipeline.Lost();return pic;
+    };
+    const auto native=run(SkyMode::Native),generated=run(SkyMode::Dynamic);
+    Check(native.pixels[80*960+480]!=generated.pixels[80*960+480],"missing sky remained blank");
+    Check(native.pixels[35*960+50]==generated.pixels[35*960+50],"background affected the HUD");
+    fs::copy_file(output/L"panorama-fixture.png",state/L"sky.png",fs::copy_options::overwrite_existing);
+    const auto custom=run(SkyMode::Custom);
+    Check(custom.pixels[80*960+480]!=generated.pixels[80*960+480],"custom panorama not sampled");
+    Save(native,output/L"native-background.png");Save(generated,output/L"independent-background.png");
+    Save(custom,output/L"custom-background.png");
+    std::cout<<"Validated missing sky, custom panorama, weather transitions and scene protection.\n";
 }
 int wmain(int argc,wchar_t** argv) {
     try {
@@ -253,6 +310,7 @@ int wmain(int argc,wchar_t** argv) {
         const auto panoramaFile=fs::absolute(fs::path(argv[2])/L"panorama-fixture.png");Save(panorama,panoramaFile);
         skyPack.skyTexture=panoramaFile;pipeline.Configure(skyPack,{},[](const std::string& m){std::cout<<m<<'\n';});
         Render(device.Get(),&pipeline,960,540,0,false,true);pipeline.Lost();
+        EnvironmentFixture(device.Get(),pack,fs::absolute(fs::path(argv[2])));
         std::cout<<"GPU fixture passed: real ps_3_0 compilation, graph execution, foreground occlusion, camera sky, unchanged HUD, state restoration, reset/resize and no-depth fallback.\n";
         device.Reset();api.Reset();DestroyWindow(window);CoUninitialize();return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

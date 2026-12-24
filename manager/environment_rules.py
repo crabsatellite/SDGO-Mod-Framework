@@ -1,7 +1,6 @@
 """Resolve installed map, owner and player choices into renderer input."""
 from __future__ import annotations
 from pathlib import Path
-import json
 import stat
 import struct
 from . import storage
@@ -102,7 +101,29 @@ def imported(client):
     path=checked(client,'sdgo/mods/map_catalog/definitions.json')
     if not path.is_file():return {}
     items=storage.read_json(path,{})
-    return {item['trn'].replace(chr(92),'/').lower():item for item in items.get('maps',[])}
+    result={item['trn'].replace(chr(92),'/').lower():item for item in items.get('maps',[])}
+    # Existing imports may predate the environment declaration. Read their
+    # display names from the validated map-package catalogue, never a server.
+    catalog=checked(client,'sdgo/mods/map_catalog/catalog.bin')
+    if catalog.is_file():
+        with catalog.open('rb') as stream:
+            header=stream.read(32)
+            if len(header)==32 and header[:8]==b'SDGOMP1\0':
+                count=struct.unpack_from('<I',header,16)[0]
+                for _ in range(min(count,65536)):
+                    block=stream.read(24)
+                    if len(block)!=24:break
+                    kind,_,length=struct.unpack_from('<3I',block)
+                    if kind!=15 or length!=844:
+                        stream.seek(length,1)
+                        continue
+                    raw=stream.read(length)
+                    if len(raw)!=length:break
+                    trn=raw[209:309].decode('utf-16le',errors='replace').split(chr(0))[0].replace(chr(92),'/').lower()
+                    if trn in result:
+                        title=raw[9:109].decode('utf-16le',errors='replace').split(chr(0))[0].strip()
+                        if title:result[trn].setdefault('environment_name',title)
+    return result
 
 
 def metadata(name,t,lookup,custom):

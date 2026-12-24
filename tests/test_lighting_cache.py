@@ -67,6 +67,17 @@ class LightingCacheTest(unittest.TestCase):
                     self.assertIsNone(lighting_cache.prepare(root, force=True))
                 build.assert_not_called()
 
+    def test_older_installation_keeps_its_cache_format(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            file=root/'sdgo/mods/native_display/mod.ini'
+            file.parent.mkdir(parents=True)
+            file.write_text('[mod]\nenabled=1\nversion=0.5.2\n[settings]\nLighting=cinematic-high\n')
+            with patch.object(lighting_cache,'build',return_value=(b'SDGOENV5'+bytes(4),[])) as build:
+                result=lighting_cache.prepare(root)
+                self.assertTrue(build.call_args.kwargs['legacy_only'])
+                self.assertEqual(result['format'],'SDGOENV5')
+
     def test_cache_is_opt_in_and_bound_to_the_terrain_sources(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

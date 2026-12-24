@@ -10,7 +10,7 @@ import struct
 from . import storage, environment_rules as env
 
 MAGIC = b'SDGOENV6'
-INDEX_REVISION = 5
+INDEX_REVISION = 6
 MAX_SCENES = 1024
 MAX_LIGHTS = 1024
 MAX_PLANES = 512
@@ -123,7 +123,7 @@ def _properties(t, read_parts=None):
             + b''.join(struct.pack('<7f', *row) for row in water))
 
 
-def build(client: Path, *, catalogue=None):
+def build(client: Path, *, catalogue=None, legacy_only=False):
     from owner.collection_capsule.client import ArchiveReader
     from owner.maps import trn_format
     from owner.native_archive import OverlayReader
@@ -136,7 +136,7 @@ def build(client: Path, *, catalogue=None):
         records = Baseline(client)._records('gdrs/0254.gdt', 844)
         lookup=env.labels(records)
         imported=env.imported(client)
-        shared,player=env.documents(client)
+        shared,player=env.documents(client) if not legacy_only else (env.policy({}),env.policy({}))
         legacy={}
         mod=client/'sdgo/mods/native_display/mod.ini'
         if mod.is_file():
@@ -191,12 +191,12 @@ def build(client: Path, *, catalogue=None):
                     previous.setdefault('variants',[]).append(info['name'])
                     continue
                 identities[signature]=info
-                rows.append(raw+env.encode(info,resolved,image))
+                rows.append(raw if legacy_only else raw+env.encode(info,resolved,image))
                 if catalogue is not None:
                     catalogue.append(info)
             except (ValueError, OSError, UnicodeError, struct.error, OverflowError) as exc:
                 errors.append({'terrain': name, 'reason': type(exc).__name__})
-    return MAGIC + struct.pack('<I', len(rows)) + b''.join(rows), errors
+    return (b'SDGOENV5' if legacy_only else MAGIC) + struct.pack('<I', len(rows)) + b''.join(rows), errors
 
 
 def prepare(client: Path, *, force=False, inspect=False):
@@ -205,13 +205,6 @@ def prepare(client: Path, *, force=False, inspect=False):
     record = directory/'index.json'
     target = directory/'environment.bin'
     try:
-        if not force and not inspect:
-            cfg = client/'sdgo/mods/native_display/mod.ini'
-            if not cfg.is_file():
-                return
-            ini = storage.ini_values(cfg.read_bytes())
-            if not ini.getboolean('mod', 'enabled', fallback=False) or ini.get('settings', 'Lighting', fallback='off').lower() == 'off':
-                return
         for path in (client/'sdgo', directory.parent, directory, record, target):
             try:
                 info = path.lstat()
@@ -221,6 +214,16 @@ def prepare(client: Path, *, force=False, inspect=False):
                 return
         if not directory.resolve().is_relative_to(client.resolve()):
             return
+        cfg = env.checked(client,'sdgo/mods/native_display/mod.ini')
+        legacy_only=False
+        if cfg.is_file():
+            ini = storage.ini_values(cfg.read_bytes())
+            legacy_only = bool(ini.get('mod','version',fallback='')) and ini.get('mod','environment_api',fallback='')!='1'
+        if not force and not inspect:
+            if not cfg.is_file():
+                return
+            if not ini.getboolean('mod', 'enabled', fallback=False) or ini.get('settings', 'Lighting', fallback='off').lower() == 'off':
+                return
     except Exception as error:
         return {'build_error': type(error).__name__}
     try:
@@ -229,23 +232,24 @@ def prepare(client: Path, *, force=False, inspect=False):
         mod = client/'sdgo/mods/map_catalog'
         entries.extend(env.checked(client,folder+'/'+name) for folder in [env.LOCAL,env.SHARED]
                        for name in ['environment.json','sky.png'])
-        entries.extend([client/'sdgo/mods/native_display/mod.ini',mod/'definitions.json'])
+        entries.extend([cfg,mod/'definitions.json',mod/'catalog.bin'])
         entries.extend([mod/'resources.zdx', mod/'resource-overlay.ini', *sorted(mod.glob('resources.zpk*'))])
         entries.extend(sorted((client/'trns').glob('*.trn')))
         stamp = [[p.relative_to(client).as_posix(), p.stat().st_size, p.stat().st_mtime_ns]
                  for p in entries if p.is_file()]
+        magic=b'SDGOENV5' if legacy_only else MAGIC
         try:
             state = storage.read_json(record, {}) if record.is_file() and record.stat().st_size <= 2*1024**2 else {}
         except (ValueError, UnicodeError):
             state = {}
-        if (not force and isinstance(state, dict) and state.get('format') == MAGIC.decode() and
+        if (not force and isinstance(state, dict) and state.get('format') == magic.decode() and
                 state.get('revision') == INDEX_REVISION and
                 state.get('inputs') == stamp and target.is_file() and target.stat().st_size <= 16*1024**2 and
                 hashlib.sha256(target.read_bytes()).hexdigest() == state.get('sha256')):
             return state
         catalogue=[]
-        raw, errors = build(client,catalogue=catalogue)
-        result = {'format': MAGIC.decode(), 'revision': INDEX_REVISION, 'inputs': stamp, 'sha256': hashlib.sha256(raw).hexdigest(),
+        raw, errors = build(client,catalogue=catalogue,legacy_only=legacy_only)
+        result = {'format': magic.decode(), 'revision': INDEX_REVISION, 'inputs': stamp, 'sha256': hashlib.sha256(raw).hexdigest(),
                   'scenes': struct.unpack_from('<I',raw,8)[0], 'errors': errors, 'catalogue':catalogue}
         storage.atomic(target, raw)
         storage.atomic(record, storage.json_bytes(result))

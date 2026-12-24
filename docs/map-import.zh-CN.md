@@ -165,6 +165,43 @@ manifest = {
 
 服务端计划使用 `sdgo.map-import-server-plan/4`（旧版 v1–v3 仍可读）；GameTest 用例 `mission.import_flow` 可在日志输出 `imported mission local area ...` 以核对活动范围。
 
+## 地图环境
+
+地图包可以在 `terrain.environment` 中提供默认环境。省略时沿用自动识别。下面的片段放在已有的 `terrain` 对象中。环境定义随客户端地图发布，玩家和服主仍可覆盖。自定义全景图由 Manager 管理，不接受地图包提供的本地路径。
+
+```json
+{
+  "environment": {
+    "kind": "outdoor", "sky": "dynamic", "hour": "dusk",
+    "weather": "rain", "dynamic": "on", "interval": 150, "chance": 35
+  }
+}
+```
+
+可用类型
+
+| 字段 | 可用值 |
+|---|---|
+| sky | auto, native, dynamic |
+| hour | auto, dawn, day, dusk, night, random |
+| weather | auto, clear, cloudy, rain, snow, fog, native, random, dust |
+| kind | outdoor, indoor, submerged, space, desert, polar, city |
+| shadows | off, low, high |
+| dynamic | off, on |
+| chance | 0–100% |
+| interval | 30–900 s |
+| sun | 0–200% |
+| ambient | 10–200% |
+| clouds | 0–180% |
+| height | 40–250% |
+| speed | 0–300% |
+| reflection | 0–150% |
+| waves | 0–200% |
+| wet | 0–150% |
+| rainVolume | 0–100% |
+| windVolume | 0–100% |
+| waterVolume | 0–100% |
+
 ## 地图光源
 
 ![双谷要塞路灯重新编译前后](map-lamp-emission.webp)
