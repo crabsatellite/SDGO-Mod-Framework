@@ -2,6 +2,16 @@
   "schema_version": 1,
   "demos": [
     {
+      "id": "battle-damage",
+      "path": "docs/battle-damage.webp",
+      "since": "1.18.0",
+      "mods": ["native_display"],
+      "title_zh": "光剑斩痕冷却与残血磨损",
+      "title_en": "A cooling beam sabre cut and wear at low health",
+      "guide_zh": "docs/native-display.zh-CN.md",
+      "guide_en": "docs/native-display.md"
+    },
+    {
       "id": "native-display-environment",
       "path": "docs/native-display-environment.webp",
       "since": "1.17.16",

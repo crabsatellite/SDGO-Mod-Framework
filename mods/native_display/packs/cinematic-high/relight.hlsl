@@ -2,6 +2,7 @@ float4 Lighting:register(c91); // sun, ambient, cloud height, shadow quality
 // Linear-light scene stage. Encoded material properties are captured from the
 // original triangles. Fall back to depth normals where the mesh did not submit.
 sampler2D Original:register(s0);
+sampler2D Reference:register(s1); // unrefined colour and metalness
 sampler2D Depth:register(s2);
 sampler2D Contact:register(s3);
 sampler2D NormalZ:register(s5);
@@ -28,6 +29,7 @@ float4 Manual:register(c30);
 float4 Camera:register(c31);
 row_major float4x4 ViewToSun:register(c32);
 float4 Active:register(c36);
+float4 Surface:register(c92);
 float4 Conditions:register(c37);
 float4 Local[40]:register(c40);
 
@@ -107,6 +109,9 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     float3 wn=worldDir(n);
     float3 contacts=tex2D(Contact,uv).rgb;
     float3 base=pow(saturate(props.rgb),2.2);
+    // The native frame was lit with the original picture, not the refined one.
+    float4 stock=float4(props.rgb,0);
+    if(Surface.x>.5)stock=tex2Dlod(Reference,float4(uv,0,0));
     float peak=max(original.r,max(original.g,original.b));
     float saturation=peak-min(original.r,min(original.g,original.b));
     float night=step(3.5,Climate.x);
@@ -150,9 +155,9 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     // light every surface twice and wash the material out.
     float darkMap=1-smoothstep(.20,.56,dot(Fog.rgb,float3(.2126,.7152,.0722)));
     float3 response=native*lerp(1.22,1.54,Manual.x*darkMap*(1-night));
-    float confidence=valid*step(-.5,props.a)*smoothstep(.002,.012,dot(base,float3(.24,.65,.11)));
-    float shade=dot(original,props.rgb)/max(.0012,dot(props.rgb,props.rgb));
-    float3 residue=original-props.rgb*shade;
+    float confidence=valid*step(-.5,props.a)*smoothstep(.002,.012,dot(pow(saturate(stock.rgb),2.2),float3(.24,.65,.11)));
+    float shade=dot(original,stock.rgb)/max(.0012,dot(stock.rgb,stock.rgb));
+    float3 residue=original-stock.rgb*shade;
     float mismatch=sqrt(dot(residue,residue)/max(.004,dot(original,original)));
     // Decals, muzzle flashes, translucent layers and second textures differ
     // in hue or exceed the texture. Distant pixels carry native fog.
@@ -160,6 +165,14 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     paint*=1-smoothstep(2300.,7000.,z)*(1-Climate.z);
     if(Climate.z<.5 && Conditions.w>.5)paint*=.45;
     float3 albedo=lerp(response,base,paint);
+    // Damage and finer paint also show where the native frame stays the source.
+    if(Surface.x>.5) {
+        float3 known=pow(saturate(stock.rgb),2.2);
+        albedo=lerp(response*clamp((base+.012)/(known+.012),0,3),base,paint);
+        albedo=lerp(response,albedo,saturate(valid*step(-.5,props.a)));
+    }
+    float heat=max(0,stock.a-1);
+    float metal=stock.a>1?0:stock.a*paint;
     // Baked occlusion remains useful for sky light, less so for the sun.
     float baked=saturate(shade*1.12);
     baked=lerp(1,baked*baked,paint);
@@ -167,7 +180,7 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     // A nearby backlit suit still receives some ground bounce.
     float closeUp=(1.-smoothstep(400.,1530.,z))*(1.-sky)*(1.-Climate.z)*(1.-Conditions.w);
     radiance+=ambient*(1.-sunFacing*vis)*occlusion*closeUp*.22;
-    float3 color=albedo*radiance;
+    float3 color=albedo*radiance*(1-.72*metal);
     // Saturated alpha particles and lamp masks also need to light nearby
     // receivers. Integrate a short-range diffuse bounce in camera space.
     float3 bounceLight=0,neighbourhood=0;
@@ -198,6 +211,20 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     float gloss=lerp(.22,saturate(props.a),valid);
     float spec=pow(saturate(dot(n,normalize(nv+Key.xyz))),lerp(15,92,gloss));
     color+=direct*vis*spec*(.030+.19*gloss*gloss)*sunFacing*lerp(1,.45,step(props.a,-.5));
+    if(Surface.x>.5 && SkyResponse.w>.5 && props.a>-.5) {
+        // Reflect the actual sky. Rough surfaces see its average instead.
+        float3 ray=worldDir(reflect(-nv,n));
+        float2 dome=.5+.5*ray.xz/(1+max(.02,ray.y));
+        float3 sharp=min(tex2Dlod(Hemisphere,float4(dome,0,0)).rgb,2.4);
+        float3 blurred=diffuseSky(ray);
+        float3 seen=lerp(blurred,sharp,smoothstep(.45,.92,gloss));
+        seen=lerp(float3(.147,.117,.104)*(1-.76*night)*(.4+direct*.3),seen,smoothstep(-.18,.10,ray.y));
+        float graze=pow(1-saturate(dot(n,nv)),5);
+        float3 mirror=lerp(.04,albedo,metal);
+        mirror+=(1-mirror)*graze*gloss;
+        color+=seen*mirror*(.25+.75*gloss)*occlusion*lerp(.35,1,baked)*valid;
+        color+=direct*vis*spec*sunFacing*albedo*metal*(.6+2.2*gloss*gloss);
+    }
     float rim=pow(1-saturate(dot(n,nv)),4);
     color+=ambient*rim*(.05+.20*gloss)*occlusion*valid*step(-.5,props.a);
     [loop] for(int i=0;i<20;i++){
@@ -217,6 +244,11 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
         float3 source=lightColor*(energy.w*fall*fall/(1+4*r2*center.w*center.w));
         color+=albedo*source*(.02+.55*facing);
         color+=source*pow(saturate(dot(reflect(-nv,n),v*rsqrt(r2))),24)*(.05+.16*gloss);
+    }
+    // Hot metal: dull red, orange, then almost white.
+    if(heat>0) {
+        float3 glow=float3(1.35,.13,.012)*smoothstep(0,.35,heat)+float3(1.5,.78,.10)*smoothstep(.25,.75,heat)+float3(.9,1.1,1.0)*smoothstep(.65,1.,heat);
+        color+=glow*heat*(2.2+2.4*heat)*valid;
     }
     // Bright additive particles retain their original radiance, even where
     // a translucent sprite lies in front of a dark surface.

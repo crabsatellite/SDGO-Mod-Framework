@@ -1,5 +1,10 @@
 #include "pipeline.h"
 #include "world_device.h"
+#include "materials.h"
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
 #include <algorithm>
 #include <array>
 #include <iterator>
@@ -23,7 +28,7 @@ D3DMATRIX Identity() {
 }
 int wmain(int argc,wchar_t** argv) {
     try {
-        Require(argc==2,"expected shader directory");
+        Require(argc>=2&&argc<=5,"expected shader directory");
         auto window=CreateWindowExW(0,L"STATIC",L"Lighting test",WS_OVERLAPPED,0,0,960,540,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
         Require(window!=nullptr,"hidden window");
         Com<IDirect3D9> api;api.Attach(Direct3DCreate9(D3D_SDK_VERSION));
@@ -154,6 +159,154 @@ int wmain(int argc,wchar_t** argv) {
         for(DWORD i=0;i<16;++i)d->SetTexture(i,nullptr);
         d->SetStreamSource(0,nullptr,0,0);flat.Reset();
         std::cout<<"prop normals repaired, see-through props kept out\n";
+        // A material pack refines one picture by content. The relief must bend
+        // the normals, the reference must keep the original colour, and the
+        // files must load without a visible stall or a device-loss leak.
+        {
+            namespace fs=std::filesystem;
+            const auto root=fs::temp_directory_path()/("sdgo-materials-"+std::to_string(GetCurrentProcessId()));
+            Com<IDirect3DTexture9> picture;
+            Require(SUCCEEDED(d->CreateTexture(64,64,1,0,D3DFMT_A8R8G8B8,D3DPOOL_MANAGED,&picture,nullptr)),"picture");
+            D3DLOCKED_RECT px{};
+            Require(SUCCEEDED(picture->LockRect(0,&px,nullptr,0)),"picture lock");
+            for(int y=0;y<64;++y)for(int x=0;x<64;++x)reinterpret_cast<DWORD*>(static_cast<BYTE*>(px.pBits)+y*px.Pitch)[x]=argc==5?0xffc8c8c8:0xff808080;
+            const auto key=FingerprintPixels(64,64,D3DFMT_A8R8G8B8,static_cast<BYTE*>(px.pBits),UINT(px.Pitch));
+            picture->UnlockRect(0);
+            auto save=[&](const char* kind,DWORD code,std::vector<BYTE> block) {
+                std::vector<BYTE> file(128);DWORD h[32]{};
+                h[0]=0x20534444;h[1]=124;h[2]=0x1007;h[3]=h[4]=16;h[7]=1;h[19]=32;h[20]=4;h[21]=code;h[27]=0x1000;
+                std::memcpy(file.data(),h,128);
+                for(int i=0;i<16;++i)file.insert(file.end(),block.begin(),block.end());
+                char name[64];sprintf_s(name,"%016llx.%s.dds",static_cast<unsigned long long>(key),kind);
+                fs::create_directories(root/"pack");
+                std::ofstream(root/"pack"/name,std::ios::binary).write(reinterpret_cast<char*>(file.data()),std::streamsize(file.size()));
+                return file;
+            };
+            // Pure red paint; normal x=+.6 (alpha 204), y=0, roughness 1/2, metal 1.
+            if(argc!=5)save("color",D3DFMT_DXT1,{0x00,0xf8,0x00,0xf8,0,0,0,0});
+            const auto file=save("surface",D3DFMT_DXT5,{BYTE(argc==5?128:204),BYTE(argc==5?128:204),0,0,0,0,0,0, 0x1f,0x84,0x1f,0x84,0,0,0,0});
+            DdsImage image;
+            Require(ParseDds(file.data(),file.size(),image) && image.width==16 && image.levels==1,"valid material");
+            Require(!ParseDds(file.data(),file.size()-1,image) && !ParseDds(file.data(),100,image),"truncated material");
+            auto broken=file;broken[84]='X';Require(!ParseDds(broken.data(),broken.size(),image),"unknown material layout");
+            MaterialOptions options;options.enabled=true;options.root=root;
+            World rich;
+            Require(rich.Create(d.Get(),compiler,argv[1],960,540,[](auto msg){std::cout<<msg<<'\n';},options),"refined world");
+            capture=&rich;f.space=false;f.water=nullptr;f.lamps=nullptr;
+            auto sample=[&](IDirect3DTexture9* texture) {
+                Com<IDirect3DSurface9> surface,copy;D3DSURFACE_DESC info{};D3DLOCKED_RECT lock{};
+                Require(texture && SUCCEEDED(texture->GetSurfaceLevel(0,&surface)),"target");surface->GetDesc(&info);
+                Require(SUCCEEDED(d->CreateOffscreenPlainSurface(info.Width,info.Height,info.Format,D3DPOOL_SYSTEMMEM,&copy,nullptr)) &&
+                    SUCCEEDED(d->GetRenderTargetData(surface.Get(),copy.Get())) && SUCCEEDED(copy->LockRect(&lock,nullptr,D3DLOCK_READONLY)),"target readback");
+                std::array<float,4> v{};
+                const auto* row=reinterpret_cast<const WORD*>(static_cast<const BYTE*>(lock.pBits)+lock.Pitch*(info.Height/2))+info.Width/2*4;
+                for(int i=0;i<4;++i){const int e=(row[i]>>10)&31;v[i]=(row[i]&0x8000?-1.f:1.f)*(e?std::ldexp(1.f+(row[i]&1023)/1024.f,e-15):0.f);}
+                copy->UnlockRect();return v;
+            };
+            std::array<float,4> before{},after{},paint{},stock{};
+            for(int frame=0;frame<200;++frame) {
+                rich.Begin();
+                Require(facade.Begin(&renderer,d.Get(),Record),"acquire refined");
+                auto r=renderer.device;
+                r->Clear(0,nullptr,D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER,0,1,0);
+                Require(SUCCEEDED(r->BeginScene()),"begin refined");
+                auto model=Identity();model._43=250;
+                r->SetTransform(D3DTS_VIEW,&f.view);r->SetTransform(D3DTS_PROJECTION,&f.projection);r->SetTransform(D3DTS_WORLD,&model);
+                r->SetVertexShader(nullptr);r->SetPixelShader(nullptr);
+                r->SetRenderState(D3DRS_ZENABLE,TRUE);r->SetRenderState(D3DRS_ZWRITEENABLE,TRUE);
+                r->SetRenderState(D3DRS_ALPHABLENDENABLE,FALSE);
+                D3DMATERIAL9 white{};white.Diffuse={1,1,1,1};r->SetMaterial(&white);
+                r->SetTexture(0,picture.Get());
+                r->SetFVF(D3DFVF_XYZ|D3DFVF_NORMAL|D3DFVF_TEX1);
+                r->SetStreamSource(0,vb.Get(),0,sizeof(Vertex));r->SetIndices(ib.Get());
+                Require(SUCCEEDED(r->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,4,0,2)),"refined mesh");
+                facade.End();rich.Render(f);rich.Bind();
+                const bool ready=rich.Stats(false).refined>0;
+                if(!frame || ready) {
+                    Com<IDirect3DBaseTexture9> bound;Com<IDirect3DTexture9> t;
+                    d->GetTexture(5,&bound);bound.As(&t);(ready?after:before)=sample(t.Get());
+                    d->GetTexture(6,&bound);bound.As(&t);paint=sample(t.Get());stock=sample(rich.Reference());
+                }
+                d->SetDepthStencilSurface(nullptr);d->SetRenderTarget(0,back.Get());d->SetDepthStencilSurface(depth.Get());
+                for(DWORD i=0;i<16;++i)d->SetTexture(i,nullptr);
+                Require(SUCCEEDED(d->EndScene()),"end refined");rich.Finish();
+                if(ready)break;
+                Sleep(2);
+            }
+            std::cout<<"normal "<<before[0]<<','<<before[1]<<','<<before[2]<<" -> "<<after[0]<<','<<after[1]<<','<<after[2]
+                <<" paint "<<paint[0]<<','<<paint[1]<<" gloss "<<paint[3]<<" stock "<<stock[0]<<','<<stock[1]<<" metal "<<stock[3]<<'\n';
+            Require(argc==5||std::abs(before[0])<.3f && after[0]>before[0]+.35f,"relief did not follow the picture's own axis");
+            Require(argc==5||paint[0]>.8f && paint[1]<.1f,"refined colour missing");
+            Require(argc==5||std::abs(stock[0]-.5f)<.02f && std::abs(stock[1]-.5f)<.02f && stock[3]>.9f,"original colour lost");
+            const auto usage=rich.Stats(true);
+            Require(usage.materialsReady==1,"resident material count");
+            // Five kinds of blow on one armour plate. They must carve it, keep
+            // glowing for a while, and leave a plate that is not a unit alone.
+            {
+                UnitDamage unit;
+                Part plate;plate.node=3;plate.low={-80,0,-1};plate.high={80,65,1};
+                plate.world={1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,250,1};
+                unit.Health(1000,1000);
+                const Point3 forward{0,0,1};
+                unit.Add({WoundKind::Slash,{-62,14,250},{-18,50,250},forward,3.f},{plate},1);
+                unit.Add({WoundKind::Melt,{5,48,250},{5,48,250},forward,5.f},{plate},1);
+                unit.Add({WoundKind::Blast,{22,22,250},{22,22,250},forward,12.f},{plate},1);
+                unit.Add({WoundKind::Chip,{58,46,250},{58,46,250},forward,3.5f},{plate},1);
+                unit.Add({WoundKind::Scuff,{58,18,250},{58,18,250},forward,8.f},{plate},1);
+                Part elsewhere=plate;elsewhere.node=9;elsewhere.world[12]=4000;
+                PartDamage state;unit.Add({WoundKind::Melt,{5,48,250},{5,48,250},forward,5.f},{elsewhere},1);
+                unit.Describe(9,1,state);Require(state.state[0]==0 && state.state[2]==1,"distant part was wounded");
+                unit.Describe(3,1,state);Require(state.state[0]==5,"wounds on the plate");
+                Require(Heat(WoundKind::Slash,12)>.1f && Heat(WoundKind::Slash,90)<.01f,"a sabre cut must smoulder, then cool");
+                PartDamage worn;unit.Health(250,1000);unit.Describe(3,1.2f,worn);
+                Require(worn.state[1]>.74f && worn.state[1]<.76f,"wear follows health");
+                // Optional preview: <raw image> <seconds after the hit> <health>.
+                if(argc==5){unit.Health(_wtoi(argv[4]),1000);unit.Describe(3,1+float(_wtof(argv[3])),worn);}
+                f.part=[&](const float* world)->const PartDamage*{return world[14]==250?&worn:nullptr;};
+                std::vector<std::array<float,4>> images[3];UINT width=0,height=0;
+                rich.Begin();Require(facade.Begin(&renderer,d.Get(),Record),"acquire wounded");
+                auto r=renderer.device;r->Clear(0,nullptr,D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER,0,1,0);
+                Require(SUCCEEDED(r->BeginScene()),"begin wounded");
+                auto model=Identity();model._43=250;
+                auto view=f.view;view._42=-32;view._43=-170;
+                f.view=view;
+                r->SetTransform(D3DTS_VIEW,&f.view);r->SetTransform(D3DTS_PROJECTION,&f.projection);r->SetTransform(D3DTS_WORLD,&model);
+                r->SetVertexShader(nullptr);r->SetPixelShader(nullptr);
+                r->SetRenderState(D3DRS_ZENABLE,TRUE);r->SetRenderState(D3DRS_ZWRITEENABLE,TRUE);r->SetRenderState(D3DRS_ALPHABLENDENABLE,FALSE);
+                r->SetTexture(0,picture.Get());r->SetFVF(D3DFVF_XYZ|D3DFVF_NORMAL|D3DFVF_TEX1);
+                r->SetStreamSource(0,vb.Get(),0,sizeof(Vertex));r->SetIndices(ib.Get());
+                Require(SUCCEEDED(r->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,4,0,2)),"wounded mesh");
+                facade.End();rich.Render(f);rich.Bind();
+                Require(rich.Stats(false).unitParts==1 && rich.Stats(false).wounded==1,"part lookup");
+                int slot=0;
+                for(auto* target:{static_cast<IDirect3DTexture9*>(nullptr),static_cast<IDirect3DTexture9*>(nullptr),rich.Reference()}) {
+                    Com<IDirect3DBaseTexture9> bound;Com<IDirect3DTexture9> t(target);
+                    if(!t){d->GetTexture(5+slot,&bound);bound.As(&t);}
+                    Com<IDirect3DSurface9> surface,copy;D3DSURFACE_DESC info{};D3DLOCKED_RECT lock{};
+                    t->GetSurfaceLevel(0,&surface);surface->GetDesc(&info);width=info.Width;height=info.Height;
+                    Require(SUCCEEDED(d->CreateOffscreenPlainSurface(width,height,info.Format,D3DPOOL_SYSTEMMEM,&copy,nullptr)) &&
+                        SUCCEEDED(d->GetRenderTargetData(surface.Get(),copy.Get())) && SUCCEEDED(copy->LockRect(&lock,nullptr,D3DLOCK_READONLY)),"wound readback");
+                    for(UINT y=0;y<height;++y)for(UINT x=0;x<width;++x){
+                        const auto* p=reinterpret_cast<const WORD*>(static_cast<const BYTE*>(lock.pBits)+y*lock.Pitch)+x*4;std::array<float,4> v{};
+                        for(int i=0;i<4;++i){const int e=(p[i]>>10)&31;v[i]=(p[i]&0x8000?-1.f:1.f)*(e?std::ldexp(1.f+(p[i]&1023)/1024.f,e-15):0.f);}
+                        images[slot].push_back(v);
+                    }
+                    copy->UnlockRect();++slot;
+                }
+                size_t hot=0,burnt=0,bent=0;
+                for(size_t i=0;i<images[0].size();++i){hot+=images[2][i][3]>1.4f;burnt+=images[0][i][3]>1&&images[1][i][0]<.2f;bent+=images[0][i][3]>1&&std::abs(images[0][i][1])>.35f;}
+                std::cout<<"wounds hot="<<hot<<" burnt="<<burnt<<" bent="<<bent<<'\n';
+                Require((argc==5||hot>800) && burnt>4000 && bent>800,"wounds left no visible trace");
+                if(argc>2){std::ofstream raw(argv[2],std::ios::binary);raw.write(reinterpret_cast<const char*>(&width),4);raw.write(reinterpret_cast<const char*>(&height),4);
+                    for(auto& picked:images)raw.write(reinterpret_cast<const char*>(picked.data()),std::streamsize(picked.size()*16));}
+                d->SetDepthStencilSurface(nullptr);d->SetRenderTarget(0,back.Get());d->SetDepthStencilSurface(depth.Get());
+                for(DWORD i=0;i<16;++i)d->SetTexture(i,nullptr);
+                Require(SUCCEEDED(d->EndScene()),"end wounded");rich.Finish();f.part=nullptr;
+                unit.Health(0,1000);unit.Health(1000,1000);Require(unit.Empty(),"respawn kept old wounds");
+            }
+            d->SetTexture(0,nullptr);picture.Reset();rich.Reset();capture=&world;
+            std::error_code ec;fs::remove_all(root,ec);
+        }
         back.Reset();depth.Reset();world.Reset();vb.Reset();ib.Reset();
         Require(SUCCEEDED(d->Reset(&pp)),"release before reset");
         d.Reset();api.Reset();FreeLibrary(compiler);DestroyWindow(window);

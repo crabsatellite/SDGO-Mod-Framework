@@ -198,7 +198,7 @@ bool Pipeline::Initialize() {
     if (options_.depth && SUCCEEDED(device_->CreateTexture(width_,height_,1,D3DUSAGE_DEPTHSTENCIL,
             kIntz,D3DPOOL_DEFAULT,&depth_,nullptr)))
         depth_->GetSurfaceLevel(0,&depthSurface_);
-    if(!world_.Create(device_,compiler_,pack_.directory,width_,height_,log_) && log_)
+    if(!world_.Create(device_,compiler_,pack_.directory,width_,height_,log_,options_.materials) && log_)
         log_("geometry pass unsupported; retaining native scene and depth effects");
     initialized_ = true;
     if (log_) log_("pack ready: " + std::to_string(width_) + "x" + std::to_string(height_) + ", passes=" + std::to_string(shaders_.size()) +
@@ -574,6 +574,7 @@ bool Pipeline::BeforeUI() {
     if(profile_.zone==unsigned(Zone::Submerged) && !frame.space){
         sound_.wind=0;sound_.rainfall=0;
     }
+    frame.part=parts_;
     world_.Render(frame);
     device_->SetDepthStencilSurface(nullptr);
     for (DWORD i=1;i<4;++i) device_->SetRenderTarget(i,nullptr);
@@ -653,7 +654,10 @@ bool Pipeline::BeforeUI() {
         float timing[] = {static_cast<float>((GetTickCount64()-start_)%3600000)*.001f, static_cast<float>(frames_%65536), readable ? 1.f : 0.f, static_cast<float>(width_)/height_};
         device_->SetPixelShaderConstantF(1, timing, 1);
         device_->SetTexture(0, input ? input->texture.Get() : black_.Get());
-        device_->SetTexture(1, scene_.texture.Get()); device_->SetTexture(2, readable ? (padded_ ? paddedDepth_.Get() : depth_.Get()) : black_.Get());
+        // Relighting reads the native scene as its input. Its scene slot is
+        // free for the unrefined colour the game itself lit.
+        auto* reference = pack_.passes[i].name=="relight" ? world_.Reference() : nullptr;
+        device_->SetTexture(1, reference ? reference : scene_.texture.Get()); device_->SetTexture(2, readable ? (padded_ ? paddedDepth_.Get() : depth_.Get()) : black_.Get());
         device_->SetTexture(3, aux ? aux->texture.Get() : black_.Get()); device_->SetTexture(4, extra ? extra->texture.Get() : black_.Get());
         if (FAILED(Quad(shaders_[i].Get(), w, h))) { failed_ = true; if (log_) log_("effect draw failed; pack disabled until device recreation"); return false; }
     }

@@ -2,6 +2,7 @@
 #include "world_device.h"
 #include "../offscreen_msaa.h"
 #include "pipeline.h"
+#include "battlefield.h"
 #include <algorithm>
 #include <cstring>
 
@@ -20,7 +21,9 @@ BYTE** document;
 IDirect3DDevice9* device;
 sdgo::graphics::Pipeline pipeline;
 Ambience ambience;
-unsigned limit, captured;
+Battlefield battlefield;
+bool damage;
+unsigned limit, captured, interval;
 int lastAcoustics=-1;
 unsigned long long lastFrame;
 bool active, seen, traced, sweep;
@@ -159,6 +162,7 @@ void __fastcall BeforeUI(void* renderer, void*, int width, int height, char scre
     if (active && screen) world.End();
     TracePhase(screen ? "hud" : "lens");
     const auto before=Clock();
+    if (active && screen && damage && !pipeline.Rendered()) battlefield.Frame(document?*document:nullptr);
     if (active && screen && pipeline.BeforeUI() && traceFrames < 3) {
         host->Log(owner,SDGO_LOG_INFO,"lighting HUD boundary frame=%llu segments=%u screen=%dx%d depth=%d",
                   pipeline.Frames(),segments,width,height,pipeline.DepthAvailable());
@@ -193,14 +197,14 @@ void Finish() {
         host->Log(owner,SDGO_LOG_INFO,"environment mix t=%llu rain=%.3f shore=%.3f wind=%.3f speed=%.3f submerged=%.3f",
             GetTickCount64(),a.rainfall,a.shore,a.wind,a.speed,a.submerged);
     }
-    if (captured < limit && pipeline.Rendered() && pipeline.Processed() > lastFrame + (sweep ? 360 : 145)) {
+    if (captured < limit && pipeline.Rendered() && pipeline.Processed() > lastFrame + (sweep ? 360 : interval)) {
         lastFrame = pipeline.Processed();
         if (sweep) pipeline.Capture(output/(L"before-lighting-"+std::to_wstring(captured+1)+L".png"),true);
         if (pipeline.Capture(output / (L"frame-" + std::to_wstring(captured+1) + L".png"))) {
             ++captured;
             auto s=pipeline.Survey();
-            host->Log(owner,SDGO_LOG_INFO,"draw summary all=%u meshes=%u programmable=%u skipped=%u fx=%u lights=%u water=%u material=%u shadow=%u samples=%u/%u/%u reflections=%u/%u shelter=%u/%u",
-                s.submitted,s.meshes,s.actorShaders,s.skipped,s.effects,s.nearLights,s.waterPlanes,s.materialDraws,s.shadowDraws,s.surfaceSamples,s.shadowSamples,s.waterSamples,s.mirrorDraws,s.mirrorSamples,s.shelterDraws,s.shelterSamples);
+            host->Log(owner,SDGO_LOG_INFO,"draw summary all=%u meshes=%u programmable=%u skipped=%u fx=%u lights=%u water=%u material=%u shadow=%u samples=%u/%u/%u reflections=%u/%u shelter=%u/%u refined=%u ready=%u memory=%uMiB parts=%u wounded=%u marks=%u",
+                s.submitted,s.meshes,s.actorShaders,s.skipped,s.effects,s.nearLights,s.waterPlanes,s.materialDraws,s.shadowDraws,s.surfaceSamples,s.shadowSamples,s.waterSamples,s.mirrorDraws,s.mirrorSamples,s.shelterDraws,s.shelterSamples,s.refined,s.materialsReady,s.materialMiB,s.unitParts,s.wounded,battlefield.Wounds());
             const auto& env = pipeline.Conditions();
             host->Log(owner,SDGO_LOG_INFO,"lighting capture %u, frames=%llu processed=%llu skies=%llu hour=%d weather=%d space=%d readable=%d",
                 captured,pipeline.Frames(),pipeline.Processed(),pipeline.Skies(),
@@ -227,6 +231,7 @@ void Lost() {
     ambience.Stop();
     lastAcoustics=-1;
     pipeline.Lost();
+    battlefield.Reset();
     device = nullptr;
     active = seen = false;
 }
@@ -249,6 +254,7 @@ bool InstallLighting(const SdgoApi* api, SdgoMod* mod, const bool* menuState, bo
         return true;
     }
     limit = std::clamp(api->SettingInt(mod,"LightingCaptures",0),0,12);
+    interval = std::clamp(api->SettingInt(mod,"LightingCaptureInterval",145),30,3600);
     output = base / L"captures";
     ambience.Configure(base.parent_path().parent_path().parent_path(),api->SettingInt(mod,"EnvironmentVolume",60));
     sdgo::graphics::Options options;
@@ -262,7 +268,21 @@ bool InstallLighting(const SdgoApi* api, SdgoMod* mod, const bool* menuState, bo
     for (int i=0;i<6;++i) if (!strcmp(weather,skies[i])) options.weather = Weather(i);
     options.depth = singleSample;
     options.intensity = intensity*.01f;
+    char materials[24]{};
+    api->SettingString(mod,"Materials","off",materials,sizeof(materials));
+    options.materials.enabled = !std::strcmp(materials,"high");
+    options.materials.trace = limit>0;
+    options.materials.root = base/L"materials";
+    options.materials.budget = size_t(std::clamp(api->SettingInt(mod,"MaterialMemory",384),64,1536))<<20;
     initial = options;
+    char wounds[16]{};
+    api->SettingString(mod,"BattleDamage","off",wounds,sizeof(wounds));
+    if (options.materials.enabled) {
+        // Units also use finer panels than the scenery, so parts are always read.
+        damage = battlefield.Install(api,mod,limit>0,!std::strcmp(wounds,"on"));
+        if (damage) pipeline.SetParts([](const float* matrix) { return battlefield.Find(matrix); });
+        else api->Log(mod,SDGO_LOG_WARN,"battle damage unavailable on this client");
+    }
     sweep = limit > 1 && api->SettingInt(mod,"LightingSweep",0) == 1;
     pipeline.Configure(std::move(pack),options,[](const std::string& message) {
         host->Log(owner,SDGO_LOG_INFO,"lighting: %s",message.c_str());

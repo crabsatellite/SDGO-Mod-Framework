@@ -46,6 +46,19 @@ Enable Native borderless display in Manager, choose **高画质光影** under **
 - Shadow range is limited and objects culled by the game may be missing. Reflections prioritise the nearest main water plane, with screen sampling for other elevations. Mesh and texture detail depend on the original assets.
 - Shader Model 3.0 and the system shader compiler are required. MSAA or missing native depth sampling can reduce contact shadows and edge accuracy. If compilation fails, native rendering continues and the log identifies the error. To improve performance, reduce the rendering resolution or turn off battle lighting.
 
+### Refined materials and battle damage
+
+Both are off by default. Refined materials needs battle lighting, and battle damage needs refined materials.
+
+- **Refined materials** derives relief from the lines already drawn in each texture, adds fine surface grain up close, and reflects the sky on metal and paint. With a material pack installed, matching textures switch to a sharper version with its own relief, roughness and metalness. Textures without a match stay as they are.
+- **Battle damage** marks the armour that was hit. Beam sabres leave a long molten cut that cools from white through orange to char. Beam weapons melt a pit. Rapid-fire weapons chip the paint down to metal. Heavy and special attacks leave dents and cracks. A successful guard leaves only light scuffs. Paint loss and soot grow as health drops. A respawn restores clean armour.
+
+![A cooling beam sabre cut and wear at low health](battle-damage.webp)
+
+Damage marks are visual only. They do not affect damage, collision, hit detection or network data, and each player sees them only on their own screen. The memory limit controls how much video memory a material pack may use. The least recently used materials are released first.
+
+See [Material pack format](material-packs.md) to make your own pack.
+
 ## Display & battle HUD settings
 
 ### Step-by-step setup

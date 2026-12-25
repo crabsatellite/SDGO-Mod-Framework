@@ -1,0 +1,311 @@
+#include "battlefield.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <random>
+#include <unordered_map>
+#include <vector>
+
+namespace native_display {
+using namespace sdgo::graphics;
+namespace {
+using NodeWorld=const float*(__thiscall*)(void*);
+struct NativeVertex { float x,y,z,nx,ny,nz,u,v; };
+struct Group { std::uint32_t start,triangles,material; };
+static_assert(sizeof(NativeVertex)==32 && sizeof(Group)==12);
+struct Unit { std::uint32_t object{}; int health{}, maximum{}; const void* model{}; float position[3]{}; };
+struct Node { std::uint32_t index{}; const NativeVertex* vertices{}; const std::uint16_t* indices{}; unsigned vertexCount{}, faceCount{}; float world[16]{}; };
+struct HitMessage { const void* unit{}; std::uint32_t object{}, attacker{}; int damage{}; std::uint8_t reaction{}, weapon{}, type{}, guarded{}; float direction[3]{}; float stun{}, power{}; };
+constexpr unsigned kUnits=64, kNodes=256;
+
+template<class T> T Read(const void* base, std::size_t offset) { T v; std::memcpy(&v,static_cast<const BYTE*>(base)+offset,sizeof v); return v; }
+
+const void *modelVtable, *observedVtable, *meshVtable;
+NodeWorld nodeWorld;
+void* siteOriginal;
+constexpr DWORD defaultMxcsr=0x1F80;
+// Only the game thread runs the message handler and the renderer.
+HitMessage pending[32];
+unsigned pendingCount;
+
+void __stdcall ObserveHit(const BYTE* unit, const BYTE* message) {
+    __try {
+        if (!unit || !message || pendingCount>=std::size(pending)) return;
+        HitMessage hit;
+        hit.unit=unit; hit.object=Read<std::uint32_t>(unit,4);
+        hit.damage=Read<int>(message,0x14);
+        hit.reaction=message[0x18]; hit.weapon=message[0x19]; hit.type=message[0x1A]; hit.guarded=message[0x48];
+        std::memcpy(hit.direction,message+0x1C,12);
+        hit.stun=Read<float>(message,0x38); hit.attacker=Read<std::uint32_t>(message,0x3C);
+        hit.power=float(Read<std::int16_t>(message,0x46));
+        pending[pendingCount++]=hit;
+    } __except(EXCEPTION_EXECUTE_HANDLER) {}
+}
+__declspec(naked) void HitSite() {
+    __asm { pushfd } __asm { pushad } __asm { mov eax,esp }
+    __asm { sub esp,210h } __asm { and esp,0FFFFFFF0h }
+    __asm { mov [esp+200h],eax } __asm { fxsave [esp] }
+    __asm { fninit } __asm { ldmxcsr dword ptr [defaultMxcsr] } __asm { cld }
+    __asm { push esi } __asm { push ebx } __asm { call ObserveHit } __asm { fxrstor [esp] }
+    __asm { mov esp,[esp+200h] } __asm { popad } __asm { popfd }
+    __asm { jmp dword ptr [siteOriginal] }
+}
+unsigned ScanUnits(const void* document, Unit* out) {
+    unsigned count=0;
+    __try {
+        if (!document) return 0;
+        for (const std::size_t list:{0x48u,0x70u,0x7Cu}) {
+            auto* head=Read<void**>(document,list);
+            if (!head) continue;
+            unsigned guard=0;
+            for (auto* node=static_cast<void**>(head[0]);node && node!=head && guard++<1024 && count<kUnits;node=static_cast<void**>(node[0])) {
+                const auto* unit=static_cast<const BYTE*>(node[2]);
+                if (!unit) continue;
+                Unit item; item.object=Read<std::uint32_t>(unit,4);
+                if (!item.object) continue;
+                bool known=false;
+                for (unsigned i=0;i<count;++i) known|=out[i].object==item.object;
+                if (known) continue;
+                item.model=Read<void*>(unit,0x34);
+                const auto* scene=Read<const BYTE*>(unit,8);
+                const auto* record=Read<const BYTE*>(unit,0x9C4);
+                if (!item.model || !scene || !record || !Read<std::uint32_t>(record,0)) continue;
+                item.health=unit[0x1C]?0:Read<int>(unit,0x38); item.maximum=Read<int>(unit,0x3C);
+                std::memcpy(item.position,scene+0x88,12);
+                out[count++]=item;
+            }
+        }
+    } __except(EXCEPTION_EXECUTE_HANDLER) {}
+    return count;
+}
+unsigned ScanNodes(void* model, Node* out) {
+    unsigned count=0;
+    __try {
+        const void* table=Read<void*>(model,0);
+        if (table!=modelVtable && table!=observedVtable) return 0;
+        const auto begin=Read<std::uintptr_t>(model,0x124),end=Read<std::uintptr_t>(model,0x128);
+        if (!begin || end<begin || (end-begin)%4 || end-begin>4096*4) return 0;
+        const auto total=unsigned((end-begin)/4);
+        for (unsigned i=0;i<total && count<kNodes;++i) {
+            auto* node=reinterpret_cast<BYTE* const*>(begin)[i];
+            if (!node || Read<void*>(node,0)!=meshVtable || node[0x108] || Read<void*>(node,0x118)!=model) continue;
+            const auto* common=Read<const BYTE*>(node,0x11C);
+            if (!common || Read<std::uint32_t>(common,0x70)!=2) continue;
+            Node item; item.index=i;
+            item.vertexCount=Read<std::uint32_t>(common,0xA4); item.faceCount=Read<std::uint32_t>(common,0xA8);
+            item.vertices=Read<const NativeVertex*>(common,0x34); item.indices=Read<const std::uint16_t*>(common,0x58);
+            if (!item.vertices || !item.indices || !item.vertexCount || item.vertexCount>65535 || !item.faceCount || item.faceCount>65535 ||
+                Read<std::uint32_t>(common,0x38)<item.vertexCount || Read<std::uint32_t>(common,0x5C)<item.faceCount*3) continue;
+            const auto* world=nodeWorld(node);
+            if (!world) continue;
+            std::memcpy(item.world,world,64);
+            bool finite=true;
+            for (float v:item.world) finite&=std::isfinite(v)!=0;
+            if (finite) out[count++]=item;
+        }
+    } __except(EXCEPTION_EXECUTE_HANDLER) {}
+    return count;
+}
+bool CopyMesh(const Node& node, Point3* points, std::uint16_t* indices) {
+    __try {
+        for (unsigned i=0;i<node.vertexCount;++i) points[i]={node.vertices[i].x,node.vertices[i].y,node.vertices[i].z};
+        std::memcpy(indices,node.indices,node.faceCount*6);
+        for (unsigned i=0;i<node.faceCount*3;++i) if (indices[i]>=node.vertexCount) return false;
+        return true;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+struct MatrixKey {
+    std::array<float,16> m{};
+    bool operator==(const MatrixKey& o) const { return !std::memcmp(m.data(),o.m.data(),64); }
+};
+struct MatrixHash {
+    std::size_t operator()(const MatrixKey& k) const {
+        std::uint32_t h=2166136261u, bits;
+        for (const int i:{0,5,6,12,13,14}) { std::memcpy(&bits,&k.m[i],4); h=(h^bits)*16777619u; }
+        return h^(h>>15);
+    }
+};
+float Length(Point3 v) { return std::sqrt(v.x*v.x+v.y*v.y+v.z*v.z); }
+Point3 Scaled(Point3 v,float s) { return {v.x*s,v.y*s,v.z*s}; }
+Point3 Sum(Point3 a,Point3 b) { return {a.x+b.x,a.y+b.y,a.z+b.z}; }
+Point3 Cross(Point3 a,Point3 b) { return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x}; }
+}
+
+struct Battlefield::Impl {
+    struct Mesh { Point3 low, high; };
+    std::unordered_map<std::uint32_t,UnitDamage> units;
+    std::unordered_map<MatrixKey,PartDamage,MatrixHash> parts;
+    std::vector<Unit> scan=std::vector<Unit>(kUnits);
+    std::vector<Node> nodes=std::vector<Node>(kNodes);
+    // Bounds only depend on shared mesh data. The size guards address reuse.
+    std::unordered_map<const void*,std::pair<unsigned,Mesh>> bounds;
+    std::minstd_rand random{1979};
+    const SdgoApi* api{}; SdgoMod* mod{};
+    ULONGLONG start=GetTickCount64();
+    unsigned frame{}, traced{};
+    const void* document{};
+    bool trace{}, wounds{};
+    float Random(float low,float high) { return low+(high-low)*float(random()-random.min())/float(random.max()-random.min()); }
+
+    std::vector<Part> Describe(unsigned count) {
+        std::vector<Part> result; result.reserve(count);
+        std::vector<Point3> points; std::vector<std::uint16_t> indices;
+        for (unsigned i=0;i<count;++i) {
+            const auto& node=nodes[i];
+            auto found=bounds.find(node.vertices);
+            if (found==bounds.end() || found->second.first!=node.vertexCount) {
+                points.resize(node.vertexCount); indices.resize(node.faceCount*3);
+                if (!CopyMesh(node,points.data(),indices.data())) continue;
+                Mesh box{{1e9f,1e9f,1e9f},{-1e9f,-1e9f,-1e9f}};
+                for (const auto& p:points) {
+                    box.low={std::min(box.low.x,p.x),std::min(box.low.y,p.y),std::min(box.low.z,p.z)};
+                    box.high={std::max(box.high.x,p.x),std::max(box.high.y,p.y),std::max(box.high.z,p.z)};
+                }
+                if (bounds.size()>4096) bounds.clear();
+                found=bounds.insert_or_assign(node.vertices,std::pair{node.vertexCount,box}).first;
+            }
+            Part part; part.node=node.index; std::memcpy(part.world.data(),node.world,64);
+            part.low=found->second.second.low; part.high=found->second.second.high;
+            result.push_back(part);
+        }
+        return result;
+    }
+    // The first armour the blow meets on its way through the unit.
+    bool Trace(unsigned count, Point3 origin, Point3 direction, Point3& point) {
+        float best=1e9f; std::vector<Point3> points; std::vector<std::uint16_t> indices;
+        for (unsigned i=0;i<count;++i) {
+            const auto& node=nodes[i];
+            std::array<float,16> world; std::memcpy(world.data(),node.world,64);
+            const auto box=bounds.find(node.vertices);
+            Point3 o,d;
+            if (box==bounds.end() || !ToLocal(world,origin,true,o) || !ToLocal(world,direction,false,d)) continue;
+            float enter=0,leave=1e9f; const auto& b=box->second.second;
+            const float os[]={o.x,o.y,o.z},ds[]={d.x,d.y,d.z},lo[]={b.low.x,b.low.y,b.low.z},hi[]={b.high.x,b.high.y,b.high.z};
+            for (int k=0;k<3;++k) {
+                if (std::abs(ds[k])<1e-9f) { if (os[k]<lo[k]||os[k]>hi[k]) leave=-1; continue; }
+                float a=(lo[k]-os[k])/ds[k],c=(hi[k]-os[k])/ds[k]; if (a>c) std::swap(a,c);
+                enter=std::max(enter,a); leave=std::min(leave,c);
+            }
+            if (enter>leave || enter>best) continue;
+            points.resize(node.vertexCount); indices.resize(node.faceCount*3);
+            if (!CopyMesh(node,points.data(),indices.data())) continue;
+            for (unsigned t=0;t<node.faceCount;++t) {
+                float distance;
+                if (HitTriangle(o,d,points[indices[t*3]],points[indices[t*3+1]],points[indices[t*3+2]],distance) && distance<best) best=distance;
+            }
+        }
+        if (best>=1e9f) return false;
+        point=Sum(origin,Scaled(direction,best));
+        return true;
+    }
+    void Land(const HitMessage& hit, const Unit& unit, unsigned unitCount, unsigned count, float now) {
+        if (hit.damage<=0 && !hit.guarded) return;
+        const auto body=Describe(count);
+        if (body.empty()) return;
+        // Weigh the visible body, not the reference point at its feet.
+        Point3 centre{},low{1e9f,1e9f,1e9f},high{-1e9f,-1e9f,-1e9f}; float total=0;
+        for (const auto& part:body) {
+            const Point3 p=ToWorld(part.world,Scaled(Sum(part.low,part.high),.5f));
+            const float weight=Length({part.high.x-part.low.x,part.high.y-part.low.y,part.high.z-part.low.z});
+            centre=Sum(centre,Scaled(p,weight)); total+=weight;
+            low={std::min(low.x,p.x),std::min(low.y,p.y),std::min(low.z,p.z)};
+            high={std::max(high.x,p.x),std::max(high.y,p.y),std::max(high.z,p.z)};
+        }
+        centre=Scaled(centre,1/std::max(total,1e-6f));
+        const float height=std::clamp(high.y-low.y,8.f,400.f);
+        Point3 direction{hit.direction[0],hit.direction[1],hit.direction[2]};
+        float distance=-1; Point3 attacker{};
+        for (unsigned i=0;i<unitCount;++i) if (scan[i].object==hit.attacker && hit.attacker!=hit.object) {
+            attacker={scan[i].position[0]-unit.position[0],scan[i].position[1]-unit.position[1],scan[i].position[2]-unit.position[2]};
+            distance=Length(attacker);
+        }
+        // Prefer the straight line from the attacker: knock-back is often flat.
+        if (distance>1) direction=Scaled(attacker,-1/distance);
+        float size=Length(direction);
+        if (!(size>1e-4f) || !std::isfinite(size)) { const float a=Random(0,6.2831853f); direction={std::cos(a),-.15f,std::sin(a)}; size=Length(direction); }
+        direction=Scaled(direction,1/size);
+        // The message names the weapon: 1 melee, 2 shooting, 3 explosive. A
+        // knock-down reaction from a shot is a heavy or special attack.
+        const float share=unit.maximum>0?float(std::max(hit.damage,0))/float(unit.maximum):.05f;
+        Impact mark; mark.direction=direction;
+        const float force=std::clamp(std::sqrt(share)*2.2f,.35f,1.35f);
+        if (hit.guarded) { mark.kind=WoundKind::Scuff; mark.radius=height*.045f*force; }
+        else if (hit.weapon==1) { mark.kind=WoundKind::Slash; mark.radius=height*.030f*(.8f+force*.4f); }
+        else if (hit.weapon==3 || hit.reaction || share>.16f) { mark.kind=WoundKind::Blast; mark.radius=height*.12f*force; }
+        else if (share>.045f) { mark.kind=WoundKind::Melt; mark.radius=height*.055f*force; }
+        else { mark.kind=WoundKind::Chip; mark.radius=height*.030f; }
+        const Point3 right=[&]{ Point3 r=Cross(direction,{0,1,0}); const float l=Length(r); return l>1e-3f?Scaled(r,1/l):Point3{1,0,0}; }();
+        const Point3 up=Cross(right,direction);
+        bool landed=false; Point3 point{};
+        for (int attempt=0;attempt<5 && !landed;++attempt) {
+            const float spread=height*(.26f-.05f*attempt);
+            const Point3 aim=Sum(centre,Sum(Scaled(right,Random(-spread,spread)),Scaled(up,Random(-spread,spread))));
+            landed=Trace(count,Sum(aim,Scaled(direction,-height*3)),direction,point);
+        }
+        if (!landed) return;
+        mark.from=mark.to=point;
+        if (mark.kind==WoundKind::Slash) {
+            const float angle=Random(-.95f,.95f)+(Random(0,1)<.5f?0:3.1415927f),half=height*Random(.16f,.27f);
+            const Point3 along=Sum(Scaled(right,std::cos(angle)),Scaled(up,std::sin(angle)));
+            mark.from=Sum(point,Scaled(along,-half)); mark.to=Sum(point,Scaled(along,half));
+        }
+        units[hit.object].Add(mark,body,now);
+        if (trace && traced<80) {
+            ++traced;
+            api->Log(mod,SDGO_LOG_INFO,"damage: unit=%u by=%u loss=%d/%d reaction=%u weapon=%u type=%u guard=%u stun=%.2f power=%.0f distance=%.0f height=%.0f mark=%u wounds=%u",
+                hit.object,hit.attacker,hit.damage,unit.maximum,hit.reaction,hit.weapon,hit.type,hit.guarded,hit.stun,hit.power,distance,height,unsigned(mark.kind),units[hit.object].Count());
+        }
+    }
+};
+Battlefield::Battlefield()=default;
+Battlefield::~Battlefield()=default;
+bool Battlefield::Install(const SdgoApi* api, SdgoMod* mod, bool trace, bool wounds) {
+    modelVtable=api->Symbol(mod,"native_display.model_vtable");
+    observedVtable=api->Symbol(mod,"native_display.model_obs_vtable");
+    meshVtable=api->Symbol(mod,"native_display.rigid_mesh_vtable");
+    nodeWorld=reinterpret_cast<NodeWorld>(api->Symbol(mod,"native_display.node_world"));
+    if (!modelVtable || !observedVtable || !meshVtable || !nodeWorld) return false;
+    if (wounds && (api->size<offsetof(SdgoApi,HookSite)+sizeof(api->HookSite) || !api->HookSite ||
+        !api->HookSite(mod,"native_display.unit_hit",reinterpret_cast<void*>(&HitSite),&siteOriginal))) return false;
+    impl_=std::make_unique<Impl>(); impl_->api=api; impl_->mod=mod; impl_->trace=trace; impl_->wounds=wounds;
+
+    return true;
+}
+void Battlefield::Frame(void* document) {
+    if (!impl_) return;
+    auto& s=*impl_;
+    ++s.frame; s.parts.clear();
+    if (document!=s.document) { s.units.clear(); s.bounds.clear(); s.document=document; }
+    const float now=float((GetTickCount64()-s.start)%86400000)*.001f;
+    const unsigned count=ScanUnits(document,s.scan.data());
+    for (unsigned i=0;i<count;++i) {
+        const auto& unit=s.scan[i];
+        const unsigned nodes=ScanNodes(const_cast<void*>(unit.model),s.nodes.data());
+        if (!nodes) continue;
+        auto& state=s.units[unit.object];
+        if (state.model!=unit.model) { state.Clear(); state.model=unit.model; }
+        state.lastFrame=s.frame;
+        for (unsigned h=0;h<pendingCount;++h) if (pending[h].object==unit.object) s.Land(pending[h],unit,count,nodes,now);
+        state.Health(unit.health,unit.maximum);
+        for (unsigned n=0;n<nodes;++n) {
+            MatrixKey key; std::memcpy(key.m.data(),s.nodes[n].world,64);
+            auto& part=s.parts[key];
+            state.Describe(s.nodes[n].index,now,part);
+            if (!s.wounds) part.state[1]=0;
+        }
+    }
+    pendingCount=0;
+    if (s.frame%256==0) for (auto u=s.units.begin();u!=s.units.end();) { if (s.frame-u->second.lastFrame>600) u=s.units.erase(u); else ++u; }
+}
+void Battlefield::Reset() { pendingCount=0; if (impl_) { impl_->parts.clear(); impl_->units.clear(); impl_->bounds.clear(); impl_->document=nullptr; } }
+const PartDamage* Battlefield::Find(const float* world) const {
+    if (!impl_ || impl_->parts.empty()) return nullptr;
+    MatrixKey key; std::memcpy(key.m.data(),world,64);
+    const auto it=impl_->parts.find(key);
+    return it==impl_->parts.end()?nullptr:&it->second;
+}
+unsigned Battlefield::Parts() const { return impl_?unsigned(impl_->parts.size()):0; }
+unsigned Battlefield::Wounds() const {
+    unsigned n=0; if (impl_) for (const auto& u:impl_->units) n+=u.second.Count(); return n;
+}
+}

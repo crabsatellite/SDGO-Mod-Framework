@@ -10,7 +10,10 @@
   "description": "登录、大厅、战斗和结算共用同一窗口。这里设置默认分辨率，游戏「设置」中选择的分辨率、窗口或全屏会立即生效并优先使用。可选择渲染分辨率、HUD 大小与可选 2×/4× 离屏 MSAA 抗锯齿；菜单和鼠标位置随窗口尺寸调整，也可在本地应用匹配游戏图集的 PNG。战斗光影可随地图变化，也可以指定昼夜、天气和雨声、风声、水声的音量。",
   "provider": "environment",
   "provider_audience": "user",
-  "configuration_files": ["environment.json", "sky.png"],
+  "configuration_files": [
+    "environment.json",
+    "sky.png"
+  ],
   "presentation": "configurable",
   "mechanism": "复用客户端渲染和输入映射。战斗 HUD 独立缩放，可选 2×/4× 离屏 D3D9 MSAA 抗锯齿并在后处理和呈现前通过 StretchRect 解析，设备 Reset/Release 前自动释放；本地图集保留原版裁剪范围、布局和点击区域。战斗时根据场景几何、材质和灯光绘制天空、阴影、倒影与降水，在 HUD 前完成合成。环境声跟随游戏音效音量。",
   "settings": [
@@ -94,6 +97,57 @@
       "option_labels": {
         "off": "关闭",
         "cinematic-high": "高画质光影"
+      },
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    },
+    {
+      "id": "materials",
+      "key": "Materials",
+      "label": "精细材质（需开启战斗光影）",
+      "type": "choice",
+      "default": "off",
+      "options": [
+        "off",
+        "high"
+      ],
+      "option_labels": {
+        "off": "关闭",
+        "high": "开启"
+      },
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    },
+    {
+      "id": "material_memory",
+      "key": "MaterialMemory",
+      "label": "精细材质显存上限（MB）",
+      "type": "integer",
+      "default": 384,
+      "minimum": 64,
+      "maximum": 1536,
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    },
+    {
+      "id": "battle_damage",
+      "key": "BattleDamage",
+      "label": "机体战损（需开启精细材质）",
+      "type": "choice",
+      "default": "off",
+      "options": [
+        "off",
+        "on"
+      ],
+      "option_labels": {
+        "off": "关闭",
+        "on": "开启"
       },
       "file": "mod.ini",
       "section": "settings",

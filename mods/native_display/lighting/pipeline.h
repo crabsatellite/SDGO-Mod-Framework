@@ -10,7 +10,7 @@
 namespace sdgo::graphics {
 template<class T> using Com = Microsoft::WRL::ComPtr<T>;
 struct Target { Com<IDirect3DTexture9> texture; Com<IDirect3DSurface9> surface; UINT width = 0, height = 0; };
-struct Options { bool sky = true, depth = true; float intensity = 1.f; Hour hour = Hour::Auto; Weather weather = Weather::Auto; };
+struct Options { bool sky = true, depth = true; float intensity = 1.f; Hour hour = Hour::Auto; Weather weather = Weather::Auto; MaterialOptions materials{}; };
 class Pipeline {
 public:
     using Logger = std::function<void(const std::string&)>;
@@ -28,6 +28,8 @@ public:
     void Observe(bool space,const TerrainKey* terrain=nullptr);
     void Record(const DrawCall& call) { if (!processedFrame_ && initialized_) world_.Record(call); }
     WorldStats Survey() const { return world_.Stats(true); }
+    using PartLookup=std::function<const PartDamage*(const float*)>;
+    void SetParts(PartLookup lookup) { parts_=std::move(lookup); }
     void SetClimate(Hour time, Weather weather) { options_.hour=time;options_.weather=weather;diagnostic_=true; }
     bool Readable() const { return depthValid_ && (padded_ ? paddedDepth_.Get() : depth_.Get()); }
     const Environment& Conditions() const { return conditions_; }
@@ -52,6 +54,7 @@ private:
     float lastCamera_[3]{};
     bool hasCamera_=false;
     World world_;
+    PartLookup parts_;
     Profile profile_{};
     WeatherSample current_{};
     bool diagnostic_{}, skyAttempted_{};

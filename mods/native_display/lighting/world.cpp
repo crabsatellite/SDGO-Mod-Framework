@@ -1,4 +1,5 @@
 #include "world.h"
+#include "materials.h"
 #include "terrain.h"
 #include "world_device.h"
 #include <DirectXMath.h>
@@ -66,6 +67,10 @@ bool Finite(const XMFLOAT4X4& m) {
 struct World::Impl {
     IDirect3DDevice9* d{};
     UINT width{},height{};
+    Materials materials;
+    MaterialOptions refine;
+    Ref<IDirect3DTexture9> grain;
+    Attachment reference;
     Attachment normal,base,shadow,water,mirror,shelter;
     static constexpr UINT kShelter=768;
     Ref<IDirect3DSurface9> zbuffer,shadowZ,mirrorZ;
@@ -78,7 +83,7 @@ struct World::Impl {
     float flatLevel=0;
     bool examined=false;
     Ref<IDirect3DVertexShader9> geometryVS,shadowVS,waterVS,mirrorVS;
-    Ref<IDirect3DPixelShader9> geometryPS,shadowPS,waterPS,mirrorPS;
+    Ref<IDirect3DPixelShader9> surfacePS,geometryPS,shadowPS,waterPS,mirrorPS;
     WorldStats stats{};
     struct Held {
         Ref<IUnknown> item;
@@ -114,7 +119,7 @@ struct World::Impl {
     bool ready{};
     float mirrorHeight{};
     Logger logger;
-    bool Init(IDirect3DDevice9* dev,HMODULE compiler,const std::filesystem::path& path,UINT w,UINT h,const Logger& log) {
+    bool Init(IDirect3DDevice9* dev,HMODULE compiler,const std::filesystem::path& path,UINT w,UINT h,const Logger& log,const MaterialOptions& options) {
         d=dev;width=w;height=h;logger=log;
         D3DCAPS9 caps{};
         if (FAILED(d->GetDeviceCaps(&caps)) || caps.NumSimultaneousRTs<2 || caps.VertexShaderVersion<D3DVS_VERSION(3,0))return false;
@@ -156,6 +161,13 @@ struct World::Impl {
         D3DLOCKED_RECT lock{};
         if(FAILED(white->LockRect(0,&lock,nullptr,0)))return false;
         *static_cast<DWORD*>(lock.pBits)=0xffffffff;white->UnlockRect(0);
+        if(options.enabled && caps.NumSimultaneousRTs>=3) {
+            // Materials are optional. Without them the plain surface pass remains.
+            if(build("SurfacePS",surfacePS) && reference.Make(d,w,h,D3DFMT_A16B16G16R16F) && CreateGrain(d,&grain)) {
+                refine=options;
+                materials.Open(options.root,options.budget,options.trace,log);
+            } else { surfacePS.Reset();reference={};grain.Reset();if(log)log("materials unavailable; plain surfaces retained"); }
+        }
         meshes.reserve(3072); effects.reserve(256);ranking.reserve(1024);pool.reserve(256);
         return true;
     }
@@ -389,6 +401,7 @@ struct World::Impl {
         for(DWORD i=0;i<16;++i)d->SetTexture(i,nullptr);
         d->SetRenderState(D3DRS_COLORWRITEENABLE,15);
         d->SetRenderState(D3DRS_COLORWRITEENABLE1,15);
+        d->SetRenderState(D3DRS_COLORWRITEENABLE2,15);
         d->SetRenderState(D3DRS_ALPHABLENDENABLE,FALSE); d->SetRenderState(D3DRS_ALPHATESTENABLE,FALSE);
         d->SetRenderState(D3DRS_ZENABLE,TRUE);d->SetRenderState(D3DRS_ZWRITEENABLE,TRUE);
         d->SetRenderState(D3DRS_ZFUNC,D3DCMP_LESSEQUAL);
@@ -403,6 +416,16 @@ struct World::Impl {
         d->SetSamplerState(0,D3DSAMP_ADDRESSU,D3DTADDRESS_WRAP);
         d->SetSamplerState(0,D3DSAMP_ADDRESSV,D3DTADDRESS_WRAP);
         d->SetSamplerState(0,D3DSAMP_SRGBTEXTURE,FALSE);
+        const bool refined=surfacePS!=nullptr;
+        if(refined)for(DWORD i=0;i<4;++i) {
+            d->SetSamplerState(i,D3DSAMP_MINFILTER,D3DTEXF_ANISOTROPIC);
+            d->SetSamplerState(i,D3DSAMP_MAXANISOTROPY,8);
+            d->SetSamplerState(i,D3DSAMP_MAGFILTER,D3DTEXF_LINEAR);
+            d->SetSamplerState(i,D3DSAMP_MIPFILTER,D3DTEXF_LINEAR);
+            d->SetSamplerState(i,D3DSAMP_ADDRESSU,D3DTADDRESS_WRAP);
+            d->SetSamplerState(i,D3DSAMP_ADDRESSV,D3DTADDRESS_WRAP);
+            d->SetSamplerState(i,D3DSAMP_SRGBTEXTURE,FALSE);
+        }
         d->SetStreamSourceFreq(0,1);
         VertexMatrix(d,8,view); VertexMatrix(d,12,Matrix(f.projection));VertexMatrix(d,16,light);
         if (FAILED(d->SetVertexDeclaration(declaration.Get())))return;
@@ -442,22 +465,27 @@ struct World::Impl {
                 screenToRoof=Store(inv*top);VertexMatrix(d,16,top);
             }
             d->SetDepthStencilSurface(nullptr);
-            d->SetRenderTarget(1,nullptr);
+            d->SetRenderTarget(1,nullptr);d->SetRenderTarget(2,nullptr);
             auto* rt=roof?shelter.surface.Get():casting?shadow.surface.Get():mirroring?mirror.surface.Get():normal.surface.Get();
             auto* ds=casting?shadowZ.Get():mirroring?mirrorZ.Get():zbuffer.Get();
             if(FAILED(d->SetRenderTarget(0,rt)) ||
-               (pass==1 && FAILED(d->SetRenderTarget(1,base.surface.Get()))) ||
+               (pass==1 && (FAILED(d->SetRenderTarget(1,base.surface.Get())) ||
+                    (refined && FAILED(d->SetRenderTarget(2,reference.surface.Get()))))) ||
                FAILED(d->SetDepthStencilSurface(ds)))return;
             const UINT size=roof?kShelter:kShadow;
             const D3DVIEWPORT9 vp{0,0,casting?size:mirroring?width/2:width,casting?size:mirroring?height/2:height,0,1};
             d->SetViewport(&vp);
             if(FAILED(d->Clear(0,nullptr,D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER,casting?0xffffffff:0,1,0)))return;
             d->SetVertexShader(casting?shadowVS.Get():mirroring?mirrorVS.Get():geometryVS.Get());
-            d->SetPixelShader(casting?shadowPS.Get():mirroring?mirrorPS.Get():geometryPS.Get());
+            d->SetPixelShader(casting?shadowPS.Get():mirroring?mirrorPS.Get():refined?surfacePS.Get():geometryPS.Get());
+            const bool detailed=refined && pass==1;
+            constexpr float intact[4]{};
+            if(detailed)d->SetTexture(3,grain.Get());
             if(groundTriangles && !mirroring && !roof) {
                 VertexMatrix(d,0,XMMatrixIdentity()); VertexMatrix(d,4,XMMatrixIdentity());
                 const float params[]={0,0,0,0,-1,0,0,0};
                 d->SetPixelShaderConstantF(24,params,2);d->SetTexture(0,white.Get());
+                if(detailed){d->SetPixelShaderConstantF(100,intact,1);const float plain[]={0,0,0,0,0,.55f,0,0};d->SetPixelShaderConstantF(27,plain,2);d->SetTexture(1,white.Get());d->SetTexture(2,white.Get());}
                 d->SetStreamSource(0,terrainVertices.Get(),0,32);d->SetIndices(terrainIndices.Get());
                 if(SUCCEEDED(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,groundVertices,0,groundTriangles))){
                     if(casting)++stats.shadowDraws;
@@ -470,6 +498,22 @@ struct World::Impl {
                 if(!casting)d->SetVertexShaderConstantF(4,&m.normal._11,4);
                 d->SetPixelShaderConstantF(24,m.params,2);
                 d->SetTexture(0,m.texture?m.texture:white.Get());
+                if(detailed) {
+                    const PartDamage* part=f.part?f.part(&m.world._11):nullptr;
+                    const auto fine=materials.Find(m.texture,part!=nullptr);
+                    d->SetTexture(1,fine.surface?fine.surface:white.Get());
+                    d->SetTexture(2,fine.color?fine.color:white.Get());
+                    const float detail[]={fine.width?1.f/fine.width:0.f,fine.height?1.f/fine.height:0.f,
+                        fine.surface?1.f:0.f,fine.color?1.f:0.f, part?1.f:0.f,1,0,0};
+                    d->SetPixelShaderConstantF(27,detail,2);
+                    if(part) {
+                        ++stats.unitParts;
+                        const unsigned wounds=unsigned(part->state[0]);
+                        d->SetPixelShaderConstantF(100,part->state,1);
+                        if(wounds){d->SetPixelShaderConstantF(101,part->wounds[0],wounds*3);++stats.wounded;}
+                    }else d->SetPixelShaderConstantF(100,intact,1);
+                    if(fine.color||fine.surface)++stats.refined;
+                }
                 if(FAILED(d->SetStreamSource(0,m.vertices,m.offset,m.stride)) ||
                    FAILED(d->SetIndices(m.indices)))continue;
                 if(SUCCEEDED(m.call.Draw(d))) {
@@ -480,7 +524,8 @@ struct World::Impl {
                 }
             }
         }
-        d->SetDepthStencilSurface(nullptr);d->SetRenderTarget(1,nullptr);
+        d->SetDepthStencilSurface(nullptr);d->SetRenderTarget(1,nullptr);d->SetRenderTarget(2,nullptr);
+        for(DWORD i=1;i<4;++i)d->SetTexture(i,nullptr);
         if(FAILED(d->SetRenderTarget(0,water.surface.Get())))return;
         d->SetRenderState(D3DRS_ZENABLE,FALSE); d->SetRenderState(D3DRS_ZWRITEENABLE,FALSE);
         if(FAILED(d->Clear(0,nullptr,D3DCLEAR_TARGET,0,1,0)))return;
@@ -503,6 +548,8 @@ struct World::Impl {
         ready=true;
     }
     void Bind() {
+        const float surface[]={ready && surfacePS?1.f:0.f,0,0,0};
+        d->SetPixelShaderConstantF(92,surface,1);
         if(!ready)return;
         d->SetPixelShaderConstantF(31,cameraPos,1);
         d->SetPixelShaderConstantF(32,&screenToShadow._11,4);
@@ -536,6 +583,7 @@ struct World::Impl {
     }
     WorldStats Survey() const {
         auto result=stats;
+        result.materialsReady=materials.Ready();result.materialMiB=UINT(materials.Resident()>>20);
         if(!ready)return result;
         auto read=[&](const Attachment& rt,int kind) {
             D3DSURFACE_DESC info{};rt.surface->GetDesc(&info);
@@ -566,14 +614,14 @@ struct World::Impl {
 World::World()=default;
 World::~World()=default;
 void World::Reset(){impl_.reset();}
-bool World::Create(IDirect3DDevice9* d,HMODULE compiler,const std::filesystem::path& path,UINT w,UINT h,const Logger& log){
+bool World::Create(IDirect3DDevice9* d,HMODULE compiler,const std::filesystem::path& path,UINT w,UINT h,const Logger& log,const MaterialOptions& options){
     auto candidate=std::make_unique<Impl>();
-    if(!candidate->Init(d,compiler,path,w,h,log))return false;
+    if(!candidate->Init(d,compiler,path,w,h,log,options))return false;
     impl_=std::move(candidate);
     return true;
 }
 void World::Begin(){
-    if(impl_){Finish();impl_->Trim();impl_->stats={};impl_->ready=false;}
+    if(impl_){Finish();impl_->Trim();if(impl_->surfacePS)impl_->materials.Begin(impl_->d);impl_->stats={};impl_->ready=false;}
 }
 void World::Finish(){
     if(impl_){impl_->meshes.clear();impl_->effects.clear();}
@@ -585,6 +633,7 @@ void World::Record(const DrawCall& call){
 void World::Render(const WorldFrame& args){
     if(impl_)impl_->Pass(args);
 }
+IDirect3DTexture9* World::Reference() const{return impl_ && impl_->ready && impl_->surfacePS?impl_->reference.texture.Get():nullptr;}
 void World::Bind(){if(impl_)impl_->Bind();}
 WorldStats World::Stats(bool readback) const{
     return impl_?(readback?impl_->Survey():impl_->stats):WorldStats{};
