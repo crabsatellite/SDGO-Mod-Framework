@@ -168,7 +168,7 @@
     {
       "id": "environment_volume",
       "key": "EnvironmentVolume",
-      "label": "环境音量（跟随游戏音效音量，0 为静音）",
+      "label": "环境音量（独立调节，关闭游戏音效时同时静音）",
       "type": "integer",
       "default": 60,
       "minimum": 0,

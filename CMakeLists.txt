@@ -557,7 +557,10 @@ sdgo_add_mod(native_display DESCRIPTION "native borderless display and render si
                      mods/native_display/artwork.cpp mods/native_display/offscreen_msaa.cpp
                      mods/native_display/lighting/scene.cpp
              FILES symbols.fragment.ini
+                   packs/cinematic-high/sounds/drops.wav
+                   packs/cinematic-high/sounds/gust.wav
                    packs/cinematic-high/sounds/rain.wav
+                   packs/cinematic-high/sounds/splash.wav
                    packs/cinematic-high/sounds/water.wav
                    packs/cinematic-high/sounds/wind.wav
                    packs/cinematic-high/bloom.hlsl

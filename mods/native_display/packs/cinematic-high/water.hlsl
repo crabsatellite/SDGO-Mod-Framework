@@ -70,6 +70,13 @@ float3 sky(float3 v) {
     c+=float3(1,.73,.39)*(pow(mu,18)*.37+pow(mu,430)*2.5)*(1.-Sun.w);
     return lerp(c,c*float3(.04,.062,.16),night);
 }
+// Pilot names and team markers are written into the scene in one pure
+// primary colour. Puddles must mirror the world, not its labels.
+float physical(float3 c) {
+    float high=max(c.r,max(c.g,c.b));
+    float rest=c.r+c.g+c.b-high;
+    return 1-step(.12,high)*step(c.b,high*.5)*(1-smoothstep(.05,.13,rest/max(.001,high)));
+}
 // Integrate additive light over the ray footprint. The native scene has
 // no particle depth. Resolving individual sprite texels at each step leaves
 // a row of disconnected copies of the same thruster on wet surfaces.
@@ -81,7 +88,7 @@ float4 EmissionHorizontal(float2 uv:TEXCOORD0):COLOR0 {
         float3 rgb=tex2Dlod(Lit,float4(uv+float2(j*2.1*InputSize.x,0),0,0)).rgb;
         float high=max(rgb.r,max(rgb.g,rgb.b));
         float saturation=high-min(rgb.r,min(rgb.g,rgb.b));
-        colour+=weight*rgb*smoothstep(.42,.93,high)*smoothstep(.07,.48,saturation);
+        colour+=weight*rgb*smoothstep(.42,.93,high)*smoothstep(.07,.48,saturation)*physical(rgb);
         mass+=weight;
     }
     return float4(colour/mass,1);
@@ -131,7 +138,7 @@ float3 reflectScene(float3 start,float3 direction,float3 backdrop,float roughnes
         if (h.a>0 && dz>0 && dz<width && j>0) {
             float fade=smoothstep(.005,.09,edge)*(1-.38*j/24.);
             float3 matte=max(0,h.rgb-radiance*.85);
-            color=lerp(color,matte,fade*(1-roughness*.7));
+            color=lerp(color,matte,fade*(1-roughness*.7)*physical(h.rgb));
             break;
         }
         stepV*=1.16;

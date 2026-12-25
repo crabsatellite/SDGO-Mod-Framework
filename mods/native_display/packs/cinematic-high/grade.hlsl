@@ -79,7 +79,9 @@ float4 Meter(float2 uv:TEXCOORD0):COLOR0 {
         sum+=w*log2(clamp(luminance(x.rgb),.004,1.5));weight+=w;
     }
     float night=step(3.5,Climate.x);
-    float target=clamp(pow(.122/exp2(sum/weight),.44),.66,lerp(1.38,1.24,night));
+    // Snow and sand should look bright. Adapt to dark scenes more than to these.
+    float need=.122/exp2(sum/weight);
+    float target=clamp(pow(need,need<1?.27:.44),.72,lerp(1.38,1.24,night));
     float twilight=1-step(.5,min(abs(Climate.x-1),abs(Climate.x-3)));
     target*=1-.105*twilight;
     target=lerp(target,1.18,Climate.z*.72);

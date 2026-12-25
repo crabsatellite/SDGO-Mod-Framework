@@ -13,7 +13,8 @@ bool WeatherMixer::Load(const std::filesystem::path& sounds) {
     Reset();
     bool complete=true;
     // Bundled stereo PCM. A missing track mutes just that layer.
-    const wchar_t* names[]={L"rain.wav",L"wind.wav",L"water.wav"};
+    const wchar_t* names[]={L"rain.wav",L"wind.wav",L"water.wav",
+        L"drops.wav",L"gust.wav",L"splash.wav"};
     for(unsigned i=0;i<samples_.size();i++){
         auto& data=samples_[i];data.clear();
         std::ifstream input(sounds/names[i],std::ios::binary|std::ios::ate);
@@ -35,12 +36,44 @@ bool WeatherMixer::Load(const std::filesystem::path& sounds) {
     return complete;
 }
 void WeatherMixer::Reset(){
-    cursors_={};smooth_={};filtered_[0]=filtered_[1]=impact_=0;
+    voices_={};smooth_={};filtered_[0]=filtered_[1]=0;
+    splash_=0;splashLevel_=0;swell_=swellGoal_=0;swellLeft_=0;
     started_=immersed_=false;
+}
+unsigned WeatherMixer::Random(){
+    seed_^=seed_<<13;seed_^=seed_>>17;seed_^=seed_<<5;
+    return seed_;
+}
+void WeatherMixer::Read(unsigned track,float* out) {
+    const auto& data=samples_[track];
+    out[0]=out[1]=0;
+    if(data.empty())return;
+    constexpr unsigned overlap=Rate*2;
+    const unsigned length=unsigned(data.size()/2);
+    auto& voice=voices_[track];
+    if(!voice.span){
+        voice={Random()%length,Random()%length,0,Rate*5+Random()%(Rate*6)};
+    }
+    const unsigned fadeAt=voice.span-overlap;
+    float a=1,b=0;
+    if(voice.age>=fadeAt){
+        // Unrelated positions add in power, not amplitude.
+        const float t=float(voice.age-fadeAt)/overlap;
+        a=std::sqrt(1.f-t);b=std::sqrt(t);
+    }
+    for(int c=0;c<2;c++)out[c]=a*data[voice.at*2+c]+(b>0?b*data[voice.next*2+c]:0.f);
+    voice.at=voice.at+1<length?voice.at+1:0;
+    if(b>0)voice.next=voice.next+1<length?voice.next+1:0;
+    if(++voice.age>=voice.span)
+        voice={voice.next,Random()%length,0,Rate*5+Random()%(Rate*6)};
 }
 void WeatherMixer::Render(int16_t* buffer,unsigned frames,const SoundScene& scene) {
     const bool immersed=scene.submerged>.5f;
-    if(started_ && immersed!=immersed)impact_=immersed?.74f:.48f;
+    // A camera bobbing at the surface must not restart the splash each time.
+    if(started_ && immersed!=immersed_ && !samples_[Splash].empty() &&
+       (!splashLevel_ || splash_>unsigned(Rate)*6/10)) {
+        splash_=0;splashLevel_=immersed?1.05f:.55f;
+    }
     started_=true;immersed_=immersed;
     auto approach=[](float& current,float goal,float rate){current+=(goal-current)*rate;};
     for(unsigned k=0;k<frames;k++){
@@ -50,23 +83,37 @@ void WeatherMixer::Render(int16_t* buffer,unsigned frames,const SoundScene& scen
         approach(smooth_.shore,scene.shore,.00016f);
         approach(smooth_.speed,scene.speed,.00018f);
         approach(smooth_.submerged,scene.submerged,.00038f);
-        impact_*=.99990f;
-        const float levels[]={smooth_.rainfall*.83f,smooth_.wind*.62f,
-            smooth_.shore*(.71f+.24f*smooth_.speed+impact_)};
+        if(!swellLeft_){swellGoal_=(Random()%1000)*.001f;swellLeft_=Rate*2+Random()%(Rate*5);}
+        --swellLeft_;
+        approach(swell_,swellGoal_,.000022f);
+        // A light breeze stays audible. The gust layer joins in stronger wind.
+        const float breeze=std::sqrt(std::max(0.f,smooth_.wind));
+        const float levels[]={
+            smooth_.rainfall*(.70f+.16f*swell_),
+            breeze*(.34f+.34f*swell_),
+            smooth_.shore*(.71f+.24f*smooth_.speed),
+            smooth_.rainfall*(.62f-.18f*swell_),
+            breeze*smooth_.wind*std::max(0.f,swell_-.30f)*1.15f};
         float lr[2]{};
-        for(unsigned i=0;i<samples_.size();i++){
-            const auto& data=samples_[i];
-            if(data.empty()) continue;
-            auto& at=cursors_[i];
-            lr[0]+=levels[i]*data[at];lr[1]+=levels[i]*data[at+1];
-            at+=2;
-            if(at>=data.size())at=0;
+        for(unsigned i=0;i<Splash;i++){
+            if(levels[i]<.0004f)continue;
+            float sample[2];Read(i,sample);
+            lr[0]+=levels[i]*sample[0];lr[1]+=levels[i]*sample[1];
+        }
+        float impact[2]{};
+        if(splashLevel_>0){
+            const auto& data=samples_[Splash];
+            impact[0]=data[splash_*2]*splashLevel_;impact[1]=data[splash_*2+1]*splashLevel_;
+            if(++splash_>=data.size()/2){splash_=0;splashLevel_=0;}
         }
         for(int c=0;c<2;c++){
             filtered_[c]+=(lr[c]-filtered_[c])*.068f;
             const float wet=smooth_.submerged;
-            const float v=(lr[c]*(1-.96f*wet)+filtered_[c]*wet*.77f)*smooth_.gain;
-            buffer[k*2+c]=static_cast<int16_t>(std::clamp(v,-26500.f,26500.f));
+            const float v=(lr[c]*(1-.96f*wet)+filtered_[c]*wet*.77f+impact[c])*smooth_.gain;
+            // Round the rare peaks where several layers coincide.
+            const float limit=26000.f,knee=17000.f,size=std::abs(v);
+            const float shaped=size<=knee?size:knee+(limit-knee)*std::tanh((size-knee)/(limit-knee));
+            buffer[k*2+c]=static_cast<int16_t>(std::copysign(shaped,v));
         }
     }
 }
@@ -113,12 +160,16 @@ struct Output {
 };
 Output output;
 
-// Read only the native effects volume. Unknown/disabled settings are silent.
-float Volume(const std::filesystem::path& path) {
+std::string Text(const std::filesystem::path& path) {
     std::ifstream stream(path,std::ios::binary);
-    if(!stream)return 0.f;
+    if(!stream)return {};
     std::string text(128*1024,'\0');
     stream.read(text.data(),text.size());text.resize(static_cast<size_t>(stream.gcount()));
+    return text;
+}
+}
+// Read only whether native effects are on. Unknown or muted settings are silent.
+float EffectsAudible(const std::string& text) {
     const auto start=text.find("<EffectVolume");
     if(start==std::string::npos)return 0.f;
     const auto end=text.find('>',start);
@@ -130,18 +181,21 @@ float Volume(const std::filesystem::path& path) {
     int value=0;
     auto result=std::from_chars(tag.data()+v,tag.data()+tag.size(),value);
     if(result.ec!=std::errc{} || result.ptr==tag.data()+tag.size() || *result.ptr!='"')return 0.f;
-    return std::clamp(value,0,100)*.01f;
+    return value>0?1.f:0.f;
 }
+float AmbienceGain(int level) {
+    const float v=std::clamp(level,0,100)*.01f;
+    return std::pow(v,1.7f);
 }
 void Ambience::Configure(const std::filesystem::path& client,int level) {
     config_=client/L"config.xml";
     output.mixer.Load(client/L"sdgo/mods/native_display/packs/cinematic-high/sounds");
-    gain_=std::clamp(level,0,100)*.01f;
+    gain_=AmbienceGain(level);
     nextRead_=0;
 }
 void Ambience::Tick(SoundScene scene) {
     const auto now=GetTickCount64();
-    if(now>=nextRead_){ effectLevel_=Volume(config_);nextRead_=now+1900; }
+    if(now>=nextRead_){ effectLevel_=EffectsAudible(Text(config_));nextRead_=now+1900; }
     scene.gain=gain_*effectLevel_;
     if(scene.gain<=0 || (scene.rainfall+scene.wind+scene.shore+scene.submerged)<.01f) {Stop();return;}
     if(now<retry_)return;

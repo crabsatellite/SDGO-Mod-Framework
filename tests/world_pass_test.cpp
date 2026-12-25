@@ -1,6 +1,8 @@
 #include "pipeline.h"
 #include "world_device.h"
+#include <algorithm>
 #include <array>
+#include <iterator>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -95,6 +97,63 @@ int wmain(int argc,wchar_t** argv) {
             else Require(s.waterSamples>0 && s.mirrorSamples>0 && s.mirrorDraws==1,"missing pool or mirrored object");
             std::cout<<"material "<<s.surfaceSamples<<" shadow "<<s.shadowSamples<<" water "<<s.waterSamples<<" reflected "<<s.mirrorSamples<<'\n';
         }
+        // Map props often store one constant normal for every wall and road.
+        // A vertical quad that claims to face up must be lit as a wall. A
+        // see-through building in front of the camera casts a shadow but
+        // must not become a solid surface.
+        Com<IDirect3DVertexBuffer9> flat;
+        std::array<Vertex,4> wrong{};std::copy(std::begin(vertices),std::end(vertices),wrong.begin());
+        for(auto& v:wrong){v.nx=0;v.ny=1;v.nz=0;}
+        Require(SUCCEEDED(d->CreateVertexBuffer(sizeof(vertices),0,0,D3DPOOL_MANAGED,&flat,nullptr)),"constant normal resource");
+        Require(SUCCEEDED(flat->Lock(0,0,&mem,0)),"constant normal lock");
+        std::memcpy(mem,wrong.data(),sizeof(vertices));flat->Unlock();
+        f.space=false;
+        for(const bool faded:{false,true}) {
+            world.Begin();
+            Require(facade.Begin(&renderer,d.Get(),Record),"acquire prop");
+            auto r=renderer.device;
+            r->Clear(0,nullptr,D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER,0,1,0);
+            Require(SUCCEEDED(r->BeginScene()),"begin prop");
+            auto model=Identity();model._43=250;
+            r->SetTransform(D3DTS_VIEW,&f.view);r->SetTransform(D3DTS_PROJECTION,&f.projection);
+            r->SetTransform(D3DTS_WORLD,&model);
+            r->SetVertexShader(nullptr);r->SetPixelShader(nullptr);
+            r->SetRenderState(D3DRS_ZENABLE,TRUE);r->SetRenderState(D3DRS_ZWRITEENABLE,TRUE);
+            r->SetRenderState(D3DRS_ALPHABLENDENABLE,faded);
+            r->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA);r->SetRenderState(D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA);
+            D3DMATERIAL9 paint{};paint.Diffuse={1,1,1,faded?.4f:1.f};r->SetMaterial(&paint);
+            r->SetTexture(0,nullptr);
+            r->SetFVF(D3DFVF_XYZ|D3DFVF_NORMAL|D3DFVF_TEX1);
+            r->SetStreamSource(0,flat.Get(),0,sizeof(Vertex));r->SetIndices(ib.Get());
+            Require(SUCCEEDED(r->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,4,0,2)),"prop mesh");
+            facade.End();world.Render(f);
+            const auto s=world.Stats(true);
+            Require(s.shadowSamples>0,"prop shadow missing");
+            Require(faded?s.surfaceSamples==0:s.surfaceSamples>10,"see-through building entered the surface buffer");
+            if(!faded) {
+                world.Bind();
+                Com<IDirect3DBaseTexture9> bound;Com<IDirect3DTexture9> normals;
+                Com<IDirect3DSurface9> surface,copy;D3DSURFACE_DESC info{};D3DLOCKED_RECT lock{};
+                d->GetTexture(5,&bound);
+                Require(bound && SUCCEEDED(bound.As(&normals)) && SUCCEEDED(normals->GetSurfaceLevel(0,&surface)),"normal target");
+                surface->GetDesc(&info);
+                Require(SUCCEEDED(d->CreateOffscreenPlainSurface(info.Width,info.Height,info.Format,D3DPOOL_SYSTEMMEM,&copy,nullptr)) &&
+                    SUCCEEDED(d->GetRenderTargetData(surface.Get(),copy.Get())) &&
+                    SUCCEEDED(copy->LockRect(&lock,nullptr,D3DLOCK_READONLY)),"normal readback");
+                const auto* px=reinterpret_cast<const WORD*>(static_cast<const BYTE*>(lock.pBits)+lock.Pitch*(info.Height/2))+info.Width/2*4;
+                // Half floats: magnitude above .97 along the view axis, almost none upwards.
+                const bool facing=(px[2]&0x7fff)>0x3bc0 && (px[1]&0x7fff)<0x3000;
+                copy->UnlockRect();
+                Require(facing,"constant prop normal was not repaired");
+            }
+            d->SetDepthStencilSurface(nullptr);
+            d->SetRenderTarget(0,back.Get());d->SetDepthStencilSurface(depth.Get());
+            Require(SUCCEEDED(d->EndScene()),"end prop");
+            world.Finish();
+        }
+        for(DWORD i=0;i<16;++i)d->SetTexture(i,nullptr);
+        d->SetStreamSource(0,nullptr,0,0);flat.Reset();
+        std::cout<<"prop normals repaired, see-through props kept out\n";
         back.Reset();depth.Reset();world.Reset();vb.Reset();ib.Reset();
         Require(SUCCEEDED(d->Reset(&pp)),"release before reset");
         d.Reset();api.Reset();FreeLibrary(compiler);DestroyWindow(window);

@@ -290,7 +290,7 @@ void Pipeline::Observe(bool space,const TerrainKey* terrain) {
             const float x=light.Direction.x*sign, z=light.Direction.z*sign;
             const float len=std::sqrt(x*x+z*z);
             float y=std::clamp(std::abs(light.Direction.y),.15f,.93f);
-            if (conditions_.hour == Hour::Dawn || conditions_.hour == Hour::Dusk) y=.105f;
+            if (conditions_.hour == Hour::Dawn || conditions_.hour == Hour::Dusk) y=.19f;
             else if (conditions_.hour == Hour::Night) y=.40f;
             if (len > .001f && std::isfinite(len) && std::isfinite(y)) {
                 const float scale=std::sqrt(1-y*y)/len;

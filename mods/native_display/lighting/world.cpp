@@ -48,6 +48,7 @@ struct Mesh {
     UINT stride{}, offset{};
     XMFLOAT4X4 world{}, normal{};
     float params[8]{};
+    bool translucent{};
 };
 struct Point { float p[4]{}, c[4]{}; };
 struct Disc { float x,y,z; };
@@ -316,6 +317,22 @@ struct World::Impl {
         if(!std::isfinite(tint.r+tint.g+tint.b) || tint.r+tint.g+tint.b<.02f)tint={1,1,1,1};
         m.params[0]=std::clamp(tint.r,.08f,1.f);m.params[1]=std::clamp(tint.g,.08f,1.f);
         m.params[2]=std::clamp(tint.b,.08f,1.f);m.params[3]=blend?.36f:.01f;
+        // Buildings between the camera and the player are drawn see-through.
+        // They still cast shadows, but must not enter the solid surface buffer.
+        if(blend) {
+            float opacity=mat.Diffuse.a;
+            for(DWORD stage=0;stage<2;++stage) {
+                DWORD op=0,first=0,second=0,factor=0;
+                d->GetTextureStageState(stage,D3DTSS_ALPHAOP,&op);
+                if(op==D3DTOP_DISABLE)break;
+                d->GetTextureStageState(stage,D3DTSS_ALPHAARG1,&first);
+                d->GetTextureStageState(stage,D3DTSS_ALPHAARG2,&second);
+                const bool uses=(first&D3DTA_SELECTMASK)==D3DTA_TFACTOR || (op!=D3DTOP_SELECTARG1 && (second&D3DTA_SELECTMASK)==D3DTA_TFACTOR);
+                if(uses && SUCCEEDED(d->GetRenderState(D3DRS_TEXTUREFACTOR,&factor)))
+                    opacity=std::min(opacity,float(factor>>24)/255.f);
+            }
+            m.translucent=opacity<.97f;
+        }
         m.params[4]=std::clamp(mat.Power/96.f+.20f,.16f,.86f);
         if(vs)++stats.actorShaders;
         if(!Hold(m.vertices)||!Hold(m.indices)||!Hold(m.texture))return;
@@ -448,6 +465,7 @@ struct World::Impl {
                 }
             }
             for(auto& m:meshes) {
+                if(m.translucent && !casting)continue;
                 d->SetVertexShaderConstantF(0,&m.world._11,4);
                 if(!casting)d->SetVertexShaderConstantF(4,&m.normal._11,4);
                 d->SetPixelShaderConstantF(24,m.params,2);

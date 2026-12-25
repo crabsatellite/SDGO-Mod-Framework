@@ -61,11 +61,11 @@ float3 diffuseSky(float3 n) {
 float3 worldDir(float3 v) {return v.x*Right.xyz+v.y*Up.xyz+v.z*Forward.xyz;}
 float shadowTerm(float3 p,float3 normal,float nl) {
     if(Active.y<.5)return 1;
-    float3 pos=mul(float4(p+normal*2.5,1),ViewToSun).xyz;
+    float3 pos=mul(float4(p+normal*(2.2+5.5*(1-nl)),1),ViewToSun).xyz;
     float2 at=.5+.5*float2(pos.x,-pos.y);
     float fade=smoothstep(.0,.075,min(min(at.x,at.y),min(1-at.x,1-at.y)));
     if(fade<.001 || pos.z<0 || pos.z>1) return 1;
-    float bias=(1.45+3.*(1-nl))/19000.;
+    float bias=(1.6+5.*(1-nl))/19000.;
     float block=tex2Dlod(Shadow,float4(at,0,0)).r;
     float radius=clamp((pos.z-block)*92.,1.04,3.2);
     float visible=0;
@@ -90,7 +90,16 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     float3 gradient=cross(tangent,bitangent);
     float3 n=gradient*rsqrt(max(dot(gradient,gradient),1e-7));
     float valid=Active.x*step(1,captured.a)*(1-smoothstep(max(4.,z*.002),max(16.,z*.012),abs(captured.a-z)));
-    float3 raw=lerp(n,captured.rgb,valid);
+    float ground=Active.x*step(1,captured.a)*step(props.a,-.5);
+    // The game draws distant terrain with another triangulation than the
+    // full height grid that casts its shadow. Receive on the caster's own
+    // surface, or its slightly higher cells leave dark diamonds on the dunes.
+    float slip=captured.a-z;
+    slip=sign(slip)*max(0,abs(slip)-z/600.);
+    slip*=ground*(1-smoothstep(max(40.,z*.05),max(70.,z*.09),abs(slip)));
+    // Depth gradients are meaningless across a ridge line.
+    float ridge=ground*smoothstep(.02,.05,fwidth(z)/max(1,z));
+    float3 raw=lerp(n,captured.rgb,max(valid,ridge));
     n=raw*rsqrt(max(1e-7,dot(raw,raw)));
     n*=dot(n,p)>0?-1:1;
     float3 nv=normalize(-p+float3(0,0,.0001));
@@ -103,8 +112,9 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     float night=step(3.5,Climate.x);
     float dawn=1-step(.5,abs(Climate.x-1));
     float dusk=1-step(.5,abs(Climate.x-3));
+    float low=saturate(dusk+dawn);
     float storm=smoothstep(.58,.98,Sun.w);
-    float3 sunny=lerp(float3(1.0,.921,.786),float3(1.65,.646,.233),dusk);
+    float3 sunny=lerp(float3(1.0,.905,.755),float3(1.42,.79,.43),dusk);
     sunny=lerp(sunny,float3(1.43,.762,.494),dawn);
     sunny=lerp(sunny,float3(.32,.53,.90),night);
     float3 tint=lerp(float3(.43,.62,1),float3(.32,.374,.60),dusk+dawn);
@@ -112,7 +122,7 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     tint=lerp(tint,float3(.47,.56,.68),storm*.65*(1-.75*night));
     float sky=Frame.z>.5?step(.999999,d):1-step(1,captured.a);
     float sunFacing=saturate(dot(n,Key.xyz));
-    float vis=shadowTerm(p,n,sunFacing);
+    float vis=shadowTerm(p*(1+slip/max(1,z)),n,sunFacing);
     float2 weatherUV=xyz.xz/18500.+Frame.x*float2(.001,.00019);
     float clouds=tex2Dlod(Noise,float4(weatherUV*.065,0,0)).r;
     vis*=1.-.29*storm*smoothstep(.18,.71,clouds);
@@ -127,32 +137,36 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
         indirect+=float3(.092,.025,.010)*(dusk+dawn)*hemi*(1.-storm*.65);
         ambient=lerp(ambient,indirect,lerp(.65,.49,night));
     }
-    float3 direct=sunny*(1.27-.91*storm)*(.88-.28*night);
+    ambient*=lerp(.72,1.05,storm)*(1.+.95*low)*(1.+1.15*night);
+    float3 direct=sunny*(2.0-1.63*storm)*(1.+.55*low)*(1.-.20*night);
     ambient=lerp(ambient,float3(.17,.236,.342),Climate.z);
-    direct=lerp(direct,float3(1.68,1.70,1.81),Climate.z);
+    direct=lerp(direct,float3(2.5,2.5,2.62),Climate.z);
     ambient*=Lighting.y;
     direct*=Lighting.x;
     float3 radiance=ambient*occlusion+direct*sunFacing*vis;
-    // Keep original indirect light on surfaces facing away from the key.
-    radiance+=float3(.066,.071,.086)*(1.-.62*vis*sunFacing)*occlusion;
+    // The captured texture is the reflectance. The native frame is that
+    // texture times the game's own lighting, so their quotient separates
+    // baked shade from paint. Relighting the native frame directly would
+    // light every surface twice and wash the material out.
     float darkMap=1-smoothstep(.20,.56,dot(Fog.rgb,float3(.2126,.7152,.0722)));
-    float3 response=native*lerp(1,1.54,Manual.x*darkMap*(1-night));
-    // Keep animated native decals and baked texture detail in the base estimate.
-    float confidence=valid*smoothstep(.002,.029,dot(base,float3(.24,.65,.11)));
-    float3 albedo=lerp(response,base,.29*confidence);
-    // Where both depth buffers agree the mesh still carries unclipped
-    // texture contrast. Preserve native additive effects and painted decals.
-    float diffuse=confidence*(1.-smoothstep(.58,.93,peak));
-    float3 loColour=min(albedo,base);
-    albedo=lerp(albedo,loColour,.28*diffuse);
-    if(Climate.z<.5 && Conditions.w>.5)albedo=lerp(albedo,native,.42);
-    // A nearby backlit suit still receives diffuse sky and ground bounce.
-    // Scale by the surface reflectance. Black trim stays black.
+    float3 response=native*lerp(1.22,1.54,Manual.x*darkMap*(1-night));
+    float confidence=valid*step(-.5,props.a)*smoothstep(.002,.012,dot(base,float3(.24,.65,.11)));
+    float shade=dot(original,props.rgb)/max(.0012,dot(props.rgb,props.rgb));
+    float3 residue=original-props.rgb*shade;
+    float mismatch=sqrt(dot(residue,residue)/max(.004,dot(original,original)));
+    // Decals, muzzle flashes, translucent layers and second textures differ
+    // in hue or exceed the texture. Distant pixels carry native fog.
+    float paint=confidence*(1-smoothstep(.16,.36,mismatch))*(1-smoothstep(1.28,1.75,shade));
+    paint*=1-smoothstep(2300.,7000.,z)*(1-Climate.z);
+    if(Climate.z<.5 && Conditions.w>.5)paint*=.45;
+    float3 albedo=lerp(response,base,paint);
+    // Baked occlusion remains useful for sky light, less so for the sun.
+    float baked=saturate(shade*1.12);
+    baked=lerp(1,baked*baked,paint);
+    radiance=ambient*occlusion*lerp(.42,1.,baked)+direct*sunFacing*vis*lerp(.80,1.,baked);
+    // A nearby backlit suit still receives some ground bounce.
     float closeUp=(1.-smoothstep(400.,1530.,z))*(1.-sky)*(1.-Climate.z)*(1.-Conditions.w);
-    float reflectedSky=(1.-sunFacing*vis)*occlusion*closeUp;
-    float3 fill=lerp(float3(.11,.135,.17),float3(.17,.137,.119),dusk+dawn);
-    fill=lerp(fill,float3(.048,.073,.109),night);
-    radiance+=fill*reflectedSky;
+    radiance+=ambient*(1.-sunFacing*vis)*occlusion*closeUp*.22;
     float3 color=albedo*radiance;
     // Saturated alpha particles and lamp masks also need to light nearby
     // receivers. Integrate a short-range diffuse bounce in camera space.
@@ -179,13 +193,13 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
         *smoothstep(.39,.72,original.g/max(.01,original.r))
         *(1-smoothstep(.19,.45,length(original-neighbourhood)))*Frame.z;
     float dust=saturate(soil+Ground.x*valid*step(props.a,-.5)*.42);
-    color+=bounceLight*(albedo+.075)*.26*Frame.z*(1-.96*dust);
+    color+=bounceLight*(albedo+.02)*.055*Frame.z*(1-.96*dust);
     color=lerp(color,lerp(color,dot(color,float3(.213,.715,.072)).xxx*float3(.54,.71,.99),.57),night*dust);
     float gloss=lerp(.22,saturate(props.a),valid);
     float spec=pow(saturate(dot(n,normalize(nv+Key.xyz))),lerp(15,92,gloss));
-    color+=direct*vis*spec*(.024+.145*gloss)*sunFacing;
+    color+=direct*vis*spec*(.030+.19*gloss*gloss)*sunFacing*lerp(1,.45,step(props.a,-.5));
     float rim=pow(1-saturate(dot(n,nv)),4);
-    color+=tint*rim*.047*(.28+.72*vis)*(.45+.55*sunFacing);
+    color+=ambient*rim*(.05+.20*gloss)*occlusion*valid*step(-.5,props.a);
     [loop] for(int i=0;i<20;i++){
         if(i>=Active.z)break;
         float4 center=Local[i*2], energy=Local[i*2+1];
@@ -201,8 +215,8 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
             lightColor=lerp(lightColor,pixel/max(.02,high),smoothstep(.25,.8,high));
         }
         float3 source=lightColor*(energy.w*fall*fall/(1+4*r2*center.w*center.w));
-        color+=(albedo*.85+.07)*source*(.12+1.7*facing);
-        color+=source*pow(saturate(dot(reflect(-nv,n),v*rsqrt(r2))),16)*.28;
+        color+=albedo*source*(.02+.55*facing);
+        color+=source*pow(saturate(dot(reflect(-nv,n),v*rsqrt(r2))),24)*(.05+.16*gloss);
     }
     // Bright additive particles retain their original radiance, even where
     // a translucent sprite lies in front of a dark surface.
