@@ -21,6 +21,9 @@ allocator. No archive, game asset or native code bytes ship in the addon.
 | `0057C650` | storage layout init, thiscall, ret 0; dialog at service+70 |
 | `0057E8C0` | UI event router, four stack arguments (service,event,second,control), ret 10 |
 | `0057F570` | packet router, five stack arguments, command at EBP+14 and packet at EBP+18, ret 14 |
+| `0057C4D0` | page destructor; every kept page pointer is dropped here |
+| `005760D0` | service message handler; message type 2 (u16 at +4) asks whether a closed page may be deleted, nonzero refuses |
+| `00702370` | service manager release (manager at `01006720`): unregisters and deletes one service |
 | `00577E40` | native request busy gate, AL return; service+190 must also indicate readiness |
 | `00578180` | native item preflight sender: 06CB, header6 + full 64-bit ID, 14 bytes |
 | `005795F0` | native successful item preflight: 04E7 -> sends 09CC, header6 + same ID |
@@ -44,6 +47,21 @@ preflight replies and reconnects. Claims already sent can complete once; no
 automatic retry or optimistic rollback is performed. A real Win32 thread timer
 drives the batch through the normal message pump, avoiding the hangar Mod's
 owned PeekMessage import hook. Default/unsupported UI events remain native.
+
+Closing the window during a batch refuses the type 2 message and hides the page
+instead: service bytes +28 (update), +29 (drawing) and +2B (input) skip it, and
+dialog +162 clears its visibility. Changing a main page deletes every registered
+service whose byte +2D is zero, so a hidden page sets it, as the stock chat bar
+does. The page is released through the manager from the thread timer only, never
+while the manager walks its services. Every registered page receives every packet.
+When a second page opens, the hidden one alone takes the reply it is waiting for,
+and the open page rereads its list before the batch continues.
+
+The World answers 2110 when another request of the account is in progress. The
+batch repeats only its single outstanding request, up to 20 times in a row. The
+transport slot `00E7F874` keeps a World request made by the player during a claim's
+round trip until that reply arrives, at most two seconds. Other connections and
+the stock page's own follow-ups pass through at once.
 
 Fixtures test production page/model/packet adapters against synthetic caches and
 server replies, including 12-row pagination, gift claimed flags, one confirmation,

@@ -40,7 +40,7 @@ class DisplayTextTests(unittest.TestCase):
             display_text.validate(2, 90001, raw)
 
     def test_all_protected_fields_are_checked_without_reading_weapon_numeric_data(self):
-        sizes = {2: 4976, 10: 1871, 13: 1132, 34: 614}
+        sizes = {2: 4976, 10: 1871, 13: 1132, 34: 614, 51: 1756}
         for kind, specs in display_text.FIELDS.items():
             for offset, capacity, field in specs:
                 with self.subTest(kind=kind, field=field):

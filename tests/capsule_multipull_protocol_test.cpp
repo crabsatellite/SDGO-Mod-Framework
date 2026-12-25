@@ -10,6 +10,7 @@
 
 #include "sdgo/capsule_multipull_protocol.h"
 #include "../mods/capsule_multipull_client/multipull_ui.h"
+#include "../mods/capsule_multipull_client/repeat_draw.h"
 
 namespace {
 
@@ -232,6 +233,24 @@ void TestUiLayoutAndPriceMath() {
     assert(!ComputeMultipullTotals(300000000u, 10, 0x7FFFFFFFu, &total, &sufficient, &rem));
 
     // Repeat button state must honor can_repeat=false across show and busy cycles.
+    {
+        using client::RepeatDraw;
+        RepeatDraw repeat;
+        std::uint8_t count = 0;
+        assert(repeat.Poll(true, 0, &count) == RepeatDraw::Step::wait);  // nothing without a click
+        assert(!repeat.Click(0, 0));
+        assert(repeat.Click(10, 100));
+        assert(!repeat.Click(10, 110));                                    // impatient clicks add nothing
+        assert(repeat.Poll(false, 200, &count) == RepeatDraw::Step::wait);
+        assert(repeat.Poll(true, 300, &count) == RepeatDraw::Step::send && count == 10);
+        assert(repeat.Poll(true, 301, &count) == RepeatDraw::Step::wait);  // exactly one request
+        assert(repeat.Click(3, 400));
+        repeat.Cancel();                                                   // Close withdraws the click
+        assert(repeat.Poll(true, 500, &count) == RepeatDraw::Step::wait);
+        assert(repeat.Click(4, 1000));
+        assert(repeat.Poll(false, 1000 + RepeatDraw::kPatience, &count) == RepeatDraw::Step::expired);
+        assert(!repeat.Waiting() && repeat.Poll(true, 1000000, &count) == RepeatDraw::Step::wait);
+    }
     const auto repHidden = client::ComputeRepeatButtonControlState(true, false, false);
     assert(!repHidden.visible && !repHidden.enabled);
     const auto repUnbusy = client::ComputeRepeatButtonControlState(true, false, true);

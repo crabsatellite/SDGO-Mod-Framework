@@ -70,7 +70,8 @@ Enable Native borderless display in Manager, choose **高画质光影** under **
 - **How battle HUD scaling behaves:**
   - `auto` sizes battle HUD elements and respawn prompts according to the render dimensions.
   - Choose `125%` or `150%` to force a fixed HUD scale, or `off` to keep native HUD sizing.
-- **Login & lobby:** Menus fill the window horizontally and vertically. Pointer input follows the same mapping. This stretches legacy menus horizontally on widescreen monitors. Higher battle resolutions use more video memory and GPU time.
+- **In-game options:** Choose the battle resolution and fullscreen, window or borderless mode on the display page of the game's own settings. The choice applies at once and is remembered on this PC. Window mode shows a title bar at the selected size. The Manager resolution is the default, and changing it later takes over again.
+- **Login & lobby:** The login backdrop reaches both sides of a widescreen monitor, and text cursors scale with the interface. Menus fill the window horizontally and vertically. Pointer input follows the same mapping. This stretches legacy menus horizontally on widescreen monitors. Higher battle resolutions use more video memory and GPU time.
 
 The borderless window keeps its size from login through the return to the room. The result unit uses a separate 3D viewport.
 

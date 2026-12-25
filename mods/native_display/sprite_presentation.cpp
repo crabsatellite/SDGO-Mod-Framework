@@ -146,6 +146,44 @@ struct SpriteBinding {
 };
 thread_local SpriteBinding* currentBinding;
 
+void ScaleProjection(D3DMATRIX& projection) {
+    for (auto& row : projection.m) {
+        row[0] = row[0] * scaleX + row[3] * (scaleX - 1 + 2 * shiftX / width);
+        row[1] = row[1] * scaleY + row[3] * (1 - scaleY - 2 * shiftY / height);
+    }
+}
+
+// Plain rectangles, such as the caret of an edit box and a control's own
+// frame, bypass both sprite paths and use the current projection directly.
+class RectangleScale {
+public:
+    RectangleScale() {
+        auto* device = TransformCanvas() ? NativeDevice() : nullptr;
+        if (!device || FAILED(device->GetTransform(D3DTS_PROJECTION, &projection_))) return;
+        auto scaled = projection_;
+        ScaleProjection(scaled);
+        if (SUCCEEDED(device->SetTransform(D3DTS_PROJECTION, &scaled))) device_ = device;
+    }
+    ~RectangleScale() { if (device_) device_->SetTransform(D3DTS_PROJECTION, &projection_); }
+    RectangleScale(const RectangleScale&) = delete;
+    RectangleScale& operator=(const RectangleScale&) = delete;
+private:
+    IDirect3DDevice9* device_ = nullptr;
+    D3DMATRIX projection_{};
+};
+using ControlRectangle = void(__thiscall*)(void*, const RECT*, float, float, float, DWORD, int);
+using CaretRectangle = void(__thiscall*)(void*, const RECT*, float, float, float, DWORD);
+ControlRectangle nativeRectangle;
+CaretRectangle nativeCaret;
+void __fastcall DrawRectangle(void* self, void*, const RECT* rect, float x, float y, float z, DWORD color, int alpha) {
+    RectangleScale scale;
+    nativeRectangle(self, rect, x, y, z, color, alpha);
+}
+void __fastcall DrawCaret(void* self, void*, const RECT* rect, float x, float y, float z, DWORD color) {
+    RectangleScale scale;
+    nativeCaret(self, rect, x, y, z, color);
+}
+
 Replacement LookupArtwork(IDirect3DTexture9* texture, const D3DSURFACE_DESC& description) {
     try {
         return FindArtwork(texture, description);
@@ -161,10 +199,7 @@ void __stdcall ReplaceNativeBinding(void** args) {
         // Native result panels use a world-space sprite, whereas text uses
         // D3DXSprite. Scale its clip-space coordinates about screen centre.
         auto scaled = currentBinding->projection;
-        for (auto& row : scaled.m) {
-            row[0] = row[0] * scaleX + row[3] * (scaleX - 1 + 2 * shiftX / width);
-            row[1] = row[1] * scaleY + row[3] * (1 - scaleY - 2 * shiftY / height);
-        }
+        ScaleProjection(scaled);
         if (SUCCEEDED(device->SetTransform(D3DTS_PROJECTION, &scaled))) {
             currentBinding->device = device;
             currentBinding->scaled = true;
@@ -358,6 +393,11 @@ bool InstallSprites(const SdgoApi* api, SdgoMod* mod, const char* setting) {
                        reinterpret_cast<void**>(&originalResultUpdate)) ||
         !api->HookCode(mod, "native_display.preview_viewport", reinterpret_cast<void*>(&PreviewViewport),
                        reinterpret_cast<void**>(&originalViewport))) return false;
+
+    if (!api->HookCode(mod, "native_display.control_rectangle", reinterpret_cast<void*>(&DrawRectangle),
+                       reinterpret_cast<void**>(&nativeRectangle)) ||
+        !api->HookCode(mod, "native_display.caret_rectangle", reinterpret_cast<void*>(&DrawCaret),
+                       reinterpret_cast<void**>(&nativeCaret))) return false;
 
     getTransform = reinterpret_cast<GetTransform>(api->Symbol(mod, "native_display.sprite_get_transform"));
     setTransform = reinterpret_cast<SetTransform>(api->Symbol(mod, "native_display.sprite_set_transform"));

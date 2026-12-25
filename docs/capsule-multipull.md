@@ -13,7 +13,7 @@ The batch and confirmation buttons use the purchase dialog’s native compact sk
 1. The count is limited by the balance, unit price, server cap and remaining collection quota, up to 10. With 12 of 15 weekly draws used and enough GP, the button offers three draws.
 2. Check the total cost and projected balance. **Confirm** submits that count. **Back** restores the single price and purchase controls. Wait for settlement before starting another batch.
 3. Each reward has its own card. Ordinary and coin units go to the hangar. Activity and collection items go to storage. GP vouchers credit the wallet directly.
-4. **Draw again** becomes available once all units from the previous batch are in the hangar cache. You can close the results while inventory syncs. If the sync fails, sign in again to check your rewards before spending more. Only Close remains when the quota or funds run out.
+4. You can click **Draw again** while units from the previous batch are still syncing to the hangar. The button shows `即将抽取...` and submits one batch when the sync finishes, however many times you click. Closing the results before that cancels it. It waits up to 45 seconds. If the sync fails, sign in again to check your rewards before spending more. Only Close remains when the quota or funds run out.
 
 Collection draws recheck catalog progress, owned units and pending rewards after each award. When fewer than ten draws remain, the button shows the smaller batch size.
 

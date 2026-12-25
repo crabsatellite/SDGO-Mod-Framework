@@ -212,6 +212,7 @@ void __fastcall VisibleHook(void* native,void*,uint8_t shown) {
     originalVisible(native,shown);announcement_browser::Visible(native,shown!=0);
 }
 void __fastcall NavigateHook(void* viewer,void*,const wchar_t* url) {
+    announcement_browser::Navigated(viewer);
     if(url && wcsstr(url,L"/Announce/")){
         originalUrl=url;lastViewer=viewer;Load();
         if(HasLoginRules()){
@@ -250,6 +251,7 @@ void __fastcall LoginUpdate(uint8_t* self,void*) {
     // The service can receive its first update while the native browser wrapper
     // exists but its COM interface has not yet been initialized.
     if(!*reinterpret_cast<void**>(static_cast<uint8_t*>(viewer)+8))return;
+    announcement_browser::Follow(viewer);
     const bool managed=HasLoginRules();
     const uint64_t now=GetTickCount64();
     const bool entered=!inLogin || viewer!=lastViewer;inLogin=true;lastViewer=viewer;
@@ -274,7 +276,7 @@ void __fastcall LoginUpdate(uint8_t* self,void*) {
             if(r.dynamic && !news.WritePage(r))return;
             const auto page=r.dynamic?news.PagePath(r.page):directory+L"\\pages\\"+r.page;
             if(GetFileAttributesW(page.c_str())==INVALID_FILE_ATTRIBUTES)return;
-            originalNavigate(viewer,page.c_str());loginEvent(self,0x101,nullptr,*reinterpret_cast<void**>(self+0xd4));
+            announcement_browser::Navigated(viewer);originalNavigate(viewer,page.c_str());loginEvent(self,0x101,nullptr,*reinterpret_cast<void**>(self+0xd4));
             pendingLogin=r.id;pendingLoginSince=now;loginManaged=true;
         } else if(!loginManaged)visible(viewer,0);
     }

@@ -175,7 +175,7 @@ public:
             if(match==inflight_.end()){cancel_=true;reason_=Reason::Changed;stage_=Stage::Unknown;return true;}
             const auto granted=match->key;inflight_.erase(match);
             if(!done_.insert(granted).second){Fail(Reason::Changed);return true;}
-            ++completed_;++pageGranted_;
+            ++completed_;++pageGranted_;busyRetries_=0;
         }else {++unmatched_;++skipped_;error_=error;}
         ResolveRefusals();
         if(cancel_){Settle();return true;}
@@ -187,6 +187,26 @@ public:
         Fail(reason);
     }
     void Reset() {*this=Batch{};}
+    // The World refused the only outstanding request because another request of
+    // the account was in progress. Nothing changed: ask the same thing again.
+    static constexpr uint32_t kMaxBusyRetries=20;
+    bool RetryBusy() {
+        if(cancel_ || unmatched_ || inflight_.size()!=1 || busyRetries_>=kMaxBusyRetries)return false;
+        const auto operation=inflight_.front().operation;
+        if(operation==Operation::Check && checkIndex_)--checkIndex_;
+        else if(operation==Operation::Claim && claimIndex_)--claimIndex_;
+        else if(operation!=Operation::List)return false;
+        inflight_.clear();++answers_;++busyRetries_;return true;
+    }
+    // Continue on another page object, whose cache does not hold this batch's
+    // page: read the list again. Only possible between two requests.
+    bool Reread() {
+        if(!Busy() || Outstanding())return false;
+        for(const auto& key:queue_)if(!done_.count(key) && !refused_.count(key) && collected_)--collected_;
+        queue_.clear();approved_.clear();checkIndex_=claimIndex_=0;pageGranted_=0;
+        if(tab_==Tab::Items)page_=0;
+        stage_=Stage::List;return true;
+    }
     // Reconcile an unresolved claim batch against a fresh server page list reply:
     // if an in-flight item is missing from its list page or a gift is already marked
     // claimed, settle it; if still present & unclaimed, clear the stuck claim so the
@@ -269,7 +289,7 @@ private:
     Stage stage_=Stage::Idle;Reason reason_=Reason::None;Tab tab_=Tab::Items;
     uint64_t session_=0,progress_=0;uint32_t answers_=0,tickAnswers_=0,unmatched_=0;
     uint32_t page_=0,completed_=0,skipped_=0,manual_=0,collected_=0,total_=0,limit_=5000,depth_=8;
-    uint32_t rounds_=0,pageGranted_=0;uint16_t error_=0;
+    uint32_t rounds_=0,pageGranted_=0,busyRetries_=0;uint16_t error_=0;
     std::vector<Key> queue_,approved_;size_t checkIndex_=0,claimIndex_=0;
     std::deque<InFlightRequest> inflight_;
     std::set<Key> done_,refused_;

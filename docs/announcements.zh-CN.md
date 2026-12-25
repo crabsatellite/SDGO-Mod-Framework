@@ -39,4 +39,4 @@
 ## 技术细节
 
 - **配置文件与持久化**：共享配置存放在 Mod 目录的 `rules.json`、`runtime.ini`、`news-settings.json`、`news.ini` 和手工公告 `pages/` 下，框架更新自动保留；本地展示计数与下载缓存位于 `sdgo/local-state`，不打包进 `SDGO-announcements.zip`。
-- **原生实现边界**：登录位置在原版公告抽屉内嵌 Windows ATL/WebBrowser 控件（正文经 HTML 转义）；游戏内位置写入原生左侧 GM 文字渲染队列，同时保留服务端即时 GM 广播链路。符号校验不匹配的客户端不会启用本 Mod；写入接口使用修订号防并发覆盖。
+- **原生实现边界**：登录位置在原版公告抽屉内嵌 Windows ATL/WebBrowser 控件（正文经 HTML 转义），网页按公告区域的实际大小缩放，在高分辨率下保持版面比例；游戏内位置写入原生左侧 GM 文字渲染队列，同时保留服务端即时 GM 广播链路。符号校验不匹配的客户端不会启用本 Mod；写入接口使用修订号防并发覆盖。

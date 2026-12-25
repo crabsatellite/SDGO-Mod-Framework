@@ -890,25 +890,22 @@ bool ResultsPanelUi::Show(const UiBindings& ui, const DrawReply& reply, std::uin
         ui.SetControlText(details_[i], sub, RankDisplayColor(item.rank, item.delivery_kind), 2);
     }
     repeat_count_ = repeat_count;
-    ready_ = false;
+    repeat_ = Repeat::available;
     ApplyState(true);
-    SetBusy(false);
+    SetRepeat(repeat_);
     return true;
 }
 
-void ResultsPanelUi::SetReady(bool ready) {
-    if (!visible_ || !repeat_count_ || ready_ == ready) return;
-    ready_ = ready;
-    ui_->SetControlText(again_btn_, ready ? L"再抽" + std::to_wstring(repeat_count_) + L"次" : L"同步中...");
-    ui_->SetControlState(again_btn_, true, ready);
-}
-
-void ResultsPanelUi::SetBusy(bool busy) noexcept {
+void ResultsPanelUi::SetRepeat(Repeat state) noexcept {
     if (!ui_ || !visible_) return;
-    ready_ = false;
-    ui_->SetControlText(again_btn_, busy ? L"抽取中..." : L"同步中...");
-    ui_->SetControlState(again_btn_, repeat_count_ != 0, false);
-    ui_->SetControlState(close_btn_, true, !busy);
+    repeat_ = state;
+    if (repeat_count_) {
+        ui_->SetControlText(again_btn_, state == Repeat::drawing ? std::wstring(L"抽取中...")
+            : state == Repeat::queued ? std::wstring(L"即将抽取...")
+                                      : L"再抽" + std::to_wstring(repeat_count_) + L"次");
+    }
+    ui_->SetControlState(again_btn_, repeat_count_ != 0, state == Repeat::available);
+    ui_->SetControlState(close_btn_, true, state != Repeat::drawing);
 }
 
 void ResultsPanelUi::SetStatusBanner(std::wstring_view text) noexcept {
@@ -939,7 +936,7 @@ void ResultsPanelUi::Detach() noexcept {
     close_btn_ = nullptr;
     visible_ = false;
     count_ = repeat_count_ = 0;
-    ready_ = false;
+    repeat_ = Repeat::available;
 }
 
 bool ResultsPanelUi::Visible() const noexcept {
@@ -998,7 +995,7 @@ void ResultsPanelUi::ApplyState(bool visible) noexcept {
         ui_->SetControlState(names_second_[i], shown, false);
         ui_->SetControlState(details_[i], shown, false);
     }
-    const auto repState = ComputeRepeatButtonControlState(visible, repeat_count_ != 0, !ready_);
+    const auto repState = ComputeRepeatButtonControlState(visible, repeat_count_ != 0, repeat_ != Repeat::available);
     ui_->SetControlState(again_btn_, repState.visible, repState.enabled);
     ui_->SetControlState(close_btn_, visible, visible);
 }

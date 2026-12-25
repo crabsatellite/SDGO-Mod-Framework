@@ -558,7 +558,7 @@ class PublicTextTests(unittest.TestCase):
                     "api-docs.deepseek.com/", "api.deepseek.com", "space.bilibili.com/564285",
                     "space.bilibili.com/6664566", "space.bilibili.com/17327084",
                     "github.com/xinntao/Real-ESRGAN", "github.com/sixthsurge/photon",
-                    "github.com/IrisShaders/Iris")
+                    "github.com/IrisShaders/Iris", "github.com/CreativeMD/AmbientSounds")
     PRIVATE = re.compile(r"update\.bat|install\.bat|朋友服|friend[- ]servers?\b|"
                          r"\b[A-Za-z]:\\(?:Dev|Users)\\|\]\((?:\.\./)*skills/", re.I)
 

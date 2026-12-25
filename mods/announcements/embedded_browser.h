@@ -29,6 +29,22 @@ struct Job {
 };
 inline HWND window=nullptr;
 inline void* wrapper=nullptr;
+inline int zoom=0;
+
+// The login page is laid out on a fixed 1024x768 grid and stretched to the
+// client area. This child window is not drawn by the game, so it follows the
+// same stretch itself.
+constexpr int kPageWidth=1024,kPageHeight=768;
+struct Placement { int x=0,y=0,width=0,height=0,zoom=100; };
+inline Placement Place(int x,int y,int width,int height,int clientWidth,int clientHeight) {
+    if(clientWidth<=0 || clientHeight<=0)return {x,y,width,height,100};
+    const auto across=[&](int value){return MulDiv(value,clientWidth,kPageWidth);};
+    const auto down=[&](int value){return MulDiv(value,clientHeight,kPageHeight);};
+    const int horizontal=across(100),vertical=down(100);
+    const int scale=horizontal<vertical?horizontal:vertical;
+    return {across(x),down(y),across(x+width)-across(x),down(y+height)-down(y),
+        scale<10?10:scale>1000?1000:scale};
+}
 
 inline DWORD WINAPI Thread(void* argument) {
     std::unique_ptr<std::shared_ptr<Job>> incoming(static_cast<std::shared_ptr<Job>*>(argument));
@@ -91,11 +107,7 @@ inline HRESULT Create(void* native) {
     job->y=static_cast<int>(*reinterpret_cast<float*>(words+7));
     job->width=static_cast<int>(words[5]);job->height=static_cast<int>(words[4]);
     if(job->width<=0 || job->height<=0){
-        RECT bounds{};GetClientRect(job->parent,&bounds);
         job->x=5;job->y=203;job->width=340;job->height=390;
-        if(job->width>bounds.right-10)job->width=bounds.right-10;
-        if(job->height>bounds.bottom-job->y-10)job->height=bounds.bottom-job->y-10;
-        if(job->width<100 || job->height<80)return E_INVALIDARG;
         words[4]=static_cast<uint32_t>(job->height);words[5]=static_cast<uint32_t>(job->width);
         *reinterpret_cast<float*>(words+6)=static_cast<float>(job->x);
         *reinterpret_cast<float*>(words+7)=static_cast<float>(job->y);
@@ -120,11 +132,35 @@ inline HRESULT Create(void* native) {
     const HRESULT result=stream?CoGetInterfaceAndReleaseStream(stream,__uuidof(IWebBrowser2),reinterpret_cast<void**>(&browser)):E_NOINTERFACE;
     if(FAILED(result)){InterlockedExchange(&job->abandoned,1);PostMessageW(job->window,WM_CLOSE,0,0);return result;}
     words[1]=reinterpret_cast<uint32_t>(job->window);words[2]=reinterpret_cast<uint32_t>(browser);
-    window=job->window;wrapper=native;return S_OK;
+    window=job->window;wrapper=native;zoom=0;return S_OK;
 }
 inline void Visible(void* native,bool shown) {
     if(native==wrapper && IsWindow(window))ShowWindow(window,shown?SW_SHOWNOACTIVATE:SW_HIDE);
 }
+// Keep the page on its place after every size change. The browser thread owns
+// the window, therefore the move must never wait for it.
+inline void Follow(void* native) {
+    if(native!=wrapper || !IsWindow(window))return;
+    const auto* words=static_cast<const uint32_t*>(native);
+    const HWND parent=reinterpret_cast<HWND>(words[0]);
+    RECT client{},current{};
+    if(IsIconic(parent) || !GetClientRect(parent,&client) || !GetWindowRect(window,&current))return;
+    const auto wanted=Place(static_cast<int>(*reinterpret_cast<const float*>(words+6)),
+        static_cast<int>(*reinterpret_cast<const float*>(words+7)),static_cast<int>(words[5]),static_cast<int>(words[4]),
+        client.right,client.bottom);
+    MapWindowPoints(nullptr,parent,reinterpret_cast<POINT*>(&current),2);
+    if(current.left!=wanted.x || current.top!=wanted.y ||
+       current.right-current.left!=wanted.width || current.bottom-current.top!=wanted.height)
+        SetWindowPos(window,nullptr,wanted.x,wanted.y,wanted.width,wanted.height,
+            SWP_NOACTIVATE|SWP_NOZORDER|SWP_ASYNCWINDOWPOS);
+    auto* browser=reinterpret_cast<IWebBrowser2*>(words[2]);
+    READYSTATE state=READYSTATE_UNINITIALIZED;
+    if(zoom==wanted.zoom || !browser || FAILED(browser->get_ReadyState(&state)) || state!=READYSTATE_COMPLETE)return;
+    VARIANT percent{};percent.vt=VT_I4;percent.lVal=wanted.zoom;
+    if(SUCCEEDED(browser->ExecWB(OLECMDID_OPTICAL_ZOOM,OLECMDEXECOPT_DONTPROMPTUSER,&percent,nullptr)))zoom=wanted.zoom;
+}
+// A new document starts at its original size again.
+inline void Navigated(void* native) { if(native==wrapper)zoom=0; }
 inline void Close() {
     HWND owned=window;window=nullptr;wrapper=nullptr;
     if(IsWindow(owned)){ShowWindow(owned,SW_HIDE);PostMessageW(owned,WM_CLOSE,0,0);}

@@ -88,11 +88,11 @@
 | 功能 | 简介 |
 |---|---|
 | [FPS 上限](docs/fps-limit.zh-CN.md) <!-- catalog: `fps_limit` --> | 提高渲染帧率上限，保留原生游戏速度 |
-| [原生无边框显示](docs/native-display.zh-CN.md) <!-- catalog: `native_display` --> | 按显示器适配无边框窗口、铺满菜单、宽屏战斗和胜利演出、昼夜光影、场景投影、逐图天空、天气、水面与环境音效、可选 2×/4× 离屏 MSAA 抗锯齿、独立 HUD 缩放与自定义本地界面贴图 |
+| [原生无边框显示](docs/native-display.zh-CN.md) <!-- catalog: `native_display` --> | 按显示器适配无边框窗口、游戏内切换分辨率与窗口模式、铺满菜单、宽屏战斗和胜利演出、昼夜光影、场景投影、逐图天空、天气、水面与环境音效、可选 2×/4× 离屏 MSAA 抗锯齿、独立 HUD 缩放与自定义本地界面贴图 |
 | [战斗飘血真实伤害数值](docs/damage-numbers.zh-CN.md) <!-- catalog: `damage_numbers` --> | 在战斗中实时读取机体真实血量扣除并弹出上浮飘血伤害数值（高额金字突出，可选自伤、友军受击与回血显示） |
 | [战斗三维运动残影特效](docs/motion-echo.zh-CN.md) <!-- catalog: `motion_echo` --> | 在 Trans-Am、MEPE、超级模式、光之翼与仅己方可见隐身状态下抓取即时 3D 动作网格与矩阵绘制渐变运动残影 |
 | [机库管理](docs/hangar-manager.zh-CN.md) <!-- catalog: `hangar_manager` --> | 整理机库、预览并兑换重复机体（支持导入机体，同步进度与缺页补查），并在服主面板批量清理重复／已有机体设计图返还 GB |
-| [保管库一键领取](docs/storage-claim.zh-CN.md) <!-- catalog: `storage_claim` --> | 在保管库页内确认一次，按顺序领取当前页签全部分页的物品或礼物 |
+| [保管库一键领取](docs/storage-claim.zh-CN.md) <!-- catalog: `storage_claim` --> | 在保管库页内确认一次，按顺序领取当前页签全部分页的物品或礼物，关窗后在后台继续 |
 | [自动机库容量](docs/hangar-capacity.zh-CN.md) <!-- catalog: `hangar_capacity` --> | 按账号持有数量与预留空位自动将机库从 `1200` 扩充至最高 `6000` 格，并支持超 1200 分页与换槽（WorldServer） |
 | [商城汉化与中文检索](docs/shop-localization.zh-CN.md) <!-- catalog: `shop_localization` --> | 汉化名称、说明和预览，支持中文组合检索（商城搜索跳过聊天屏蔽字并在提交后保留关键词）；Manager 可检查词典与内容文本异常 |
 | [原版贴纸名称汉化](docs/sticker-localization.zh-CN.md) <!-- catalog: `sticker_localization` --> | 独立开关汉化原版贴纸名称及全部精确商城分类，保留自定义名称和未知条目 |

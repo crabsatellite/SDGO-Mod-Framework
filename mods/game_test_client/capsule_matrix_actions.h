@@ -1042,9 +1042,9 @@ private:
                 swprintf_s(key, L"ModTenUnit%u", i);
                 if (Drawn(FindControl(machineRoot, key, 1)) != (i < snap.last_count)) return kResultControlMismatch;
             }
-            if (config_.repeat && !repeated_ &&
-                (!Usable(FindControl(machineRoot, L"ModTenResAgainBtn", 4)) || QueryGiftExtensionState() != 1))
-                return kMultipullWaitingResults;
+            // Rewards may still be arriving. The button must stay steady meanwhile.
+            if (config_.repeat && !repeated_ && !Usable(FindControl(machineRoot, L"ModTenResAgainBtn", 4)))
+                return kResultControlMismatch;
             if (!resultPainted_ || repeated_) {
                 const Result frame = CaptureStep(repeated_ ? L"repeat" : L"results", kMultipullWaitingResults);
                 if (frame != kComplete) return frame;
@@ -1080,6 +1080,11 @@ private:
                 } else {
                     machineCallback_(machine, kButtonEvent, static_cast<uint8_t*>(again) + kControlName, again);
                 }
+                if (context) context->Observe(QueryGiftExtensionState() == 1
+                    ? "multipull repeated while the connection was free"
+                    : "multipull repeated while the connection was still busy");
+                // An impatient second click must never buy another batch.
+                machineCallback_(machine, kButtonEvent, static_cast<uint8_t*>(again) + kControlName, again);
                 repeated_ = true;
                 multipullBaselineSeq_ = snap.draw_sequence;
                 return kMultipullWaitingResults;

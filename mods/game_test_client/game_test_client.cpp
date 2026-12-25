@@ -227,6 +227,7 @@ void ObserveOptionalDialogue(const SdgoGameTestContextV1* context,bool finish=fa
 #include "onboarding_gate.h"
 #include "friend_session.h"
 #include "friend_heal_probe.h"
+#include "pointer_script.h"
 #include "fps_test_actions.h"
 
 #include "sdgo/oc_custom_client_observer.h"
@@ -2082,6 +2083,14 @@ ShopPointerInput displayPointer;
 bool verifyDisplayPointer = false;
 bool verifyCapsulePointer = false;
 bool displayPointerBound = false;
+
+PointerScript reviewScript;
+int ReviewScript(const SdgoGameTestContextV1* context) {
+    if (!GetEnvironmentVariableW(L"SDGO_GAME_TEST_POINTER_SCRIPT", nullptr, 0)) return SDGO_GAME_TEST_PASS;
+    if (!displayPointerBound) displayPointerBound = displayPointer.Install(sdgo_test::api, sdgo_test::mod);
+    if (!displayPointerBound) context->Assert(0, "the isolated raw pointer adapter can bind the review script");
+    return displayPointerBound ? reviewScript.Poll(context, displayPointer) : SDGO_GAME_TEST_FAIL;
+}
 
 int CapsuleTargetFrames(const SdgoGameTestContextV1* context, unsigned& phase) {
     const auto capture=[&](const wchar_t* name) {
@@ -4165,7 +4174,8 @@ bool BindOperatorSession(
 
 const SdgoGameTestCaseV1 pageCases[]={
     {"pages.hangar.read",120000,&ReadHangarPage},
-    {"pages.hangar.preview",60000,&PreviewHangarPage},
+    // The item preview reads one unit detail every 150 ms or more; a hangar holds up to 1200.
+    {"pages.hangar.preview",300000,&PreviewHangarPage},
     {"pages.hangar.cancel",60000,&CancelHangarPage},
     {"catalog.operator",60000,&ReadOperatorCatalog},
     {"catalog.ai",60000,&ReadAiCatalog},
@@ -7275,6 +7285,9 @@ int __cdecl FpsCap(const SdgoGameTestContextV1* context) {
         graphics.successful_present_min_gap_ticks,graphics.successful_present_max_gap_ticks);
 }
 int __cdecl FpsCadence(const SdgoGameTestContextV1* context) {
+    // A review recording can visit the finished login page first.
+    const int script=ReviewScript(context);
+    if(script!=SDGO_GAME_TEST_PASS)return script;
     const auto graphics=quietGraphics.State();
     return fpsActions.Cadence(context,graphics.successful_presents,graphics.present_qpc_frequency,
         graphics.successful_present_min_gap_ticks,graphics.successful_present_max_gap_ticks);
@@ -7353,6 +7366,8 @@ int __cdecl ObserveThenCapture(const SdgoGameTestContextV1* context) {
         nativeComplete=true;
     }
     if (verifyDisplayPointer && current == "flow.onboarding") {
+        const int script = ReviewScript(context);
+        if (script != SDGO_GAME_TEST_PASS) return script;
         const int result = ProbeDisplayPointer(context);
         if (result != SDGO_GAME_TEST_PASS) return result;
         if (!captureNativeFrames) return SDGO_GAME_TEST_PASS;

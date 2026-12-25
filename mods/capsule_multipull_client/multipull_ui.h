@@ -174,9 +174,11 @@ private:
 class ResultsPanelUi {
 public:
     bool Show(const UiBindings& ui, const DrawReply& reply, std::uint8_t repeat_count);
-    void SetBusy(bool busy) noexcept;
-    void SetReady(bool ready);
-    std::uint8_t RepeatCount() const noexcept { return ready_ ? repeat_count_ : 0; }
+    // The repeat button keeps one steady look while rewards arrive in the
+    // background. Only the player's own action changes it.
+    enum class Repeat : std::uint8_t { available, queued, drawing, unavailable };
+    void SetRepeat(Repeat state) noexcept;
+    std::uint8_t RepeatCount() const noexcept { return repeat_ == Repeat::available ? repeat_count_ : 0; }
     void SetStatusBanner(std::wstring_view text) noexcept;
     void Hide() noexcept;
     void Detach() noexcept;
@@ -206,7 +208,7 @@ private:
     std::size_t hidden_count_ = 0;
     bool visible_ = false;
     std::uint8_t count_ = 0, repeat_count_ = 0;
-    bool ready_ = false;
+    Repeat repeat_ = Repeat::available;
 };
 
 struct RepeatButtonControlState {

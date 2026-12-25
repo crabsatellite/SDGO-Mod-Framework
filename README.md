@@ -89,11 +89,11 @@ Everyday frame-rate, display, hangar and claim controls.
 | Feature | Overview |
 |---|---|
 | [FPS cap](docs/fps-limit.md) <!-- catalog: `fps_limit` --> | Raise the rendering ceiling while keeping native gameplay speed |
-| [Native borderless display](docs/native-display.md) <!-- catalog: `native_display` --> | Monitor-sized menus, widescreen battles and results, world shadows, per-map sky, weather, water and ambient sound, optional 2×/4× offscreen MSAA, independent HUD sizing, and custom local UI artwork |
+| [Native borderless display](docs/native-display.md) <!-- catalog: `native_display` --> | Monitor-sized menus, in-game resolution and window mode choices, widescreen battles and results, world shadows, per-map sky, weather, water and ambient sound, optional 2×/4× offscreen MSAA, independent HUD sizing, and custom local UI artwork |
 | [Floating damage numbers](docs/damage-numbers.md) <!-- catalog: `damage_numbers` --> | Display floating real HP damage numbers (normal, heavy gold crit, optional self/ally/heal) above units in battle using the native digit atlas |
 | [3D motion afterimages](docs/motion-echo.md) <!-- catalog: `motion_echo` --> | Render live 3D pose-captured afterimages during Trans-Am, MEPE, Hyper Mode, Wings of Light, and local-only stealth states |
 | [Hangar manager](docs/hangar-manager.md) <!-- catalog: `hangar_manager` --> | Sort and exchange duplicate units (including imported units), track refresh progress with slow-connection recovery, and batch-clean duplicate or owned-unit blueprints for GB in the owner panel |
-| [Storage claim all](docs/storage-claim.md) <!-- catalog: `storage_claim` --> | Claim every item or gift across all pages in the current Storage tab with one confirmation |
+| [Storage claim all](docs/storage-claim.md) <!-- catalog: `storage_claim` --> | Claim every item or gift across all pages in the current Storage tab with one confirmation, continuing after the window closes |
 | [Automatic hangar capacity](docs/hangar-capacity.md) <!-- catalog: `hangar_capacity` --> | Dynamically expand hangars from `1200` up to `6000` slots with headroom and cross-1200 paging (WorldServer) |
 | [Chinese shop localization and search](docs/shop-localization.md) <!-- catalog: `shop_localization` --> | Translate names, descriptions and previews with Chinese search (bypassing the chat profanity filter on shop search and retaining submitted keywords); diagnose dictionary and content-text problems in Manager |
 | [Chinese sticker names](docs/sticker-localization.md) <!-- catalog: `sticker_localization` --> | Independent localization of stock sticker names and all exact stock shop labels; authored and unknown names stay unchanged |

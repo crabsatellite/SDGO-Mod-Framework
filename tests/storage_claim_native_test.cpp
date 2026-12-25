@@ -12,6 +12,7 @@ std::array<uint8_t,0x80> connection{};
 std::array<uint8_t,0x500> app{};
 std::vector<Entry> rewards;std::deque<std::vector<uint8_t>> pending;
 std::vector<uint8_t> rows;uint32_t total=0;int sends=0,grants=0,nativeChecks=0,nativeErrors=0,manual=0;
+std::vector<std::vector<uint8_t>> sent;          // everything that reached the wire, in order
 int appCalls=0;size_t maxPending=0;
 bool rejected=false,selection=false,claimRefused=false,newestFirst=false;
 bool nativeBusy=false,busyAfterGrant=false;
@@ -22,9 +23,28 @@ uint8_t* __cdecl App(){++appCalls;return app.data();}
 void __fastcall FakeInit(void*,void*){}
 uint8_t __fastcall Busy(void*,void*){return nativeBusy?1u:0u;}
 int __fastcall Send(void*,void*,int socket,const uint8_t* data,int size,int flags) {
-    assert(socket==7 && !flags);pending.emplace_back(data,data+size);++sends;maxPending=std::max(maxPending,pending.size());return 1;
+    assert((socket==7 || socket==8) && !flags);sent.emplace_back(data,data+size);
+    const auto op=Get<uint16_t>(data,0);
+    if(op!=0x9A1 && op!=0x9A2 && op!=0x6CB && op!=0x906 && op!=0x9CC && op!=0x630)return 1;
+    pending.emplace_back(data,data+size);++sends;maxPending=std::max(maxPending,pending.size());return 1;
 }
-uint32_t __fastcall Event(void*,void*,void*,uint32_t,uintptr_t,void*){++manual;return 0;}
+int tabEvents=0,closes=0,released=0,refusals=0;
+void* manager=reinterpret_cast<void*>(0x4400);
+uint32_t __fastcall Event(void*,void*,void* self,uint32_t event,uintptr_t,void* control) {
+    ++manual;
+    if(event==0x101 && control==Get<void*>(self,0xA0))++closes;
+    if(event==0x301){++tabEvents;Put(self,0x15C,control==Get<void*>(self,0xB8)?1:0);}
+    return 0;
+}
+uint32_t __fastcall StockMessage(void*,void*,void* message){return Get<uint16_t>(message,4)==2?0u:1u;}
+void __fastcall StockDestroy(void*,void*){}
+void __fastcall StockRelease(void* self,void*,void* target){assert(self==manager);++released;Destroy(target,nullptr);}
+// Closing the stock window: its manager asks whether the service may go.
+bool CloseWindow() {
+    std::array<uint8_t,0x40> message{};Put<uint16_t>(message.data(),4,2);
+    if(Message(g_service,nullptr,message.data()))return false;
+    Destroy(g_service,nullptr);return true;
+}
 uint32_t __fastcall Original(void* self,void*,uintptr_t,uintptr_t,uintptr_t,uint32_t opcode,const uint8_t* data) {
     if(opcode==0x7BD || opcode==0x7BE || opcode==0x7E8 || opcode==0xA23)
         originalReplySequences.push_back(g_testObserver.replySequence);
@@ -48,8 +68,12 @@ void Setup(Tab tab=Tab::Items,uint64_t count=12) {
     rejected=selection=claimRefused=newestFirst=nativeBusy=busyAfterGrant=false;g_retiredChecks.clear();originalReplySequences.clear();
     app={};connection={};Put(app.data(),0x4A0,uint32_t{6});Put(app.data(),0x4A4,reinterpret_cast<void*>(1));
     Put(connection.data(),0x14,7);Put(service.data(),0x15C,static_cast<int>(tab));Put(service.data(),0x168,total);
-    g_session=&Session;g_app=&App;g_busy=reinterpret_cast<NativeBusy>(&Busy);g_send=reinterpret_cast<NativeSend>(&Send);
+    g_session=&Session;g_app=&App;g_busy=reinterpret_cast<NativeBusy>(&Busy);g_send=reinterpret_cast<NativeSend>(&Send);g_transport=g_send;
     g_event=reinterpret_cast<NativeUI>(&Event);g_packet=reinterpret_cast<NativePacket>(&Original);
+    g_background=g_native=false;g_leaving=g_closing=nullptr;g_held=HeldRequests{};g_restUntil=0;g_answered=nullptr;
+    g_message=reinterpret_cast<NativeMessage>(&StockMessage);g_destroy=reinterpret_cast<NativeInit>(&StockDestroy);
+    g_release=reinterpret_cast<NativeRelease>(&StockRelease);g_manager=&manager;
+    tabEvents=closes=released=refusals=0;sent.clear();
     api.Log=&Log;g_api=&api;g_mod=nullptr;g_batch=Batch{};g_owner=nullptr;g_service=service.data();g_thread=GetCurrentThreadId();g_pumping=g_armed=false;g_observedSession=0;g_settleMs=0;g_settleUntil=0;
     assert(g_ui.Attach(service.data(),Bind()));
 }
@@ -73,6 +97,8 @@ void Deliver() {
             command=tab==Tab::Items?0x4E7:0x722;
             if(selection)reply[0x32]=1;
             if(rejected){command=tab==Tab::Items?0x5D9:0x814;Put<uint16_t>(reply.data(),6,900);}
+        }else if(refusals) {
+            --refusals;command=tab==Tab::Items?0x8DA:0x53E;Put<uint16_t>(reply.data(),6,2110);
         }else if(claimRefused) {
             command=tab==Tab::Items?0x8DA:0x53E;Put<uint16_t>(reply.data(),6,2209);
         }else {
@@ -81,7 +107,9 @@ void Deliver() {
             if(tab==Tab::Items)rewards.erase(i);else{i->claimed=true;Put(reply.data(),6,static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(key.id))));}
         }
     }
-    Receive(service.data(),nullptr,0,0,0,command,reply.data());
+    // The host hands each packet to every registered page, oldest first.
+    void* pages[]={g_leaving,g_service};
+    for(auto* page:pages)if(page)Receive(page,nullptr,0,0,0,command,reply.data());
 }
 template<class P>void DeliverUntil(P done){for(int n=0;n<1000 && !done();++n){Step();assert(!pending.empty());Deliver();}assert(done());}
 void Run(){for(int n=0;n<1000 && (g_batch.Busy() || g_batch.Outstanding());++n){Step();if(!pending.empty())Deliver();}assert(!g_batch.Busy() && pending.empty());}
@@ -161,6 +189,72 @@ int main() {
     // Hidden page while preflights are out: stop, absorb, no claim.
     fixture::Setup();Start();DeliverUntil([]{return g_batch.Waiting(Operation::Check);});storage_fixture::Put<uint8_t>(dialog.data(),0x162,0);Step();
     while(!pending.empty())Deliver();Step();assert(grants==0 && pending.empty() && !g_batch.Busy());
+    // Closing the window keeps the batch: the page is hidden, everything is
+    // claimed behind other pages, then the page is released the native way.
+    for(const auto tab:{Tab::Items,Tab::Gifts}) {
+        fixture::Setup(tab);Start();DeliverUntil([]{return g_batch.Waiting(Operation::Claim);});
+        assert(!CloseWindow() && g_background && g_batch.Busy() && !g_ui.Visible());
+        for(size_t flag:{0x28u,0x29u,0x2Bu,0x2Du})assert(storage_fixture::Get<uint8_t>(service.data(),flag)==1);
+        assert(!CloseWindow()); // asked again: still busy
+        storage_fixture::Put(service.data(),0x15C,static_cast<int>(tab));
+        Run();assert(grants==12 && g_batch.completed()==12 && maxPending==1 && !released);
+        PumpUnsafe(true);assert(released==1 && !g_service && !g_background);
+        Step();PumpUnsafe(true); // nothing left to touch
+        // Reopened later: the result is still on the button and the page is usable.
+        storage_fixture::Setup();g_init=reinterpret_cast<NativeInit>(&fixture::FakeInit);Init(service.data(),nullptr);
+        KillTimer(nullptr,g_timer);g_timer=0;Step();
+        assert(children.at(L"ModStorageClaimAll")->caption==L"已领取 12 项" && !g_batch.Outstanding());
+    }
+    // A window closed without a batch is deleted at once and leaves no pointer behind.
+    fixture::Setup();assert(CloseWindow() && !g_service && !g_batch.Busy());PumpUnsafe(true);
+    // Close clicked while the page reloads: delivered as soon as the page accepts it.
+    fixture::Setup();Start();{
+        auto* close=Pointer(L"CloseBtn1");UIEvent(nullptr,nullptr,service.data(),0x101,1,close);
+        assert(g_closing==close && !closes && g_batch.Busy());PumpUnsafe(true);assert(!closes);
+        Deliver();PumpUnsafe(true);assert(closes==1 && !g_closing && g_batch.Busy());Run();assert(grants==12);
+    }
+    // A request made on another page waits for the claim's answer, goes out
+    // first, and the batch stays quiet for a moment. The game's own follow-ups
+    // of a grant are never held.
+    fixture::Setup();Start();DeliverUntil([]{return g_batch.Waiting(Operation::Check);});assert(!CloseWindow());{
+        const std::array<uint8_t,8> shop{0x34,0x12,0,0,0,0,7,7};const auto before=sent.size();
+        assert(SendPacket(connection.data(),nullptr,7,shop.data(),8,0)==1 && sent.size()==before);
+        // Another connection, such as a battle server, never waits for a claim.
+        SendPacket(connection.data(),nullptr,8,shop.data(),8,0);assert(sent.size()==before+1);sent.pop_back();
+        Deliver();assert(sent.size()==before+1 && sent.back()==std::vector<uint8_t>(shop.begin(),shop.end()));
+        Step();assert(pending.empty());                     // yielding
+        Sleep(static_cast<DWORD>(HeldRequests::kYieldMs)+30);Step();assert(pending.size()==1);
+        g_native=true;const auto follow=sent.size();SendPacket(connection.data(),nullptr,7,shop.data(),8,0);g_native=false;
+        assert(sent.size()==follow+1);Run();assert(grants==12);
+    }
+    // No answer at all: the player's request leaves after the longest hold.
+    fixture::Setup();Start();assert(!CloseWindow());{
+        const std::array<uint8_t,8> shop{0x34,0x12,0,0,0,0,7,7};const auto before=sent.size();
+        SendPacket(connection.data(),nullptr,7,shop.data(),8,0);Step();assert(sent.size()==before);
+        Sleep(static_cast<DWORD>(HeldRequests::kMaxHoldMs)+30);Step();assert(sent.size()==before+1);
+    }
+    // Reopening during the batch: the hidden page takes its last answer alone,
+    // then the open page continues, on the batch's own tab.
+    for(const auto tab:{Tab::Items,Tab::Gifts}) {
+        fixture::Setup(tab);Start();DeliverUntil([]{return g_batch.completed()==2 && g_batch.Waiting(Operation::Claim);});
+        assert(!CloseWindow());
+        static std::array<uint8_t,0x400> old;old=service;g_service=g_owner=old.data();
+        storage_fixture::Setup();
+        Init(service.data(),nullptr);KillTimer(nullptr,g_timer);g_timer=0;
+        assert(g_leaving==old.data() && g_batch.Busy());
+        const int before=grants;Deliver();
+        assert(grants==before+1 && g_batch.completed()==3);  // one grant, not one per page
+        PumpUnsafe();assert(g_leaving && !released);           // never from inside a packet
+        PumpUnsafe(true);assert(!g_leaving && released==1 && g_owner==service.data());
+        assert(CurrentTab()==tab && tabEvents==(tab==Tab::Gifts?1:0));
+        Run();assert(g_batch.phase()==Phase::Complete && g_batch.completed()==12 && g_batch.collected()==12 && grants==12);
+    }
+    // Another request of the account was in progress: the same reward is asked again.
+    fixture::Setup();refusals=3;Start();Run();
+    assert(g_batch.phase()==Phase::Complete && grants==12 && !g_batch.skipped() && !nativeErrors);
+    // The game deletes the hidden page itself (leaving the lobby): nothing is sent any more.
+    fixture::Setup();Start();DeliverUntil([]{return g_batch.Waiting(Operation::Claim);});assert(!CloseWindow());
+    Destroy(service.data(),nullptr);{const auto after=sends;PumpUnsafe(true);assert(sends==after && !g_batch.Busy() && !g_service);}
     // A claim without an answer is Unknown; the button stays inert until late grants arrive,
     // while native tab/manual events remain unblocked and a fresh native list reconciles Unknown.
     fixture::Setup();Start();DeliverUntil([]{return g_batch.Waiting(Operation::Claim);});const auto unanswered=pending.size();

@@ -8,6 +8,7 @@
 #include <string>
 
 #include "multipull_ui.h"
+#include "repeat_draw.h"
 #include "sdgo/capsule_multipull_protocol.h"
 #include "sdgo/friend_unit_gift_protocol.h"
 #include "sdgo/sdgo_api.h"
@@ -77,6 +78,7 @@ std::uint8_t g_last_draw_count = static_cast<std::uint8_t>(kMaxPullCount);
 
 BuyDialogUi g_buy_ui{};
 ResultsPanelUi g_results_ui{};
+RepeatDraw g_repeat{};
 SdgoCapsuleMultipullSnapshotV1 g_snapshot{};
 bool g_observer_enabled = false;
 
@@ -307,6 +309,11 @@ void __cdecl OnCapabilityReply(
     UpdateObserverSnapshot();
 }
 
+void StopRepeating() {
+    g_results_ui.SetRepeat(ResultsPanelUi::Repeat::unavailable);
+    g_results_ui.SetStatusBanner(L"抽取已结算，请关闭并重新登录核对机库");
+}
+
 void ShowPurchaseError(std::wstring_view message) {
     if (!g_buy_ui.ValidLive()) return;
     const auto& target = g_buy_ui.target();
@@ -333,7 +340,7 @@ void __cdecl OnDrawReply(
             ShowPurchaseError(L"回执未到，请先核对奖励");
         }
         if (g_results_ui.Visible()) {
-            g_results_ui.SetBusy(false);
+            g_results_ui.SetRepeat(ResultsPanelUi::Repeat::available);
             g_results_ui.SetStatusBanner(L"回执未到，请先核对奖励");
         }
         UpdateObserverSnapshot();
@@ -354,7 +361,7 @@ void __cdecl OnDrawReply(
         ++g_snapshot.draw_sequence;
         if (g_buy_ui.ValidLive()) ShowPurchaseError(L"回执校验失败");
         if (g_results_ui.Visible()) {
-            g_results_ui.SetBusy(false);
+            g_results_ui.SetRepeat(ResultsPanelUi::Repeat::available);
             g_results_ui.SetStatusBanner(L"回执校验失败");
         }
         UpdateObserverSnapshot();
@@ -378,7 +385,7 @@ void __cdecl OnDrawReply(
             static_cast<unsigned>(reply.result_code), reply.machine_id);
         if (g_buy_ui.ValidLive()) ShowPurchaseError(msg);
         if (g_results_ui.Visible()) {
-            g_results_ui.SetBusy(false);
+            g_results_ui.SetRepeat(ResultsPanelUi::Repeat::available);
             g_results_ui.SetStatusBanner(msg);
         }
         UpdateObserverSnapshot();
@@ -410,8 +417,8 @@ void __cdecl OnDrawReply(
     if (!shown) {
         Log(SDGO_LOG_WARN, "multipull results panel failed to show for machine=%u", reply.machine_id);
     }
-    if (g_reward_sync_failed)
-        g_results_ui.SetStatusBanner(L"抽取已结算，请关闭并重新登录核对机库");
+    g_repeat.Cancel();
+    if (g_reward_sync_failed) StopRepeating();
     else if (!nextCount) g_results_ui.SetStatusBanner(std::wstring(BlockReason(g_last_draw_target)) + L"，无法继续连抽");
 
     Log(SDGO_LOG_INFO,
@@ -506,7 +513,7 @@ bool BeginMultipull(const ActiveDialogTarget& target, std::uint8_t count) noexce
         g_buy_ui.ApplyArmedPreview(count, WalletFor(target.currency_type), false, true);
     }
     if (g_results_ui.Visible()) {
-        g_results_ui.SetBusy(true);
+        g_results_ui.SetRepeat(ResultsPanelUi::Repeat::drawing);
         g_results_ui.SetStatusBanner(L"正在抽取中...");
     }
     UpdateObserverSnapshot();
@@ -659,28 +666,6 @@ std::uint32_t __stdcall OrdinaryBuyActionHook(
     return HandleBuyDialogEvent(dialog, event, name_ptr, control, false, g_original_ordinary_buy);
 }
 
-std::uint32_t __stdcall MachineCallbackHook(
-    void* dialog, std::uint32_t event, const void* name_ptr, void* control) {
-    if ((event == 0x101u || event == 0x301u) && g_results_ui.Visible()) {
-        if (control && control == g_results_ui.close_button()) {
-            if (!g_draw_busy) g_results_ui.Hide();
-            UpdateObserverSnapshot();
-            return 0;
-        }
-        if (control && control == g_results_ui.again_button()) {
-            const auto count = g_results_ui.RepeatCount();
-            if (!count || count > OfferedCount(g_last_draw_target)) return 0;
-            if (!g_draw_busy && !BeginMultipull(g_last_draw_target, count)) {
-                g_results_ui.SetStatusBanner(L"余额或通道暂未就绪");
-            }
-            UpdateObserverSnapshot();
-            return 0;
-        }
-        return 0;
-    }
-    return g_original_machine_callback(dialog, event, name_ptr, control);
-}
-
 bool RewardsReady() {
     // Never send another paid request to recover a missing detail response.
     // Keep Close usable, even if the inventory is no longer available.
@@ -700,15 +685,59 @@ bool RewardsReady() {
     return true;
 }
 
+// Follow the previous rewards without touching the button. A waiting click
+// becomes one request once they arrived and the shared connection is free.
+void AdvanceRepeat() {
+    if (g_draw_busy || g_reward_sync_failed || !g_results_ui.Visible()) return;
+    const bool rewards = RewardsReady();
+    if (g_reward_sync_failed) {
+        g_repeat.Cancel();
+        StopRepeating();
+        return;
+    }
+    const bool ready = rewards && g_ext_state && g_ext_state() == 1 && !IsNativeCapsuleBusy(g_local_player);
+    std::uint8_t count = 0;
+    const auto step = g_repeat.Poll(ready, GetTickCount64(), &count);
+    if (step == RepeatDraw::Step::wait) return;
+    if (step == RepeatDraw::Step::send && count <= OfferedCount(g_last_draw_target) &&
+        BeginMultipull(g_last_draw_target, count)) return;
+    g_results_ui.SetRepeat(ResultsPanelUi::Repeat::available);
+    g_results_ui.SetStatusBanner(step == RepeatDraw::Step::expired ? L"连接繁忙，本次没有抽取，请稍后再试"
+                                                                   : L"余额或通道暂未就绪");
+}
+
+std::uint32_t __stdcall MachineCallbackHook(
+    void* dialog, std::uint32_t event, const void* name_ptr, void* control) {
+    if ((event == 0x101u || event == 0x301u) && g_results_ui.Visible()) {
+        if (control && control == g_results_ui.close_button()) {
+            if (!g_draw_busy) {
+                g_repeat.Cancel();
+                g_results_ui.Hide();
+            }
+            UpdateObserverSnapshot();
+            return 0;
+        }
+        if (control && control == g_results_ui.again_button()) {
+            const auto count = g_results_ui.RepeatCount();
+            if (!g_draw_busy && !g_reward_sync_failed && g_repeat.Click(count, GetTickCount64())) {
+                g_results_ui.SetStatusBanner(L"");
+                g_results_ui.SetRepeat(ResultsPanelUi::Repeat::queued);
+                AdvanceRepeat();
+            }
+            UpdateObserverSnapshot();
+            return 0;
+        }
+        return 0;
+    }
+    return g_original_machine_callback(dialog, event, name_ptr, control);
+}
+
 void __cdecl OnCarrierTick(void*) {
     ProbeCapabilityIfNeeded();
-    if (!g_draw_busy && g_results_ui.Visible() && !g_reward_sync_failed) {
-        const bool ready = RewardsReady();
-        g_results_ui.SetReady(ready && g_ext_state && g_ext_state() == 1 && !IsNativeCapsuleBusy(g_local_player));
-        if (g_reward_sync_failed)
-            g_results_ui.SetStatusBanner(L"抽取已结算，请关闭并重新登录核对机库");
-    }
+    if (g_repeat.Waiting() && !g_results_ui.Visible()) g_repeat.Cancel();
+    AdvanceRepeat();
     if (g_ext_state && g_ext_state() == 0) {
+        g_repeat.Cancel();
         g_quota_machine = g_probing_machine = 0;
         g_quota_ready = false;
         g_cap_probed = false;
