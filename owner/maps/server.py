@@ -172,6 +172,7 @@ def _validate_blocks(plan: dict) -> None:
                 raise ValueError(f'tbl_MapObjects.{field} 无效')
 
     by_map = {}
+    links = {}
     referenced = set()
     for row in placements:
         if type(row['MapID']) is not int or type(row['BlockID']) is not int or type(row['ObjectID']) is not int:
@@ -185,8 +186,10 @@ def _validate_blocks(plan: dict) -> None:
             raise ValueError('tbl_MapBlocks 含无效碰撞范围')
         if not all(bounds[index] < bounds[index + 3] for index in range(3)):
             raise ValueError('tbl_MapBlocks 的最小范围必须小于最大范围')
-        if any(type(row[name]) is not int or row[name] != 0 for name in ('Child_No_1', 'Child_No_2', 'Child_No_3')):
-            raise ValueError('导入的 tbl_MapBlocks 子物件编号必须为 0')
+        children = [row[name] for name in ('Child_No_1', 'Child_No_2', 'Child_No_3')]
+        if any(type(child) is not int or child < 0 for child in children):
+            raise ValueError('tbl_MapBlocks 的子物件编号无效')
+        links.setdefault(row['MapID'], {})[row['BlockID']] = [child for child in children if child]
         by_map.setdefault(row['MapID'], []).append(row['BlockID'])
     if referenced != object_ids:
         raise ValueError('tbl_MapObjects 含未被 tbl_MapBlocks 引用的定义')
@@ -195,6 +198,15 @@ def _validate_blocks(plan: dict) -> None:
         expected = list(range(block_protocol.FIRST_BLOCK_ID, block_protocol.FIRST_BLOCK_ID + len(block_ids)))
         if sorted(block_ids) != expected:
             raise ValueError(f'tbl_MapBlocks MapID {map_id} 的 BlockID 必须从 7001 连续编号')
+        # Destroying a block destroys what it supports; a circle would never end.
+        left = {block: set(children) for block, children in links[map_id].items()}
+        if any(len(children) != len(links[map_id][block]) or not children <= left.keys() for block, children in left.items()):
+            raise ValueError(f'tbl_MapBlocks MapID {map_id} 的子物件重复或不存在')
+        while left:
+            free = {block for block, children in left.items() if not children & left.keys()}
+            if not free:
+                raise ValueError(f'tbl_MapBlocks MapID {map_id} 的支撑关系不能循环')
+            left = {block: children for block, children in left.items() if block not in free}
         if map_id not in map_rows or map_rows[map_id]['BlockCnt'] != len(block_ids):
             raise ValueError(f'tbl_MapData MapID {map_id} 的 BlockCnt 与 tbl_MapBlocks 不一致')
     for map_id, row in map_rows.items():

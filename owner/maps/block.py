@@ -17,6 +17,10 @@ from . import mod_format
 CATALOG_KIND = 0x0E
 RECORD_BYTES = 513
 FIRST_BLOCK_ID = 7001
+# Supported blocks: terrain records name them by this base plus their number,
+# the server table by BlockID. Shipped maps use the same two bases.
+FIRST_TERRAIN_LINK = 500001
+MAX_SUPPORTS = 3
 SERVER_OBJECT_COLUMNS = (
     'ObjectID', 'ObjectName', 'HP', 'CollisionDestroy', 'ExplosionRadius',
     'ExplosionRadiusPower', 'ExplosionTime', 'TeamKill', 'Damage', 'FragmentType',
@@ -46,7 +50,7 @@ def _w(row: bytearray, offset: int, size: int, text: str, what: str) -> None:
 
 
 def build_definition(template: Template, *, identity: int, name: str, display_name: str, model: str,
-                     hp: int | None = None) -> tuple[bytes, dict]:
+                     hp: int | None = None, ruin: str | None = None) -> tuple[bytes, dict]:
     """Clone one verified native/server template and bind it to an imported model."""
     if len(template.native) != RECORD_BYTES:
         raise BlockProtocolError('原生物件模板不是 513 字节')
@@ -68,8 +72,15 @@ def build_definition(template: Template, *, identity: int, name: str, display_na
     struct.pack_into('<I', row, 0, identity)
     row[4] = 0
     _w(row, 5, 100, display_name, '原生物件显示名称')
-    for offset in (105, 169, 229):
-        _w(row, offset, 60, model, '原生物件模型路径')
+    _w(row, 105, 60, model, '原生物件模型路径')
+    if ruin is None:
+        for offset in (169, 229):
+            _w(row, offset, 60, model, '原生物件模型路径')
+    else:
+        # What stays behind, and no stock fragments of the template's own shape.
+        row[169:289] = bytes(120)
+        if ruin:
+            _w(row, 169, 60, ruin, '废墟模型路径')
     struct.pack_into('<i', row, 165, resolved_hp)
 
     server = dict(template.server)
@@ -104,20 +115,33 @@ def world_aabb(model_raw: bytes, position, rotation_y: float, scale) -> tuple[fl
     return (*lo, *hi)
 
 
-def server_placement(*, map_id: int, block_id: int, object_id: int, aabb) -> dict:
+def terrain_links(orders) -> tuple[float, float, float]:
+    """Three block numbers as the terrain record stores them: integers in the bytes of a float vector."""
+    orders = tuple(orders)
+    if len(orders) > MAX_SUPPORTS or any(type(order) is not int or not 0 <= order < 100000 for order in orders):
+        raise BlockProtocolError('支撑关系最多 3 个物件')
+    values = [FIRST_TERRAIN_LINK + order for order in orders] + [0] * (MAX_SUPPORTS - len(orders))
+    return struct.unpack('<3f', struct.pack('<3I', *values))
+
+
+def server_placement(*, map_id: int, block_id: int, object_id: int, aabb, supports=()) -> dict:
     if type(block_id) is not int or not FIRST_BLOCK_ID <= block_id <= 0x7fffffff:
         raise BlockProtocolError('地图 BlockID 无效')
     min_x, min_y, min_z, max_x, max_y, max_z = aabb
+    children = [FIRST_BLOCK_ID + order for order in supports]
+    if len(children) > MAX_SUPPORTS or block_id in children:
+        raise BlockProtocolError('支撑关系最多 3 个物件，且不能指向自身')
+    children += [0] * (MAX_SUPPORTS - len(children))
     return {
         'MapID': map_id, 'BlockID': block_id, 'ObjectID': object_id,
         'MinX': min_x, 'MinY': min_y, 'MinZ': min_z,
         'MaxX': max_x, 'MaxY': max_y, 'MaxZ': max_z,
-        'Child_No_1': 0, 'Child_No_2': 0, 'Child_No_3': 0,
+        'Child_No_1': children[0], 'Child_No_2': children[1], 'Child_No_3': children[2],
     }
 
 
 __all__ = [
     'BlockProtocolError', 'CATALOG_KIND', 'FIRST_BLOCK_ID', 'RECORD_BYTES',
     'SERVER_BLOCK_COLUMNS', 'SERVER_OBJECT_COLUMNS', 'Template',
-    'build_definition', 'server_placement', 'world_aabb',
+    'build_definition', 'server_placement', 'terrain_links', 'world_aabb',
 ]

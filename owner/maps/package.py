@@ -21,7 +21,7 @@ from typing import Any
 
 SCHEMA = 'sdgo.map-package'
 SCHEMA_VERSION = 3
-SUPPORTED_SCHEMA_VERSIONS = (1, 2, 3)
+SUPPORTED_SCHEMA_VERSIONS = (1, 2, 3, 4)
 MAX_MANIFEST_BYTES = 4 * 1024 * 1024
 MAX_FILE_BYTES = 64 * 1024 * 1024
 MAX_PACKAGE_BYTES = 512 * 1024 * 1024
@@ -100,6 +100,8 @@ class NativeBlock:
     template: int
     name: dict[str, str]
     hp: int | None = None
+    ruin: str | None = None              # v4: model left standing after destruction; '' = nothing; None = v2/v3 behaviour
+    supports: tuple[str, ...] = ()       # v4: ids of up to three blocks that fall together with this one
 
 
 @dataclass
@@ -273,6 +275,26 @@ def _collision(value: Any, what: str):
     return boxes
 
 
+def _check_supports(objects: list[MapObject]) -> None:
+    """The game destroys supported blocks one after another, so the links must exist and never form a circle."""
+    links = {obj.object_id: obj.block.supports for obj in objects if obj.block is not None}
+    done: set[str] = set()
+
+    def visit(key: str, path: tuple[str, ...]) -> None:
+        if key in path:
+            _fail('block.supports 不能循环：' + ' → '.join(path[path.index(key):] + (key,)))
+        if key in done:
+            return
+        for target in links[key]:
+            if target not in links:
+                _fail(f'{key} 的 block.supports 引用了不存在的 block 物件 {target}')
+            visit(target, path + (key,))
+        done.add(key)
+
+    for key in links:
+        visit(key, ())
+
+
 def _launch_pads(value: Any, version: int, half: float, play_x: float, play_z: float,
                  ceiling: float) -> list[LaunchPad]:
     if value is None:
@@ -321,7 +343,7 @@ def load(root: Path | str) -> Package:
     version = m.get('schema_version') if isinstance(m, dict) else None
     if (not isinstance(m, dict) or m.get('schema') != SCHEMA or type(version) is not int
             or version not in SUPPORTED_SCHEMA_VERSIONS):
-        _fail(f'map.json 必须声明 schema={SCHEMA} 且 schema_version=1、2 或 3')
+        _fail(f'map.json 必须声明 schema={SCHEMA} 且 schema_version=1、2、3 或 4')
     key = m.get('map_key')
     if not isinstance(key, str) or not KEY.fullmatch(key):
         _fail('map_key 必须是 3..64 个小写字母、数字、点、下划线或连字符')
@@ -464,9 +486,11 @@ def load(root: Path | str) -> Package:
         obj.initially_hidden = hidden
         block = row.get('block')
         if block is not None:
-            if (not isinstance(block, dict) or set(block) - {'template', 'name', 'hp'}
+            if (not isinstance(block, dict) or set(block) - {'template', 'name', 'hp', 'ruin', 'supports'}
                     or not {'template', 'name'} <= set(block)):
-                _fail(f'{what}.block 需要 template、name 与可选 hp')
+                _fail(f'{what}.block 需要 template、name 与可选 hp、ruin、supports')
+            if version < 4 and {'ruin', 'supports'} & set(block):
+                _fail(f'{what}.block 的 ruin 与 supports 需要 schema_version=4')
             template = block['template']
             display_name = _names(block['name'], what + '.block.name', 49, 49)
             hp = block.get('hp')
@@ -480,7 +504,18 @@ def load(root: Path | str) -> Package:
                 _fail(f'{what}.block 必须同时存在于对战与任务地形，不能声明 only')
             if obj.collision == 'none':
                 _fail(f'{what}.block 需要实际碰撞盒')
-            obj.block = NativeBlock(template=template, name=display_name, hp=hp)
+            ruin = None
+            if version >= 4:
+                ruin = block.get('ruin', '')
+                if isinstance(ruin, str) and NATIVE_PATH.fullmatch(ruin) and ruin.lower().endswith('.mod'):
+                    pass
+                elif ruin != '':
+                    ruin = packaged(ruin, what + '.block.ruin', ('.glb', '.gltf'))
+            supports = block.get('supports', [])
+            if (not isinstance(supports, list) or len(supports) > 3 or len(set(map(str, supports))) != len(supports)
+                    or not all(isinstance(key, str) and key for key in supports)):
+                _fail(f'{what}.block.supports 必须是最多 3 个不重复的 block 物件 id')
+            obj.block = NativeBlock(template=template, name=display_name, hp=hp, ruin=ruin, supports=tuple(supports))
         elif obj.initially_hidden:
             _fail(f'{what}.initially_hidden 只适用于 block 物件')
         if 'camera_fade' in row:
@@ -530,6 +565,7 @@ def load(root: Path | str) -> Package:
     if len(patterns['red']) != len(patterns['blue']):
         _fail('item_patterns 的 red 与 blue 组数必须相同')
 
+    _check_supports(objects)
     launch_pads = _launch_pads(m.get('launch_pads'), version, half, play_x, play_z, ceiling)
 
     presentation = m.get('presentation') or {}

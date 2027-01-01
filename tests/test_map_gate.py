@@ -247,6 +247,61 @@ class NamedBlockTests(unittest.TestCase):
             self.assertEqual(definitions['schema_version'], 2)
             self.assertEqual(definitions['maps'][0]['blocks'][0]['definition_id'], 80600)
 
+    def test_schema_v4_tower_falls_by_support_and_leaves_its_ruin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'package'
+            gate_package(root)
+            path = root / 'map.json'
+            manifest = json.loads(path.read_text(encoding='utf-8'))
+            base = manifest['objects'][0]
+
+            def storey(key, height, **block):
+                return dict(base, id=key, position=[2500, height, 2500], block=dict(base['block'], hp=1000, **block))
+
+            def load(*objects, version=4):
+                manifest['schema_version'] = version
+                manifest['objects'] = list(objects)
+                path.write_text(json.dumps(manifest), encoding='utf-8')
+                return P.load(root)
+
+            tower = (storey('floor_top', 500), storey('floor_middle', 300, supports=['floor_top']),
+                     storey('floor_base', 100, supports=['floor_middle', 'floor_top'], ruin='models/gate.glb'))
+            with self.assertRaisesRegex(P.MapPackageError, 'schema_version=4'):
+                load(*tower, version=3)
+            for broken, message in (
+                    (storey('floor_base', 100, supports=['missing']), '不存在'),
+                    (storey('floor_base', 100, supports=['floor_base']), '循环'),
+                    (storey('floor_base', 100, supports=['a', 'b', 'c', 'd']), '最多 3'),
+                    (storey('floor_base', 100, ruin='models/other.glb'), '未登记')):
+                with self.assertRaisesRegex(P.MapPackageError, message):
+                    load(broken)
+            with self.assertRaisesRegex(P.MapPackageError, '循环'):
+                load(storey('a', 100, supports=['b']), storey('b', 300, supports=['a']))
+
+            built = compiler.compile_map(load(*tower), map_no=143, map_id=500, variant='pvp', prefix='m143',
+                                         block_templates={80577: block_template()}, block_object_first=80600)
+            rows = {identity: raw for kind, identity, raw in built.rows if kind == B.CATALOG_KIND}
+            names = {identity: [raw[at:at + 60].decode('utf-16-le').split('\0')[0] for at in (105, 169, 229)]
+                     for identity, raw in rows.items()}
+            self.assertEqual(names[80600][1:], ['', ''])
+            self.assertTrue(names[80602][1].endswith('.mod'))
+            self.assertEqual(names[80602][2], '')
+            trn = compiler.verify_trn(built.resources['trns/m143.trn'])
+            links = [struct.unpack('<3I', struct.pack('<3f', *block.links)) for block in trn.destroyable_blocks]
+            self.assertEqual(links, [(0, 0, 0), (500001, 0, 0), (500002, 500001, 0)])
+            self.assertEqual([[row[f'Child_No_{n}'] for n in (1, 2, 3)] for row in built.server['tbl_MapBlocks']],
+                             [[0, 0, 0], [7001, 0, 0], [7002, 7001, 0]])
+
+            output = Path(tmp) / 'out'
+            bundle.build_publication([built], output)
+            plan = json.loads((output / 'server-plan.json').read_text(encoding='utf-8'))
+            server.load_plan(output / 'server-plan.json')
+            for child, message in ((7003, '循环'), (7009, '不存在'), (-1, '无效')):
+                plan['tables']['tbl_MapBlocks'][0]['Child_No_1'] = child
+                (output / 'broken.json').write_text(json.dumps(plan), encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, message):
+                    server.load_plan(output / 'broken.json')
+
     def test_v2_server_plan_keeps_runtime_policy_and_paired_catalog_support(self):
         spec = mission_spec()
         spec['schema_version'] = 2

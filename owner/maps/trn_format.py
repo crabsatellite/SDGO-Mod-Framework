@@ -122,7 +122,7 @@ lightmap option is on, otherwise skipped) referencing the textures of part 4.
         u8  receive_shadow, always_render, back_alpha
         u8  near_alpha                    (v19+)
         f32 path_speed, u32 m, f32 path[m][3]   (v39+)
-        f32 unused[3]                     (v16+) read but not used (zero in shipped files)
+        u32 links[3]                      (v16+) blocks that fall with this one: 500000 + block number, or 0
         u8  lightmap_flag (+ u32 size, data)    (v40+)
     u32 n, trigger_block[n]               (v41+) engine kind 0x13 (logged as "Trigger Num"):
         u32 object_id, wchar[32] name (v24+), transform, u8 receive_shadow, always_render, back_alpha,
@@ -339,7 +339,7 @@ class DestroyableBlock:
     near_alpha: int = 0                                         # v19+
     path_speed: float = 0.03                                    # v39+
     path: list = field(default_factory=list)                    # v39+
-    unused: Vec3 = (0.0, 0.0, 0.0)                              # v16+
+    links: Vec3 = (0.0, 0.0, 0.0)                               # v16+, integers kept in the bytes of three floats
     lightmap: ObjectLightmap = field(default_factory=ObjectLightmap)  # v40+
 
 
@@ -850,7 +850,7 @@ def parse(data: bytes) -> TrnFile:
                 b.path_speed, b.path = _read_path(r)
             else:
                 b.path_speed, b.path = None, None
-            b.unused = r.vec3() if v > 15 else None
+            b.links = r.vec3() if v > 15 else None
             b.lightmap = _read_lightmap_payload(r, v) if v > 39 else None
             t.destroyable_blocks.append(b)
     if v > 40:
@@ -1127,7 +1127,7 @@ def serialize(trn: TrnFile) -> bytes:
             if v > 38:
                 _write_path(w, b.path_speed, b.path)
             if v > 15:
-                w.vec3(_opt(b.unused, (0.0, 0.0, 0.0)))
+                w.vec3(_opt(b.links, (0.0, 0.0, 0.0)))
             if v > 39:
                 _write_lightmap_payload(w, b.lightmap)
     elif t.destroyable_blocks:

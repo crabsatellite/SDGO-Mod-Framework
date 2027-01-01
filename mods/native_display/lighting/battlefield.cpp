@@ -31,7 +31,7 @@ const EffectFile kSmoke{"..\\sdgo\\mods\\native_display\\effects\\wound-smoke.fx
 const EffectFile kSparks{"..\\sdgo\\mods\\native_display\\effects\\wound-sparks.fx",
     L"fxrs\\..\\sdgo\\mods\\native_display\\effects\\wound-sparks.fx",{L"txrs\\1637.txr",L"txrs\\0022.txr"}};
 const EffectFile kDust{"..\\sdgo\\mods\\native_display\\effects\\collapse-dust.fx",
-    L"fxrs\\..\\sdgo\\mods\\native_display\\effects\\collapse-dust.fx",{L"txrs\\0101.txr"}};
+    L"fxrs\\..\\sdgo\\mods\\native_display\\effects\\collapse-dust.fx",{L"txrs\\0101.txr",L"txrs\\0026.txr"}};
 struct NativeString { union { wchar_t text[8]; const wchar_t* data; }; std::uint32_t length, capacity; };
 static_assert(sizeof(NativeString)==24);
 constexpr unsigned kUnits=64, kNodes=256, kVisible=2048;
@@ -208,6 +208,7 @@ struct Battlefield::Impl {
     std::unordered_map<std::uint32_t,Clock> clocks;
     std::vector<Leaking> leaks;
     std::vector<Collapse::Dust> clouds;
+    bool dustless{};
     std::vector<Unit> scan=std::vector<Unit>(kUnits);
     std::vector<Node> nodes=std::vector<Node>(kNodes);
     // Bounds only depend on shared mesh data. The size guards address reuse.
@@ -322,6 +323,8 @@ struct Battlefield::Impl {
                 MatrixKey key; std::memcpy(key.m.data(),nodes[n].world,64);
                 auto& part=parts[key];
                 building.damage.Describe(nodes[n].index,now,part.damage);
+                // Concrete chars, but does not glow like molten armour.
+                for (unsigned w=0;w<PartDamage::kWounds;++w) part.damage.wounds[w*3+2][3]*=.15f;
                 part.object=object;
             }
             if (createEffect) { Unit unit; unit.object=object; unit.health=building.health; unit.maximum=building.maximum; Plan(unit,building.damage,count,now); }
@@ -440,7 +443,10 @@ void Battlefield::Emit() {
     if (!impl_) return;
     auto& s=*impl_;
     for (const auto& cloud:std::exchange(s.clouds,{}))
-        if (!createEffect || !Spawn(kDust,cloud.at,cloud.size*.05f,{0,1,0},{1,0,0})) break;
+        if (!createEffect || !Spawn(kDust,cloud.at,cloud.size*.05f,{0,1,0},{1,0,0})) {
+            if (createEffect && !std::exchange(s.dustless,true)) s.api->Log(s.mod,SDGO_LOG_WARN,"collapse dust unavailable: the effect could not be created");
+            break;
+        }
     if (!createEffect) s.leaks.clear();
     for (const auto& item:s.leaks) {
         const Point3 up=std::abs(item.leak.away.y)<.9f?Point3{0,1,0}:Point3{1,0,0};

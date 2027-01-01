@@ -776,6 +776,7 @@ def compile_map(package: Package, *, map_no: int, map_id: int, variant: str = 'p
     block_rows = []
     block_reports = []
     block_order = {index: order for order, (index, _obj) in enumerate(block_objects)}
+    block_names = {obj.object_id: order for order, (_index, obj) in enumerate(block_objects)}
     for i, obj in enumerate(package.objects):
         if obj.only and obj.only != variant:
             continue
@@ -830,10 +831,16 @@ def compile_map(package: Package, *, map_no: int, map_id: int, variant: str = 'p
                 template = block_templates.get(obj.block.template)
                 if template is None:
                     raise MapCompileError(f'objects[{i}].block.template {obj.block.template} 在目标客户端/服务端不存在')
+                ruin = obj.block.ruin
+                if ruin and ruin.lower().endswith('.mod'):
+                    if native_exists is not None and not native_exists(ruin):
+                        raise MapCompileError(f'objects[{i}].block.ruin 引用的原生模型在目标客户端中不存在：{ruin}')
+                elif ruin:
+                    ruin = models.model(ruin, 'auto')
                 try:
                     native_row, server_object = block_protocol.build_definition(
                         template, identity=identity, name=obj.object_id, display_name=obj.block.name['zh'],
-                        model=path, hp=obj.block.hp)
+                        model=path, hp=obj.block.hp, ruin=ruin)
                     aabb = block_protocol.world_aabb(model_raw, obj.position, obj.rotation_y, obj.scale)
                 except block_protocol.BlockProtocolError as error:
                     raise MapCompileError(f'objects[{i}].block：{error}') from None
@@ -842,16 +849,21 @@ def compile_map(package: Package, *, map_no: int, map_id: int, variant: str = 'p
                 block_definitions[obj.object_id] = definition
             elif (definition['identity'] != identity or definition['model'] != path):
                 raise MapCompileError(f'objects[{i}].block 在地图变体间定义不一致')
-            builder.add_destroyable_block(identity, obj.object_id, obj.position, forward, (0.0, 1.0, 0.0), obj.scale)
+            placed_block = builder.add_destroyable_block(identity, obj.object_id, obj.position, forward,
+                                                         (0.0, 1.0, 0.0), obj.scale)
+            supports = tuple(block_names[key] for key in obj.block.supports)
+            placed_block.links = block_protocol.terrain_links(supports)
             block_id = block_protocol.FIRST_BLOCK_ID + order
             block_rows.append(block_protocol.server_placement(map_id=map_id, block_id=block_id,
-                                                               object_id=identity, aabb=definition['aabb']))
+                                                               object_id=identity, aabb=definition['aabb'],
+                                                               supports=supports))
             block_reports.append({
                 'name': obj.object_id, 'display_name': obj.block.name,
                 'definition_id': identity, 'block_id': block_id,
                 'catalog_kind': block_protocol.CATALOG_KIND, 'scene_kind': 0x12,
                 'template_id': definition['template'], 'model': path, 'hp': definition['server']['HP'],
                 'initially_hidden': obj.initially_hidden,
+                'supports': list(obj.block.supports),
                 'position': list(obj.position), 'rotation_y': obj.rotation_y, 'scale': list(obj.scale),
                 'aabb': {'min': list(definition['aabb'][:3]), 'max': list(definition['aabb'][3:])},
             })

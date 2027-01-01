@@ -190,16 +190,17 @@ struct Collapse::Impl {
             return (row[0]*(1-u)+row[1]*u)*(1-v)+(row[w+1]*(1-u)+row[w+2]*u)*v;
         };
     }
-    void Fall(const Note& note) {
-        if (!renderer || !device || !construct || !sortQueue || buildings.size()>=kBuildings || capturing) return;
+    // True when the falling pieces are on their way.
+    bool Fall(const Note& note) {
+        if (!renderer || !device || !construct || !sortQueue || buildings.size()>=kBuildings || capturing) return false;
         // Joining a running battle replays what fell before. That is history.
-        if (GetTickCount64()-attached<4000) return;
+        if (GetTickCount64()-attached<4000) return false;
         const Point3 middle{(note.box[0]+note.box[3])*.5f,(note.box[1]+note.box[4])*.5f,(note.box[2]+note.box[5])*.5f};
         const float dx=middle.x-note.eye[0],dy=middle.y-note.eye[1],dz=middle.z-note.eye[2];
-        if (!(dx*dx+dy*dy+dz*dz<kFarthest*kFarthest)) return;
+        if (!(dx*dx+dy*dy+dz*dz<kFarthest*kFarthest)) return false;
         Capture capture; capture.shapes.resize(256);
         capture.shapes.resize(Shapes(note.model,capture.shapes.data(),256));
-        if (capture.shapes.empty()) return;
+        if (capture.shapes.empty()) return false;
         capturing=&capture;
         Ref<IDirect3DStateBlock9> before;
         bool collected=false;
@@ -214,45 +215,55 @@ struct Collapse::Impl {
         capturing=nullptr;
         if (!collected || capture.failed || capture.surfaces.empty()) {
             if (trace) api->Log(mod,SDGO_LOG_INFO,"collapse: object=%u not shown (collected=%d failed=%d surfaces=%u draws=%u foreign=%u shapes=%u)",note.object,collected,capture.failed,unsigned(capture.surfaces.size()),capture.draws,capture.foreign,unsigned(capture.shapes.size()));
-            return;
+            return false;
         }
         RubbleSettings settings; settings.seed=note.object*2654435761u; settings.weightless=weightless;
         settings.hit=note.blow.at; settings.push=note.blow.direction;
         if (std::abs(settings.hit.x)+std::abs(settings.hit.y)+std::abs(settings.hit.z)<1e-3f) settings.hit={middle.x,note.box[1],middle.z};
         for (const auto& other:buildings) if (other.rubble.Age()<6) settings.most=18;
         Building b; b.skins=std::move(capture.skins);
-        if (!b.rubble.Break(capture.surfaces,settings,Heights()) || !Indices()) return;
+        if (!b.rubble.Break(capture.surfaces,settings,Heights()) || !Indices()) return false;
         const auto& v=b.rubble.Vertices(); void* data=nullptr;
         if (FAILED(device->CreateVertexBuffer(UINT(v.size()*sizeof v[0]),D3DUSAGE_WRITEONLY,kFormat,D3DPOOL_MANAGED,&b.vertices,nullptr)) ||
-            FAILED(b.vertices->Lock(0,0,&data,0))) return;
+            FAILED(b.vertices->Lock(0,0,&data,0))) return false;
         std::memcpy(data,v.data(),v.size()*sizeof v[0]); b.vertices->Unlock();
         if (trace) api->Log(mod,SDGO_LOG_INFO,"collapse: object=%u surfaces=%u triangles=%u pieces=%u drawn=%u size=%.0fx%.0fx%.0f",note.object,unsigned(capture.surfaces.size()),
             unsigned(capture.triangles),unsigned(b.rubble.Chunks().size()),unsigned(v.size()/3),note.box[3]-note.box[0],note.box[4]-note.box[1],note.box[5]-note.box[2]);
         buildings.push_back(std::move(b));
+        return true;
     }
-    void Receive(const BYTE* block, const void* message) {
+    bool Receive(const BYTE* block, const void* message) {
         const auto kind=Kind(message);
-        if (kind!=2 && kind!=0xC) return;
+        if (kind!=2 && kind!=0xC) return false;
         Note note;
-        if (!ReadBlock(block,document,note) || !note.object) return;
+        if (!ReadBlock(block,document,note) || !note.object) return false;
         if (kind==0xC) {
-            Blow blow; if (!ReadBlow(static_cast<const BYTE*>(message),blow)) return;
+            Blow blow; if (!ReadBlow(static_cast<const BYTE*>(message),blow)) return false;
             if (blows.size()>512) blows.clear();
             blows[note.object]=blow;
             if (strikes.size()<32) strikes.push_back({note.object,note.model,blow.at,blow.direction,blow.damage,note.health-blow.damage,note.maximum,blow.weapon,false});
-            return;
+            return false;
         }
         if (const auto blow=blows.find(note.object);blow!=blows.end()) { note.blow=blow->second; blows.erase(blow); }
         strikes.push_back({note.object,note.model}); strikes.back().destroyed=true;
-        if (fall && !note.dead) Fall(note);
+        return fall && !note.dead && Fall(note);
     }
 };
 namespace {
 // One battle at a time; the message handler is a plain native function.
-void (*receive)(const BYTE*, const void*);
+bool (*receive)(const BYTE*, const void*);
+// The stock fragments are a flat animation of the whole building. They would
+// stand inside the pieces, so this one object is destroyed without them.
+wchar_t* Fragments(void* block) {
+    __try { auto* record=Read<BYTE*>(block,0x9E4); return record?reinterpret_cast<wchar_t*>(record+0xE5):nullptr; }
+    __except(EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
+}
 void __fastcall OnMessage(void* block, void*, const void* message) {
-    if (receive) receive(static_cast<const BYTE*>(block),message);
+    auto* name=receive && receive(static_cast<const BYTE*>(block),message)?Fragments(block):nullptr;
+    wchar_t first=0;
+    if (name) { std::memcpy(&first,name,2); std::memset(name,0,2); }
     original(block,message);
+    if (name) std::memcpy(name,&first,2);
 }
 }
 Collapse::Collapse()=default;
@@ -269,7 +280,7 @@ bool Collapse::Install(const SdgoApi* api, SdgoMod* mod, bool trace, WorldDevice
     impl_=std::make_unique<Impl>();
     impl_->api=api; impl_->mod=mod; impl_->trace=trace; impl_->facade=facade; impl_->draw=draw; impl_->document=document; impl_->fall=fall;
     active=impl_.get();
-    receive=[](const BYTE* block,const void* message) { active->Receive(block,message); };
+    receive=[](const BYTE* block,const void* message) { return active->Receive(block,message); };
     return true;
 }
 void Collapse::Attach(void* renderer, IDirect3DDevice9* device, const TerrainKey* terrain, bool weightless) {
