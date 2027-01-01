@@ -34,20 +34,23 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
         occ+=facing*weight*valid;
     }
     float ao=saturate(1-occ*(2.7/12));
-    // Project a ray toward the actual directional light in camera space.
-    // Reject discontinuities and off-screen samples instead of darkening edges.
+    // The shadow maps carry every real shadow. This ray only closes the last
+    // gap where things touch. The picture does not tell how thick a shape is,
+    // so a longer ray would throw the unit in front of the camera on to the
+    // ground far behind it, and that shadow would change with every turn.
     float visibility=1;
     float ndl=dot(n,Key.xyz);
     float bias=max(.8,p.z*.0018);
-    [loop] for(int j=1;j<=16;j++) {
-        float span=(j+.14*j*j)*clamp(p.z*.003,1.8,8);
-        float3 q=p+Key.xyz*span+n*bias;
-        float2 at=.5+.5*float2(q.x/Projection.z,-q.y/Projection.w)/max(q.z,.001);
-        if (any(at<0)||any(at>1)||q.z<=.01) break;
-        float delta=q.z-position(at).z;
-        if(delta>bias && delta<max(bias*4,span*.45)) {
-            visibility=.08+.65*j/16.;
-            break;
+    float reach=24*(1-smoothstep(900.,2200.,p.z));
+    [branch] if(reach>1 && ndl>0) {
+        [loop] for(int j=1;j<=12;j++) {
+            float3 q=p+Key.xyz*(reach*j/12.)+n*bias;
+            float2 at=.5+.5*float2(q.x/Projection.z,-q.y/Projection.w)/max(q.z,.001);
+            if (any(at<0)||any(at>1)||q.z<=.01) break;
+            float delta=q.z-position(at).z;
+            if(delta>bias && delta<bias+12) {
+                visibility=min(visibility,1-.85*(1-j/13.)*(reach/24.)*smoothstep(0,1.5,delta-bias)*(1-smoothstep(6,12,delta-bias)));
+            }
         }
     }
     return float4(ao,visibility,saturate(ndl*.5+.5),1);

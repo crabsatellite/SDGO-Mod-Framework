@@ -1,5 +1,6 @@
 #include "pipeline.h"
 #include <wincodec.h>
+#include <d3dcommon.h>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -84,6 +85,62 @@ void Save(const Picture& p,const fs::path& path) {
     WICPixelFormatGUID format=GUID_WICPixelFormat32bppBGRA;HR(frame->SetPixelFormat(&format),"PNG format");
     HR(frame->WritePixels(p.h,p.w*4,static_cast<UINT>(p.pixels.size()*4),reinterpret_cast<BYTE*>(const_cast<DWORD*>(p.pixels.data()))),"PNG pixels");
     HR(frame->Commit(),"frame commit");HR(encoder->Commit(),"PNG commit");
+}
+// The contact ray only sees the picture, where nothing has a known thickness.
+// A unit near the camera must not darken ground that lies far behind it.
+void ContactFixture(IDirect3DDevice9* d,const fs::path& shader) {
+    constexpr int w=320,h=180; constexpr float nearZ=1,farZ=2500,tallY=.61f,tallX=tallY*w/h;
+    const float px=farZ/(farZ-nearZ),py=-nearZ*farZ/(farZ-nearZ);
+    const auto compiler=LoadLibraryW(L"d3dcompiler_47.dll");Check(compiler!=nullptr,"shader compiler");
+    const auto compile=reinterpret_cast<HRESULT(WINAPI*)(LPCVOID,SIZE_T,LPCSTR,const void*,void*,LPCSTR,LPCSTR,UINT,UINT,ID3DBlob**,ID3DBlob**)>(GetProcAddress(compiler,"D3DCompile"));
+    std::ifstream file(shader,std::ios::binary);const std::string text{std::istreambuf_iterator<char>(file),{}};
+    Com<ID3DBlob> code,errors;HR(compile(text.data(),text.size(),"occlusion",nullptr,nullptr,"main","ps_3_0",1<<12,0,&code,&errors),"contact shader");
+    Com<IDirect3DPixelShader9> ps;HR(d->CreatePixelShader(static_cast<const DWORD*>(code->GetBufferPointer()),&ps),"contact program");
+    // A plate 80 wide standing on level ground, 300 in front of the camera.
+    std::vector<Vec> points(w*h);Com<IDirect3DTexture9> depth,target;
+    HR(d->CreateTexture(w,h,1,D3DUSAGE_DYNAMIC,D3DFMT_R32F,D3DPOOL_DEFAULT,&depth,nullptr),"contact depth");
+    D3DLOCKED_RECT lock{};HR(depth->LockRect(0,&lock,nullptr,0),"contact depth lock");
+    for(int y=0;y<h;++y)for(int x=0;x<w;++x) {
+        const float rx=((x+.5f)/w*2-1)*tallX,ry=(1-(y+.5f)/h*2)*tallY;
+        float z=ry<0?std::min(-100/ry,farZ):farZ;
+        if(std::abs(rx*300)<40 && ry*300>-100 && ry*300<40)z=300;
+        points[y*w+x]={rx*z,ry*z,z};
+        reinterpret_cast<float*>(static_cast<BYTE*>(lock.pBits)+y*lock.Pitch)[x]=z<farZ?px+py/z:1.f;
+    }
+    depth->UnlockRect(0);
+    HR(d->CreateTexture(w,h,1,D3DUSAGE_RENDERTARGET,D3DFMT_A8R8G8B8,D3DPOOL_DEFAULT,&target,nullptr),"contact target");
+    Com<IDirect3DSurface9> surface,before,zbefore,read;target->GetSurfaceLevel(0,&surface);
+    d->GetRenderTarget(0,&before);d->GetDepthStencilSurface(&zbefore);
+    HR(d->CreateOffscreenPlainSurface(w,h,D3DFMT_A8R8G8B8,D3DPOOL_SYSTEMMEM,&read,nullptr),"contact readback");
+    for(const Vec sun:{Vec{-.8f,.5f,-.33f},Vec{.8f,.4f,-.45f},Vec{-.55f,.35f,-.76f}}) {
+        HR(d->SetRenderTarget(0,surface.Get()),"contact bind");d->SetDepthStencilSurface(nullptr);
+        HR(d->BeginScene(),"contact begin");
+        struct V{float x,y,z,rhw,u,v;};const V quad[]={{-.5f,-.5f,0,1,0,0},{w-.5f,-.5f,0,1,1,0},{-.5f,h-.5f,0,1,0,1},{w-.5f,h-.5f,0,1,1,1}};
+        const auto key=Normalize(sun);
+        const float size[]={1.f/w,1.f/h,w,h},frame[]={0,0,1,0},projection[]={px,py,tallX,tallY},ao[]={58,0,0,0},light[]={key.x,key.y,key.z,0},manual[]={0,1,1,0};
+        d->SetPixelShaderConstantF(0,size,1);d->SetPixelShaderConstantF(1,frame,1);d->SetPixelShaderConstantF(2,projection,1);
+        d->SetPixelShaderConstantF(12,ao,1);d->SetPixelShaderConstantF(15,light,1);d->SetPixelShaderConstantF(30,manual,1);
+        d->SetVertexShader(nullptr);d->SetPixelShader(ps.Get());d->SetTexture(2,depth.Get());d->SetFVF(D3DFVF_XYZRHW|D3DFVF_TEX1);
+        for(const auto state:{D3DSAMP_MINFILTER,D3DSAMP_MAGFILTER})d->SetSamplerState(2,state,D3DTEXF_POINT);
+        d->SetSamplerState(2,D3DSAMP_ADDRESSU,D3DTADDRESS_CLAMP);d->SetSamplerState(2,D3DSAMP_ADDRESSV,D3DTADDRESS_CLAMP);
+        d->SetRenderState(D3DRS_ZENABLE,FALSE);d->SetRenderState(D3DRS_ALPHABLENDENABLE,FALSE);d->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE);d->SetRenderState(D3DRS_SRGBWRITEENABLE,FALSE);
+        HR(d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP,2,quad,sizeof(V)),"contact draw");HR(d->EndScene(),"contact end");
+        HR(d->GetRenderTargetData(surface.Get(),read.Get()),"contact copy");HR(read->LockRect(&lock,nullptr,D3DLOCK_READONLY),"contact lock");
+        int touching=0,stray=0;
+        for(int y=0;y<h;++y)for(int x=0;x<w;++x) {
+            const auto& p=points[y*w+x];
+            if(p.z>=farZ || std::abs(p.y+100)>.5f)continue;
+            const int lit=(reinterpret_cast<const DWORD*>(static_cast<const BYTE*>(lock.pBits)+y*lock.Pitch)[x]>>8)&255;
+            if(lit>=230)continue;
+            const float away=std::hypot(std::max(0.f,std::abs(p.x)-40),p.z-300);
+            (away<45?touching:stray)++;
+        }
+        read->UnlockRect();std::cout<<"contact shadow near="<<touching<<" stray="<<stray<<'\n';
+        Check(stray==0,"a near unit threw a contact shadow on distant ground");
+        Check(touching>0,"no contact shadow where the unit stands");
+    }
+    d->SetPixelShader(nullptr);d->SetTexture(2,nullptr);d->SetRenderTarget(0,before.Get());d->SetDepthStencilSurface(zbefore.Get());
+    FreeLibrary(compiler);
 }
 Picture Render(IDirect3DDevice9* d,Pipeline* pipeline,UINT w,UINT h,float yaw=0,bool offscreen=false,bool skyOnly=false,bool keepOffscreen=false,bool padded=false,bool space=false,bool distanceCards=false,const TerrainKey* terrain=nullptr) {
     Com<IDirect3DSurface9> initialDepth,paddedDepth;d->GetDepthStencilSurface(&initialDepth);
@@ -311,6 +368,7 @@ int wmain(int argc,wchar_t** argv) {
         skyPack.skyTexture=panoramaFile;pipeline.Configure(skyPack,{},[](const std::string& m){std::cout<<m<<'\n';});
         Render(device.Get(),&pipeline,960,540,0,false,true);pipeline.Lost();
         EnvironmentFixture(device.Get(),pack,fs::absolute(fs::path(argv[2])));
+        ContactFixture(device.Get(),fs::path(argv[1])/L"cinematic-high"/L"occlusion.hlsl");
         std::cout<<"GPU fixture passed: real ps_3_0 compilation, graph execution, foreground occlusion, camera sky, unchanged HUD, state restoration, reset/resize and no-depth fallback.\n";
         device.Reset();api.Reset();DestroyWindow(window);CoUninitialize();return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
