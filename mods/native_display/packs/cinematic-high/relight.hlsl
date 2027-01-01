@@ -119,9 +119,13 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     float3 original=tex2D(Original,uv).rgb;
     float4 captured=tex2D(NormalZ,uv);
     float4 props=tex2D(Albedo,uv);
+    // Each see-through layer in front added four.
+    float veil=step(2,props.a);
+    props.a-=4*floor((props.a+1.1)/4);
     float3 native=pow(max(original,0),2.2);
     float d=tex2D(Depth,uv*Manual.yz).r;
     float z=Frame.z>.5?Projection.y/min(-.000001,d-Projection.x):captured.a;
+    if(veil>.5) { z=captured.a>=1?captured.a:100000.; d=captured.a>=1?d:1.; }
     float3 p=float3((uv.x*2-1)*Projection.z,(1-uv.y*2)*Projection.w,1)*z;
     float3 tangent=ddx(p),bitangent=ddy(p);
     float3 gradient=cross(tangent,bitangent);
@@ -142,7 +146,7 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     float3 nv=normalize(-p+float3(0,0,.0001));
     float3 xyz=worldDir(p)+Camera.xyz;
     float3 wn=worldDir(n);
-    float3 contacts=tex2D(Contact,uv).rgb;
+    float3 contacts=lerp(tex2D(Contact,uv).rgb,1,veil);
     float3 base=pow(saturate(props.rgb),2.2);
     // The native frame was lit with the original picture, not the refined one.
     float4 stock=float4(props.rgb,0);

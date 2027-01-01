@@ -55,7 +55,7 @@ struct Mesh {
     UINT stride{}, offset{};
     XMFLOAT4X4 world{}, normal{};
     float params[8]{};
-    bool translucent{}, offscreen{}, faded{};
+    bool translucent{}, offscreen{}, faded{}, veil{};
     bool settled=true;  // stood solid at this place before
     float opacity=1;    // how much of it the game shows
     float centre[3]{}, radius=-1.f; // unknown when negative
@@ -106,7 +106,7 @@ struct World::Impl {
     float flatLevel=0;
     bool examined=false;
     Ref<IDirect3DVertexShader9> geometryVS,shadowVS,waterVS,mirrorVS;
-    Ref<IDirect3DPixelShader9> surfacePS,geometryPS,shadowPS,waterPS,mirrorPS;
+    Ref<IDirect3DPixelShader9> surfacePS,geometryPS,shadowPS,waterPS,mirrorPS,veilPS;
     WorldStats stats{};
     struct Held {
         Ref<IUnknown> item;
@@ -221,6 +221,7 @@ struct World::Impl {
         if(!build("GeometryVS",geometryVS)||!build("GeometryPS",geometryPS)||!build("CasterVS",shadowVS)||
            !build("CasterPS",shadowPS)||!build("WaterVS",waterVS)||!build("WaterPS",waterPS)||
            !build("MirrorVS",mirrorVS)||!build("MirrorPS",mirrorPS))return false;
+        if(!build("VeilPS",veilPS))veilPS.Reset();
         const D3DVERTEXELEMENT9 fields[]={
             {0,0,D3DDECLTYPE_FLOAT3,D3DDECLMETHOD_DEFAULT,D3DDECLUSAGE_POSITION,0},
             {0,12,D3DDECLTYPE_FLOAT3,D3DDECLMETHOD_DEFAULT,D3DDECLUSAGE_NORMAL,0},
@@ -432,7 +433,8 @@ struct World::Impl {
                 if(uses && SUCCEEDED(d->GetRenderState(D3DRS_TEXTUREFACTOR,&factor)))
                     { opacity=std::min(opacity,float(factor>>24)/255.f);m.opacity=std::min(m.opacity,float(factor>>24)/255.f); }
             }
-            m.translucent=m.translucent || opacity<.97f;
+            m.translucent=m.translucent || opacity<.5f;
+            m.veil=zw && m.translucent && !call.offscreen && !call.moving;
             if(painted)m.opacity=std::min(m.opacity,mat.Diffuse.a);
             if(m.opacity<.97f && !call.moving) {
                 const auto known=solid.find(piece);
@@ -661,6 +663,7 @@ struct World::Impl {
         }
         d->SetDepthStencilSurface(nullptr);d->SetRenderTarget(1,nullptr);d->SetRenderTarget(2,nullptr);
         for(DWORD i=1;i<4;++i)d->SetTexture(i,nullptr);
+        Veil();
         if(FAILED(d->SetRenderTarget(0,water.surface.Get())))return;
         d->SetRenderState(D3DRS_ZENABLE,FALSE); d->SetRenderState(D3DRS_ZWRITEENABLE,FALSE);
         if(FAILED(d->Clear(0,nullptr,D3DCLEAR_TARGET,0,1,0)))return;
@@ -681,6 +684,24 @@ struct World::Impl {
                 stats.waterPlanes=UINT(pool.size()/6);
         }
         ready=true;
+    }
+    // A cloaked unit or a building the camera looks through still writes depth.
+    void Veil() {
+        if(!veilPS || std::none_of(meshes.begin(),meshes.end(),[](const Mesh& m){return m.veil;}))return;
+        if(FAILED(d->SetRenderTarget(0,base.surface.Get())) || FAILED(d->SetDepthStencilSurface(zbuffer.Get())))return;
+        const D3DVIEWPORT9 vp{0,0,width,height,0,1};d->SetViewport(&vp);
+        d->SetVertexShader(geometryVS.Get());d->SetPixelShader(veilPS.Get());
+        d->SetRenderState(D3DRS_ZWRITEENABLE,FALSE);d->SetRenderState(D3DRS_COLORWRITEENABLE,D3DCOLORWRITEENABLE_ALPHA);
+        d->SetRenderState(D3DRS_ALPHABLENDENABLE,TRUE);d->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE,FALSE);
+        d->SetRenderState(D3DRS_BLENDOP,D3DBLENDOP_ADD);d->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_ONE);d->SetRenderState(D3DRS_DESTBLEND,D3DBLEND_ONE);
+        for(auto& m:meshes) {
+            if(!m.veil)continue;
+            d->SetVertexShaderConstantF(0,&m.world._11,4);d->SetVertexShaderConstantF(4,&m.normal._11,4);
+            d->SetPixelShaderConstantF(24,m.params,2);d->SetTexture(0,m.texture?m.texture:white.Get());
+            if(SUCCEEDED(d->SetStreamSource(0,m.vertices,m.offset,m.stride)) && SUCCEEDED(d->SetIndices(m.indices)) && SUCCEEDED(m.call.Draw(d)))++stats.veils;
+        }
+        d->SetRenderState(D3DRS_ALPHABLENDENABLE,FALSE);d->SetRenderState(D3DRS_COLORWRITEENABLE,15);
+        d->SetRenderState(D3DRS_ZWRITEENABLE,TRUE);d->SetDepthStencilSurface(nullptr);
     }
     void Bind() {
         const float surface[]={ready && surfacePS?1.f:0.f,0,0,0};

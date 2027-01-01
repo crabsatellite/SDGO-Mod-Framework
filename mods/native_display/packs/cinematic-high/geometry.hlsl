@@ -254,6 +254,12 @@ float4 CasterPS(float2 uv:TEXCOORD1,float z:TEXCOORD2,float2 pixel:VPOS):COLOR0 
     clip(Screen[cell.y][cell.x]/16.5-factors.w);
     return z;
 }
+// Marks the pixels where something see-through stands in front of the surface.
+// It writes depth in the game, but the light falls on what lies behind it.
+float4 VeilPS(float2 uv:TEXCOORD1):COLOR0 {
+    clip(tex2D(Albedo,uv).a-material.w);
+    return float4(0,0,0,4);
+}
 struct WaterOut { float4 pos:POSITION0; float depth:TEXCOORD0; };
 WaterOut WaterVS(float3 position:POSITION0) {
     WaterOut o; float4 v=mul(float4(position,1),camera);

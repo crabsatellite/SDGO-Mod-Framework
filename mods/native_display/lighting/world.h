@@ -22,7 +22,7 @@ struct WorldStats {
     unsigned nearLights{}, waterPlanes{}, waterSamples{}, surfaceSamples{}, shadowSamples{}, mirrorSamples{}, mirrorDraws{};
     unsigned shelterDraws{}, shelterSamples{};
     unsigned refined{}, unitParts{}, wounded{}, materialsReady{}, materialMiB{};
-    unsigned offscreen{}, faded{}, shadowSkips{};
+    unsigned offscreen{}, faded{}, shadowSkips{}, veils{};
 };
 struct MaterialOptions {
     bool enabled=false, trace=false;

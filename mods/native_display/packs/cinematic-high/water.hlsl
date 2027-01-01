@@ -169,7 +169,9 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     float damp=saturate(SurfaceSettings.z*Conditions.y*flat*(.43+.57*puddle));
     if(Ground.x>.5 && validWater<.5) {
         float3 raw=tex2Dlod(Scene,float4(uv,0,0)).rgb;
-        float porous=max(step(tex2Dlod(Material,float4(uv,0,0)).a,-.5),
+        float kind=tex2Dlod(Material,float4(uv,0,0)).a;
+        kind-=4*floor((kind+1.1)/4);    // see-through layers in front add four
+        float porous=max(step(kind,-.5),
                          smoothstep(.045,.16,raw.r-raw.b)*smoothstep(.42,.65,raw.g/max(.01,raw.r)));
         surface.rgb*=1-.32*Conditions.y*porous*saturate(n.y);
         damp*=1.-.987*porous;

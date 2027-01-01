@@ -2,6 +2,7 @@
 #include "world_device.h"
 #include "materials.h"
 #include "lights.h"
+#include <DirectXPackedVector.h>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -160,6 +161,7 @@ int wmain(int argc,wchar_t** argv) {
         // A faded building is drawn without depth. It keeps its shadow when it
         // stood there before, and an unknown see-through plate gets none.
         // What the camera does not see casts a shadow but has no surface.
+        float front=0;  // see-through layers marked in the middle of the plate
         float shade=0;  // how much of the plate's middle the sun sees covered
         auto single=[&](bool solid,float x,bool offscreen,float yaw,float alpha=1) {
             world.Begin();
@@ -202,6 +204,17 @@ int wmain(int argc,wchar_t** argv) {
             for(int y=-4;y<4;++y)for(int k=-4;k<4;++k)
                 shade+=std::abs(reinterpret_cast<const float*>(static_cast<const BYTE*>(lock.pBits)+(py+y)*lock.Pitch)[px+k]-q[2])<.01f?1/64.f:0;
             copy->UnlockRect();
+            {
+                Com<IDirect3DBaseTexture9> base;Com<IDirect3DTexture9> paint;Com<IDirect3DSurface9> top,image;D3DSURFACE_DESC size{};D3DLOCKED_RECT view2{};
+                d->GetTexture(6,&base);Require(base && SUCCEEDED(base.As(&paint)) && SUCCEEDED(paint->GetSurfaceLevel(0,&top)),"surface colours");
+                top->GetDesc(&size);
+                Require(SUCCEEDED(d->CreateOffscreenPlainSurface(size.Width,size.Height,size.Format,D3DPOOL_SYSTEMMEM,&image,nullptr)) &&
+                    SUCCEEDED(d->GetRenderTargetData(top.Get(),image.Get())) && SUCCEEDED(image->LockRect(&view2,nullptr,D3DLOCK_READONLY)),"surface readback");
+                front=0;
+                for(UINT y=0;y<size.Height;++y)for(UINT i=0;i<size.Width;++i)
+                    front=std::max(front,DirectX::PackedVector::XMConvertHalfToFloat(reinterpret_cast<const WORD*>(static_cast<const BYTE*>(view2.pBits)+y*view2.Pitch)[i*4+3]));
+                image->UnlockRect();
+            }
             const bool covered=std::abs(depth0-q[2])<.002f;
             d->SetDepthStencilSurface(nullptr);d->SetRenderTarget(0,back.Get());d->SetDepthStencilSurface(depth.Get());
             for(DWORD i=0;i<16;++i)d->SetTexture(i,nullptr);
@@ -224,6 +237,8 @@ int wmain(int argc,wchar_t** argv) {
         single(true,500,false,0,.75f);const float strong=shade;
         std::cout<<"fading shadow "<<faint<<' '<<strong<<"\n";
         Require(faint>.1f && faint<.4f && strong>.6f && strong<.9f,"a fading shape's shadow must fade with it");
+        single(true,0,false,0,.25f);Require(front>3,"a see-through shape was not marked");
+        single(true,0,false,0,.75f);Require(front<2,"a mostly solid shape was taken for see-through");
         single(true,500,false,0);Require(shade>.98f,"a solid plate lost its shadow");
         single(true,0,false,0,.25f);Require(shade>.98f,"a building the camera looks through lost its shadow");
         for(const float yaw:{0.f,.7f,1.6f,3.1f,4.4f}) {
