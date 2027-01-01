@@ -27,7 +27,7 @@ struct HitMessage { const void* unit{}; std::uint32_t object{}, attacker{}; int 
 // packed effect. The extension keeps the engine from reading the text again.
 struct EffectFile { const char* name; const wchar_t* path; std::initializer_list<const wchar_t*> textures; };
 const EffectFile kSmoke{"..\\sdgo\\mods\\native_display\\effects\\wound-smoke.fx",
-    L"fxrs\\..\\sdgo\\mods\\native_display\\effects\\wound-smoke.fx",{L"txrs\\0101.txr"}};
+    L"fxrs\\..\\sdgo\\mods\\native_display\\effects\\wound-smoke.fx",{L"txrs\\0101.txr",L"txrs\\0101.txr"}};
 const EffectFile kSparks{"..\\sdgo\\mods\\native_display\\effects\\wound-sparks.fx",
     L"fxrs\\..\\sdgo\\mods\\native_display\\effects\\wound-sparks.fx",{L"txrs\\1637.txr",L"txrs\\0022.txr"}};
 const EffectFile kDust{"..\\sdgo\\mods\\native_display\\effects\\collapse-dust.fx",
@@ -443,7 +443,9 @@ void Battlefield::Emit() {
     if (!impl_) return;
     auto& s=*impl_;
     for (const auto& cloud:std::exchange(s.clouds,{}))
-        if (!createEffect || !Spawn(kDust,cloud.at,cloud.size*.05f,{0,1,0},{1,0,0})) {
+        // The puffs face the camera. Level ground would cut them in a straight
+        // line, so they start above it.
+        if (!createEffect || !Spawn(kDust,{cloud.at.x,cloud.at.y+cloud.size*.8f,cloud.at.z},cloud.size*.05f,{0,1,0},{1,0,0})) {
             if (createEffect && !std::exchange(s.dustless,true)) s.api->Log(s.mod,SDGO_LOG_WARN,"collapse dust unavailable: the effect could not be created");
             break;
         }

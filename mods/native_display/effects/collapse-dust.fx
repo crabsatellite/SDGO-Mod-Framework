@@ -16,12 +16,12 @@ Begin Actor
         FadeIn=True
         FadeInEndTime=0.20
         FadeOut=True
-        FadeOutStartTime=0.90
+        FadeOutStartTime=0.70
         LifetimeRange=(Min=2.20,Max=3.80)
         StartLocationShape=PTLS_Box
-        StartLocationRange=(X=(Min=-12.0,Max=12.0),Y=(Min=-12.0,Max=12.0),Z=(Min=0.0,Max=8.0))
-        StartVelocityRange=(X=(Min=-16.0,Max=16.0),Y=(Min=-16.0,Max=16.0),Z=(Min=3.0,Max=15.0))
-        Acceleration=(X=0.0,Y=0.0,Z=1.0)
+        StartLocationRange=(X=(Min=-12.0,Max=12.0),Y=(Min=-12.0,Max=12.0),Z=(Min=16.0,Max=26.0))
+        StartVelocityRange=(X=(Min=-16.0,Max=16.0),Y=(Min=-16.0,Max=16.0),Z=(Min=14.0,Max=24.0))
+        Acceleration=(X=0.0,Y=0.0,Z=-1.0)
         SpinParticles=True
         SpinsPerSecondRange=(X=(Min=-0.12,Max=0.12))
         StartSpinRange=(X=(Min=0.0,Max=1.0))
@@ -30,7 +30,7 @@ Begin Actor
         UseSizeScale=True
         UseRegularSizeScale=False
         SizeScale=(RelativeTime=0.0,RelativeSize=0.6)
-        SizeScale=(RelativeTime=1.0,RelativeSize=2.8)
+        SizeScale=(RelativeTime=1.0,RelativeSize=2.2)
     End Object
     Begin Object Class=SpriteEmitter Name=Dust
         DrawStyle=PTDS_Brighten
@@ -48,12 +48,12 @@ Begin Actor
         FadeIn=True
         FadeInEndTime=0.20
         FadeOut=True
-        FadeOutStartTime=0.90
+        FadeOutStartTime=0.70
         LifetimeRange=(Min=2.20,Max=3.80)
         StartLocationShape=PTLS_Box
-        StartLocationRange=(X=(Min=-12.0,Max=12.0),Y=(Min=-12.0,Max=12.0),Z=(Min=0.0,Max=8.0))
-        StartVelocityRange=(X=(Min=-16.0,Max=16.0),Y=(Min=-16.0,Max=16.0),Z=(Min=3.0,Max=15.0))
-        Acceleration=(X=0.0,Y=0.0,Z=1.0)
+        StartLocationRange=(X=(Min=-12.0,Max=12.0),Y=(Min=-12.0,Max=12.0),Z=(Min=16.0,Max=26.0))
+        StartVelocityRange=(X=(Min=-16.0,Max=16.0),Y=(Min=-16.0,Max=16.0),Z=(Min=14.0,Max=24.0))
+        Acceleration=(X=0.0,Y=0.0,Z=-1.0)
         SpinParticles=True
         SpinsPerSecondRange=(X=(Min=-0.12,Max=0.12))
         StartSpinRange=(X=(Min=0.0,Max=1.0))
@@ -62,6 +62,6 @@ Begin Actor
         UseSizeScale=True
         UseRegularSizeScale=False
         SizeScale=(RelativeTime=0.0,RelativeSize=0.6)
-        SizeScale=(RelativeTime=1.0,RelativeSize=2.8)
+        SizeScale=(RelativeTime=1.0,RelativeSize=2.2)
     End Object
 End Actor

@@ -56,6 +56,8 @@ struct Mesh {
     XMFLOAT4X4 world{}, normal{};
     float params[8]{};
     bool translucent{}, offscreen{}, faded{};
+    bool settled=true;  // stood solid at this place before
+    float opacity=1;    // how much of it the game shows
     float centre[3]{}, radius=-1.f; // unknown when negative
 };
 // One solid piece of the map or of a unit, at one place.
@@ -325,8 +327,8 @@ struct World::Impl {
         const bool additive=blend && dest==D3DBLEND_ONE;
         // Anything drawn without depth is an effect, unless it is a faded
         // building that was solid at the same place before.
-        const bool faded=!zw && blend && !additive && call.indexed && !call.data && !solid.empty();
-        if (!enabled||(!zw&&!additive&&!faded)||(call.offscreen&&additive))return;
+        const bool faded=!zw && blend && !additive && !call.moving && call.indexed && !call.data && !solid.empty();
+        if (!enabled||(!zw&&!additive&&!faded&&!call.moving)||(call.offscreen&&additive))return;
         DWORD fvf=0;
         d->GetFVF(&fvf);
         if ((fvf&D3DFVF_POSITION_MASK)==D3DFVF_XYZRHW)return;
@@ -417,6 +419,7 @@ struct World::Impl {
         // They still cast shadows, but must not enter the solid surface buffer.
         if(blend) {
             float opacity=mat.Diffuse.a;
+            bool painted=vs;    // whether the material decides how much shows
             for(DWORD stage=0;stage<2;++stage) {
                 DWORD op=0,first=0,second=0,factor=0;
                 d->GetTextureStageState(stage,D3DTSS_ALPHAOP,&op);
@@ -424,10 +427,18 @@ struct World::Impl {
                 d->GetTextureStageState(stage,D3DTSS_ALPHAARG1,&first);
                 d->GetTextureStageState(stage,D3DTSS_ALPHAARG2,&second);
                 const bool uses=(first&D3DTA_SELECTMASK)==D3DTA_TFACTOR || (op!=D3DTOP_SELECTARG1 && (second&D3DTA_SELECTMASK)==D3DTA_TFACTOR);
+                const auto paints=[&](DWORD arg){arg&=D3DTA_SELECTMASK;return arg==D3DTA_DIFFUSE || (!stage && arg==D3DTA_CURRENT);};
+                painted=painted || (op!=D3DTOP_SELECTARG2 && paints(first)) || (op!=D3DTOP_SELECTARG1 && paints(second));
                 if(uses && SUCCEEDED(d->GetRenderState(D3DRS_TEXTUREFACTOR,&factor)))
-                    opacity=std::min(opacity,float(factor>>24)/255.f);
+                    { opacity=std::min(opacity,float(factor>>24)/255.f);m.opacity=std::min(m.opacity,float(factor>>24)/255.f); }
             }
             m.translucent=m.translucent || opacity<.97f;
+            if(painted)m.opacity=std::min(m.opacity,mat.Diffuse.a);
+            if(m.opacity<.97f && !call.moving) {
+                const auto known=solid.find(piece);
+                m.settled=known!=solid.end() && known->second.last-known->second.first>=60;
+                if(m.settled)known->second.last=frame;
+            }
         }
         m.params[4]=std::clamp(mat.Power/96.f+.20f,.16f,.86f);
         if(vs)++stats.actorShaders;
@@ -610,11 +621,17 @@ struct World::Impl {
             for(auto& m:meshes) {
                 if((m.translucent || m.offscreen) && !casting)continue;
                 // A hidden unit fades the same way. Its shadow must go as well.
+                const bool unit=casting && m.opacity<.97f && f.part && f.part(&m.world._11,false);
                 if(m.faded && f.part && f.part(&m.world._11,false))continue;
+                // A building the camera looks through still stands there. Units and
+                // effects cast only as much shadow as there is to see of them.
+                const float shown=casting && !m.call.moving && (unit || !m.settled)?std::clamp(m.opacity,0.f,1.f):1.f;
+                if(shown<.03f)continue;
                 if(sunlit && !casts(m,pass)){++stats.shadowSkips;continue;}
                 d->SetVertexShaderConstantF(0,&m.world._11,4);
                 if(!casting)d->SetVertexShaderConstantF(4,&m.normal._11,4);
-                d->SetPixelShaderConstantF(24,m.params,2);
+                if(casting){float params[8];std::memcpy(params,m.params,sizeof params);params[7]=shown>=.97f?0:1-shown;d->SetPixelShaderConstantF(24,params,2);}
+                else d->SetPixelShaderConstantF(24,m.params,2);
                 d->SetTexture(0,m.texture?m.texture:white.Get());
                 if(detailed) {
                     const PartDamage* part=f.part?f.part(&m.world._11,true):nullptr;

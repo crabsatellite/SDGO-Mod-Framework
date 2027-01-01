@@ -118,7 +118,7 @@ bool Rubble::Break(const std::vector<RubbleSurface>& surfaces,const RubbleSettin
     }
     whole.Measure();
     if (whole.size<20) return false;
-    low_=whole.box.low; high_=whole.box.high;
+    low_=whole.box.low; high_=whole.box.high; deck_=low_.y;
     const Point3 extent=high_-low_;
     const float finest=std::clamp(whole.size*.16f,24.f,320.f);
     std::vector<Piece> pieces; pieces.push_back(std::move(whole));
@@ -203,12 +203,23 @@ bool Rubble::Break(const std::vector<RubbleSurface>& surfaces,const RubbleSettin
 }
 
 float Rubble::Floor(float x,float z) const {
-    float base=ground_?ground_(x,z):low_.y;
+    float base=ground_?ground_(x,z):deck_;
     // A building on a deck or a bridge falls onto that, not through it.
-    if (x>low_.x-10 && x<high_.x+10 && z>low_.z-10 && z<high_.z+10) base=std::max(base,low_.y);
+    if (x>low_.x-10 && x<high_.x+10 && z>low_.z-10 && z<high_.z+10) base=std::max(base,deck_);
     const int i=int((x-pile_.low.x)/pile_.cell),j=int((z-pile_.low.z)/pile_.cell);
     if (i>=0 && j>=0 && i<pile_.across && j<pile_.deep) base+=pile_.height[std::size_t(j)*pile_.across+i];
     return base;
+}
+bool Rubble::Lose(const Rubble& below) {
+    if (settings_.weightless || chunks_.empty() || !(below.deck_<deck_-1)) return false;
+    const auto size=high_-low_;
+    if (below.low_.y>=low_.y-1 || below.high_.y<low_.y-std::max(20.f,size.y*.05f)) return false;
+    const float across=std::min(high_.x,below.high_.x)-std::max(low_.x,below.low_.x),deep=std::min(high_.z,below.high_.z)-std::max(low_.z,below.low_.z);
+    if (across<=0 || deep<=0 || across*deep<size.x*size.z*.5f) return false;
+    deck_=below.deck_;
+    std::fill(pile_.height.begin(),pile_.height.end(),0.f);
+    for (auto& c:chunks_) if (c.sink<=0) c.resting=c.landed=false;
+    return true;
 }
 void Rubble::Heap(const RubbleChunk& c) {
     Point3 axes[3]; Axes(c.turn,axes);
@@ -274,6 +285,15 @@ bool Rubble::Step(float seconds) {
     return any;
 }
 
+void Rubble::Reveal(Point3 eye,Point3 player,float seconds) {
+    const auto line=player-eye; const float length=std::max(Dot(line,line),1e-3f);
+    for (auto& c:chunks_) {
+        const Point3 middle{c.at.x,c.at.y-c.sink,c.at.z};
+        const auto nearest=eye+line*std::clamp(Dot(middle-eye,line)/length,0.f,1.f);
+        const bool blocks=Length(middle-nearest)<Length(c.half)*.85f+12;
+        c.veil=std::clamp(c.veil+(blocks?seconds:-seconds)*6,0.f,1.f);
+    }
+}
 void Rubble::Place(const RubbleChunk& c,float m[16]) const {
     Point3 axes[3]; Axes(c.turn,axes);
     for (int k=0;k<3;++k) { m[k*4]=axes[k].x*c.scale; m[k*4+1]=axes[k].y*c.scale; m[k*4+2]=axes[k].z*c.scale; m[k*4+3]=0; }

@@ -118,13 +118,18 @@ void UnitDamage::Describe(std::uint32_t node, float now, PartDamage& out) const 
     out.state[0]=float(n);
 }
 bool UnitDamage::Open(unsigned pick, const std::vector<Part>& parts, float now, Leak& out) const {
+    // Deep wounds first. A unit worn down by rapid fire alone leaks from the
+    // bullet holes. Scuffs from a successful guard never open the armour.
+    bool deep=false;
+    for (const auto& part:parts) if (const auto it=parts_.find(part.node);it!=parts_.end())
+        for (const auto& w:it->second) deep=deep || w.kind<=WoundKind::Melt || w.kind==WoundKind::Blast;
     unsigned total=0;
     for (int pass=0;pass<2;++pass) {
         for (const auto& part:parts) {
             const auto it=parts_.find(part.node);
             if (it==parts_.end()) continue;
             for (const auto& w:it->second) {
-                if (w.kind>=WoundKind::Chip && w.kind!=WoundKind::Blast) continue;
+                if (w.kind==WoundKind::Scuff || (deep && w.kind==WoundKind::Chip)) continue;
                 if (!pass) { ++total; continue; }
                 if (pick--) continue;
                 const float scale=RowScale(part.world);

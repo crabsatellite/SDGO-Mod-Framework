@@ -152,6 +152,16 @@ bool ReadBlock(const BYTE* block, BYTE** document, Note& out) {
         return true;
     } __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
+bool ReadView(BYTE** document, Point3& eye, Point3& player) {
+    __try {
+        auto* doc=document?*document:nullptr; if (!doc) return false;
+        auto* camera=Read<BYTE*>(doc,0x82C8); if (!camera) return false;
+        eye=Read<Point3>(camera,0x88);
+        auto* unit=Read<BYTE*>(doc,0x88); auto* scene=unit?Read<BYTE*>(unit,8):nullptr;
+        player=scene?Read<Point3>(scene,0x88):eye;
+        return std::isfinite(eye.x+eye.y+eye.z+player.x+player.y+player.z);
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
 std::uint16_t Kind(const void* message) {
     __try { return message?Read<std::uint16_t>(message,0):0; } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }
@@ -230,6 +240,12 @@ struct Collapse::Impl {
         if (trace) api->Log(mod,SDGO_LOG_INFO,"collapse: object=%u surfaces=%u triangles=%u pieces=%u drawn=%u size=%.0fx%.0fx%.0f",note.object,unsigned(capture.surfaces.size()),
             unsigned(capture.triangles),unsigned(b.rubble.Chunks().size()),unsigned(v.size()/3),note.box[3]-note.box[0],note.box[4]-note.box[1],note.box[5]-note.box[2]);
         buildings.push_back(std::move(b));
+        // Storeys of a tower are separate buildings. Whichever goes first, all
+        // of them end up on the ground.
+        for (bool again=true;again;) {
+            again=false;
+            for (auto& upper:buildings) for (const auto& lower:buildings) if (&upper!=&lower && upper.rubble.Lose(lower.rubble)) again=true;
+        }
         return true;
     }
     bool Receive(const BYTE* block, const void* message) {
@@ -294,8 +310,10 @@ void Collapse::Attach(void* renderer, IDirect3DDevice9* device, const TerrainKey
 void Collapse::Advance(float seconds) {
     if (!impl_) return;
     auto& s=*impl_;
+    Point3 eye,player; const bool view=!s.buildings.empty() && ReadView(s.document,eye,player);
     for (auto b=s.buildings.begin();b!=s.buildings.end();) {
         const bool alive=b->rubble.Step(seconds);
+        if (view) b->rubble.Reveal(eye,player,seconds);
         for (const auto& p:b->rubble.TakePuffs()) if (s.dust.size()<24) s.dust.push_back({p.at,p.size});
         b=alive?std::next(b):s.buildings.erase(b);
     }
@@ -314,17 +332,23 @@ void Collapse::Draw() {
     d->SetTextureStageState(1,D3DTSS_COLOROP,D3DTOP_DISABLE); d->SetTextureStageState(1,D3DTSS_ALPHAOP,D3DTOP_DISABLE);
     d->SetSamplerState(0,D3DSAMP_ADDRESSU,D3DTADDRESS_WRAP); d->SetSamplerState(0,D3DSAMP_ADDRESSV,D3DTADDRESS_WRAP);
     d->SetIndices(s.indices.Get());
-    for (const auto& b:s.buildings) {
+    d->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA); d->SetRenderState(D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA); d->SetRenderState(D3DRS_BLENDOP,D3DBLENDOP_ADD);
+    for (int veiled=0;veiled<2;++veiled) for (const auto& b:s.buildings) {
         d->SetStreamSource(0,b.vertices.Get(),0,sizeof(RubbleVertex));
         for (const auto& c:b.rubble.Chunks()) {
-            if (c.gone) continue;
+            if (c.gone || (c.veil>0)!=(veiled!=0)) continue;
+            if (veiled) {
+                d->SetRenderState(D3DRS_ALPHABLENDENABLE,TRUE); d->SetRenderState(D3DRS_ZWRITEENABLE,FALSE);
+                d->SetTextureStageState(0,D3DTSS_ALPHAARG1,D3DTA_TFACTOR);
+                d->SetRenderState(D3DRS_TEXTUREFACTOR,DWORD((.94f-.79f*c.veil)*255)<<24|0xFFFFFF);
+            }
             D3DMATRIX world{}; b.rubble.Place(c,&world.m[0][0]);
             d->SetTransform(D3DTS_WORLD,&world);
             for (const auto& part:c.parts) {
                 const auto& skin=b.skins[part.surface];
                 d->SetTexture(0,skin.texture.Get()); d->SetMaterial(&skin.material);
                 d->SetRenderState(D3DRS_LIGHTING,skin.lighting);
-                d->SetRenderState(D3DRS_ALPHATESTENABLE,skin.test); d->SetRenderState(D3DRS_ALPHAREF,skin.reference); d->SetRenderState(D3DRS_ALPHAFUNC,skin.function);
+                d->SetRenderState(D3DRS_ALPHATESTENABLE,skin.test && !veiled); d->SetRenderState(D3DRS_ALPHAREF,skin.reference); d->SetRenderState(D3DRS_ALPHAFUNC,skin.function);
                 for (unsigned done=0;done<part.count;done+=kIndices) {
                     const unsigned n=std::min(part.count-done,kIndices);
                     s.facade->DrawMoving(INT(part.start+done),n);

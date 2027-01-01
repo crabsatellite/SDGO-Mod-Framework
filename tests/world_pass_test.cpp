@@ -160,7 +160,8 @@ int wmain(int argc,wchar_t** argv) {
         // A faded building is drawn without depth. It keeps its shadow when it
         // stood there before, and an unknown see-through plate gets none.
         // What the camera does not see casts a shadow but has no surface.
-        auto single=[&](bool solid,float x,bool offscreen,float yaw) {
+        float shade=0;  // how much of the plate's middle the sun sees covered
+        auto single=[&](bool solid,float x,bool offscreen,float yaw,float alpha=1) {
             world.Begin();
             auto view=f.view;
             const float c=std::cos(yaw),s=std::sin(yaw);
@@ -172,9 +173,9 @@ int wmain(int argc,wchar_t** argv) {
             d->SetTransform(D3DTS_VIEW,&view);d->SetTransform(D3DTS_PROJECTION,&f.projection);d->SetTransform(D3DTS_WORLD,&model);
             d->SetVertexShader(nullptr);d->SetPixelShader(nullptr);
             d->SetRenderState(D3DRS_ZENABLE,TRUE);d->SetRenderState(D3DRS_ZWRITEENABLE,solid);
-            d->SetRenderState(D3DRS_ALPHABLENDENABLE,!solid);
+            d->SetRenderState(D3DRS_ALPHABLENDENABLE,!solid || alpha<1);
             d->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA);d->SetRenderState(D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA);
-            D3DMATERIAL9 paint{};paint.Diffuse={1,1,1,solid?1.f:.4f};d->SetMaterial(&paint);
+            D3DMATERIAL9 paint{};paint.Diffuse={1,1,1,solid?alpha:.4f};d->SetMaterial(&paint);
             d->SetTexture(0,nullptr);d->SetFVF(D3DFVF_XYZ|D3DFVF_NORMAL|D3DFVF_TEX1);
             d->SetStreamSource(0,flat.Get(),0,sizeof(Vertex));d->SetIndices(ib.Get());
             auto call=DrawCall::Make(D3DPT_TRIANGLELIST,0,0,4,0,2);call.offscreen=offscreen;
@@ -197,6 +198,9 @@ int wmain(int argc,wchar_t** argv) {
                 SUCCEEDED(d->GetRenderTargetData(surface.Get(),copy.Get())) && SUCCEEDED(copy->LockRect(&lock,nullptr,D3DLOCK_READONLY)),"shadow readback");
             const int px=int((.5f+.5f*q[0])*info.Height),py=int((.5f-.5f*q[1])*info.Height);
             depth0=reinterpret_cast<const float*>(static_cast<const BYTE*>(lock.pBits)+py*lock.Pitch)[px];
+            shade=0;
+            for(int y=-4;y<4;++y)for(int k=-4;k<4;++k)
+                shade+=std::abs(reinterpret_cast<const float*>(static_cast<const BYTE*>(lock.pBits)+(py+y)*lock.Pitch)[px+k]-q[2])<.01f?1/64.f:0;
             copy->UnlockRect();
             const bool covered=std::abs(depth0-q[2])<.002f;
             d->SetDepthStencilSurface(nullptr);d->SetRenderTarget(0,back.Get());d->SetDepthStencilSurface(depth.Get());
@@ -210,6 +214,18 @@ int wmain(int argc,wchar_t** argv) {
             const auto [covered,stats]=single(false,0,false,0);
             Require(covered && stats.faded==1 && stats.surfaceSamples==0,"faded building lost its shadow");
         }
+        // Effects carry invisible plates, and units fade in and out.
+        for(DWORD stage=0;stage<1;++stage) {
+            d->SetTextureStageState(stage,D3DTSS_ALPHAOP,D3DTOP_MODULATE);
+            d->SetTextureStageState(stage,D3DTSS_ALPHAARG1,D3DTA_TEXTURE);d->SetTextureStageState(stage,D3DTSS_ALPHAARG2,D3DTA_DIFFUSE);
+        }
+        single(true,500,false,0,0);Require(shade==0,"an invisible plate cast a shadow");
+        single(true,500,false,0,.25f);const float faint=shade;
+        single(true,500,false,0,.75f);const float strong=shade;
+        std::cout<<"fading shadow "<<faint<<' '<<strong<<"\n";
+        Require(faint>.1f && faint<.4f && strong>.6f && strong<.9f,"a fading shape's shadow must fade with it");
+        single(true,500,false,0);Require(shade>.98f,"a solid plate lost its shadow");
+        single(true,0,false,0,.25f);Require(shade>.98f,"a building the camera looks through lost its shadow");
         for(const float yaw:{0.f,.7f,1.6f,3.1f,4.4f}) {
             const auto [covered,stats]=single(true,300,true,yaw);
             Require(covered && stats.offscreen==1 && stats.surfaceSamples==0 && !stats.materialDraws,"shadow depends on the view direction");
@@ -344,8 +360,10 @@ int wmain(int argc,wchar_t** argv) {
                     Require(std::abs(leak.at.z-250)<1 && leak.away.z<-.9f && std::abs(leak.age-1)<.01f,"a leak points out of the armour");
                 }
                 Require(opened==6 && !unit.Open(0,{elsewhere},2,leak),"open wounds on this plate only");
-                UnitDamage light;light.Add({WoundKind::Chip,{58,46,250},{58,46,250},forward,3.5f},{plate},1);
-                Require(!light.Open(0,{plate},2,leak),"a chip never opens the armour");
+                UnitDamage light;light.Add({WoundKind::Scuff,{58,18,250},{58,18,250},forward,8.f},{plate},1);
+                Require(!light.Open(0,{plate},2,leak),"a scuff never opens the armour");
+                light.Add({WoundKind::Chip,{58,46,250},{58,46,250},forward,3.5f},{plate},1);
+                Require(light.Open(0,{plate},2,leak) && leak.kind==WoundKind::Chip,"bullet holes leak without deeper wounds");
                 // Optional preview: <raw image> <seconds after the hit> <health>.
                 if(argc==5){unit.Health(_wtoi(argv[4]),1000);unit.Describe(3,1+float(_wtof(argv[3])),worn);}
                 f.part=[&](const float* world,bool)->const PartDamage*{return world[14]==250?&worn:nullptr;};

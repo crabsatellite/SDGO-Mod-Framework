@@ -20,6 +20,7 @@ struct RubbleChunk {
     Point3 at{}, velocity{}, spin{};
     float turn[4]{0,0,0,1};               // quaternion
     float release{}, sink{}, scale{1};
+    float veil{};                         // 0 solid, 1 see-through
     bool resting{}, landed{}, gone{};
 };
 struct RubblePuff { Point3 at; float size{}; };
@@ -35,6 +36,12 @@ public:
     bool Break(const std::vector<RubbleSurface>& surfaces, const RubbleSettings& settings, Ground ground);
     // Advances the fall. Returns false once everything has gone.
     bool Step(float seconds);
+    // Pieces between the camera and the player turn see-through, as the
+    // game's own buildings do, so that debris never hides the fight.
+    void Reveal(Point3 eye, Point3 player, float seconds);
+    // When the building below came down as well, the pieces fall on to where
+    // that one stood. Returns true when this changed anything.
+    bool Lose(const Rubble& below);
     void Place(const RubbleChunk& chunk, float world[16]) const;
     const std::vector<RubbleVertex>& Vertices() const { return vertices_; }
     const std::vector<RubbleChunk>& Chunks() const { return chunks_; }
@@ -51,6 +58,6 @@ private:
     Pile pile_;
     RubbleSettings settings_;
     Point3 low_{}, high_{};
-    float age_{}, settled_{};
+    float age_{}, settled_{}, deck_{};    // deck: the height it stood on
 };
 }

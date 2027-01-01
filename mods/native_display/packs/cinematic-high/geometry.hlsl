@@ -245,8 +245,13 @@ RefinedBuffers SurfacePS(float3 n:TEXCOORD0,float2 uv:TEXCOORD1,float z:TEXCOORD
     o.reference=float4(base.rgb*material.rgb,heat>.004?1+heat:saturate(metal));
     return o;
 }
-float4 CasterPS(float2 uv:TEXCOORD1,float z:TEXCOORD2):COLOR0 {
+// A shape that fades in or out casts a shadow as faint as itself: part of its
+// texels are left out and the shadow filter blends the rest.
+static const float4x4 Screen={1,9,3,11, 13,5,15,7, 4,12,2,10, 16,8,14,6};
+float4 CasterPS(float2 uv:TEXCOORD1,float z:TEXCOORD2,float2 pixel:VPOS):COLOR0 {
     clip(tex2D(Albedo,uv).a-material.w);
+    float2 cell=fmod(floor(pixel),4);
+    clip(Screen[cell.y][cell.x]/16.5-factors.w);
     return z;
 }
 struct WaterOut { float4 pos:POSITION0; float depth:TEXCOORD0; };

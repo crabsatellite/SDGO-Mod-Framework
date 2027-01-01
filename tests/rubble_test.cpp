@@ -82,10 +82,39 @@ int main() {
     CHECK(mean/drift.Chunks().size()>-5);
     alive=true; for (int i=0;i<60*20 && alive;++i) alive=drift.Step(1/60.f);
     CHECK(!alive);
+    // Debris between the camera and the player clears the view, then returns.
+    Rubble close; settings.weightless=false; CHECK(close.Break(walls,settings,{}));
+    const auto block=close.Chunks()[0].at; const Point3 eye{block.x,block.y,block.z-600},player{block.x,block.y,block.z+600},aside{block.x+9000,block.y,block.z};
+    for (int i=0;i<30;++i) close.Reveal(eye,player,1/60.f);
+    CHECK(close.Chunks()[0].veil==1);
+    for (int i=0;i<30;++i) close.Reveal(aside,{aside.x,aside.y,aside.z+300},1/60.f);
+    CHECK(std::all_of(close.Chunks().begin(),close.Chunks().end(),[](auto& c) { return c.veil==0; }));
     // Broken input is refused.
     Rubble none; auto bad=walls; bad[0].triangles[3].p.x=NAN;
     CHECK(!none.Break(bad,settings,{})); CHECK(!none.Break({},settings,{}));
     CHECK(!none.Break({Box({0,0,0},{2,2,2})},settings,{}));
+    // A tower of three: whatever order they break in, nothing stays in the air.
+    for (const bool upward:{true,false}) {
+        Rubble storeys[3]; bool broken[3]{};
+        const auto fall=[&](int k) {
+            RubbleSettings one; one.seed=5+k; one.hit={130,k*200.f+50,0}; one.push={-1,0,0};
+            CHECK(storeys[k].Break({Box({-130,k*200.f,-130},{130,k*200.f+200,130})},one,[](float,float) { return 0.f; })); broken[k]=true;
+            for (bool again=true;again;) { again=false; for (int a=0;a<3;++a) for (int b=0;b<3;++b) if (a!=b && broken[a] && broken[b] && storeys[a].Lose(storeys[b])) again=true; }
+        };
+        const auto highest=[&](int k) { float y=-1e9f; for (const auto& c:storeys[k].Chunks()) y=std::max(y,c.at.y); return y; };
+        fall(upward?0:2);
+        if (!upward) { for (int i=0;i<200;++i) storeys[2].Step(1/60.f); CHECK(highest(2)>400); }   // on the roof below
+        fall(1); fall(upward?2:0);
+        for (int i=0;i<240;++i) for (auto& s:storeys) s.Step(1/60.f);
+        for (int k=0;k<3;++k) CHECK(highest(k)<140);
+    }
+    // A neighbour does not take a building's floor away.
+    {
+        Rubble deck,side; RubbleSettings one; one.hit={0,210,0}; one.push={1,0,0};
+        CHECK(deck.Break({Box({-100,200,-100},{100,400,100})},one,[](float,float) { return 0.f; }));
+        CHECK(side.Break({Box({90,0,-100},{300,300,100})},one,[](float,float) { return 0.f; }));
+        CHECK(!deck.Lose(side) && !side.Lose(deck));
+    }
     if (!failures) std::puts("rubble ok");
     return failures!=0;
 }
