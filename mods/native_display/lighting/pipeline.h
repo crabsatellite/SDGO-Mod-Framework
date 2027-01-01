@@ -58,8 +58,8 @@ private:
     native_display::SoundScene sound_{};
     float lastCamera_[3]{};
     bool hasCamera_=false;
-    struct Climate { DWORD fog; bool space; };
-    Steady<Climate> climate_;
+    Steady<DWORD> climate_;
+    bool inSpace_=false;
     Steady<D3DVECTOR> key_;
     TerrainKey ground_{};
     ULONGLONG observed_{};

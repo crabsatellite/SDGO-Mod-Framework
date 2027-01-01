@@ -155,6 +155,25 @@
       "activation": "restart_required"
     },
     {
+      "id": "building_collapse",
+      "key": "BuildingCollapse",
+      "label": "建筑倒塌（需开启战斗光影）",
+      "type": "choice",
+      "default": "off",
+      "options": [
+        "off",
+        "on"
+      ],
+      "option_labels": {
+        "off": "关闭",
+        "on": "开启"
+      },
+      "file": "mod.ini",
+      "section": "settings",
+      "audience": "user",
+      "activation": "restart_required"
+    },
+    {
       "id": "time_of_day",
       "key": "TimeOfDay",
       "label": "光影时段",

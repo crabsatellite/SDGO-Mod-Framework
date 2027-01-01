@@ -334,6 +334,18 @@ int wmain(int argc,wchar_t** argv) {
                 Require(Heat(WoundKind::Slash,12)>.1f && Heat(WoundKind::Slash,90)<.01f,"a sabre cut must smoulder, then cool");
                 PartDamage worn;unit.Health(250,1000);unit.Describe(3,1.2f,worn);
                 Require(worn.state[1]>.74f && worn.state[1]<.76f,"wear follows health");
+                // Smoke first, sparks close to the end, and only from open wounds.
+                Require(SmokeRate(.5f)==0 && SmokeRate(.6f)>0 && SmokeRate(.9f)>SmokeRate(.6f),"smoke starts past half the health");
+                Require(SparkRate(.6f)==0 && SparkRate(.9f)>0,"sparks start near destruction");
+                unsigned opened=0;Leak leak;
+                for(unsigned pick=0;pick<6;++pick)if(unit.Open(pick,{plate},2,leak)) {
+                    ++opened;
+                    Require(leak.kind!=WoundKind::Chip && leak.kind!=WoundKind::Scuff,"paint marks must not leak");
+                    Require(std::abs(leak.at.z-250)<1 && leak.away.z<-.9f && std::abs(leak.age-1)<.01f,"a leak points out of the armour");
+                }
+                Require(opened==6 && !unit.Open(0,{elsewhere},2,leak),"open wounds on this plate only");
+                UnitDamage light;light.Add({WoundKind::Chip,{58,46,250},{58,46,250},forward,3.5f},{plate},1);
+                Require(!light.Open(0,{plate},2,leak),"a chip never opens the armour");
                 // Optional preview: <raw image> <seconds after the hit> <health>.
                 if(argc==5){unit.Health(_wtoi(argv[4]),1000);unit.Describe(3,1+float(_wtof(argv[3])),worn);}
                 f.part=[&](const float* world,bool)->const PartDamage*{return world[14]==250?&worn:nullptr;};

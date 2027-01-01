@@ -264,11 +264,12 @@ void Pipeline::Observe(bool space,const TerrainKey* terrain) {
         terrain->dz!=ground_.dz || std::memcmp(terrain->heights,ground_.heights,sizeof(ground_.heights)))) {
         ground_=*terrain;climate_.Reset();key_.Reset();
     }
-    const auto climate=climate_.Update({fog,space},elapsed,.6f,[&](const Climate& a,const Climate& b) {
-        const auto x=Classify(a.fog,a.space,options_.hour,options_.weather),y=Classify(b.fog,b.space,options_.hour,options_.weather);
-        return a.space==b.space && x.hour==y.hour && x.weather==y.weather;
+    // Space or ground is a property of the map, so a change is a new scene.
+    if(space!=inSpace_) { inSpace_=space;climate_.Reset();key_.Reset(); }
+    fog=climate_.Update(fog,elapsed,.6f,[&](DWORD a,DWORD b) {
+        const auto x=Classify(a,space,options_.hour,options_.weather),y=Classify(b,space,options_.hour,options_.weather);
+        return x.hour==y.hour && x.weather==y.weather;
     });
-    fog=climate.fog;space=climate.space;
     conditions_ = Classify(fog, space, options_.hour, options_.weather);
     lampCount_ = 0;
     for (DWORD i=0;i<8;++i) {

@@ -43,19 +43,21 @@ Enable Native borderless display in Manager, choose **高画质光影** under **
 - Space maps keep their star fields and planets. Ground clouds, fog, precipitation, water and ambience are disabled. Open ground maps can fill a missing sky pass.
 - Manager builds a local lighting index from installed maps. Launch through Manager after installing new maps to refresh it. Unrecognised terrain still uses the scene's geometry and lights. Existing maps need no edits. New maps can declare water surfaces and point lights.
 - Compact emissive meshes on stationary imported props cast light on nearby units. Range is estimated from mesh size. Overlapping lamp parts merge, and explicit point lights take priority. Moving or destructible props leave no fixed lights.
-- Shadow range is limited and objects culled by the game may be missing. Reflections prioritise the nearest main water plane, with screen sampling for other elevations. Mesh and texture detail depend on the original assets.
+- Buildings and units outside the view still cast shadows, so shadows hold still as the camera turns. Very distant objects cast none. Reflections prioritise the nearest main water plane, with screen sampling for other elevations. Mesh and texture detail depend on the original assets.
 - Shader Model 3.0 and the system shader compiler are required. MSAA or missing native depth sampling can reduce contact shadows and edge accuracy. If compilation fails, native rendering continues and the log identifies the error. To improve performance, reduce the rendering resolution or turn off battle lighting.
 
-### Refined materials and battle damage
+### Refined materials, battle damage and collapsing buildings
 
-Both are off by default. Refined materials needs battle lighting, and battle damage needs refined materials.
+All three are off by default. Refined materials needs battle lighting, battle damage needs refined materials, and collapsing buildings needs only battle lighting.
 
 - **Refined materials** derives relief from the lines already drawn in each texture, adds fine surface grain up close, and reflects the sky on metal and paint. With a material pack installed, matching textures switch to a sharper version with its own relief, roughness and metalness. Textures without a match stay as they are.
-- **Battle damage** marks the armour that was hit. Beam sabres leave a long molten cut that cools from white through orange to char. Beam weapons melt a pit. Rapid-fire weapons chip the paint down to metal. Heavy and special attacks leave dents and cracks. A successful guard leaves only light scuffs. Paint loss and soot grow as health drops. A respawn restores clean armour.
+- **Battle damage** marks the armour that was hit. Beam sabres leave a long molten cut that cools from white through orange to char. Beam weapons melt a pit. Rapid-fire weapons chip the paint down to metal. Heavy and special attacks leave dents and cracks. A successful guard leaves only light scuffs. Paint loss and soot grow as health drops. Wounds start to smoke once more than half the health is gone and throw sparks near destruction. A respawn restores clean armour. Destructible buildings also keep craters and scorch marks where they are hit.
 
 ![A cooling beam sabre cut and wear at low health](battle-damage.webp)
 
-Damage marks are visual only. They do not affect damage, collision, hit detection or network data, and each player sees them only on their own screen. The memory limit controls how much video memory a material pack may use. The least recently used materials are released first.
+- **Collapsing buildings**: a destroyed building breaks into large pieces from the point of impact. They fall one after another, pile up in a cloud of dust and sink into the ground after several seconds. On space maps the pieces drift apart. Ruins, fires and sounds set by the map still appear. The map and the server still decide which buildings can be destroyed and how much damage they take.
+
+Damage marks and debris are visual only. They do not affect damage, collision, hit detection or network data, and each player sees them only on their own screen. Units pass through the debris. The memory limit controls how much video memory a material pack may use. The least recently used materials are released first.
 
 See [Material pack format](material-packs.md) to make your own pack.
 

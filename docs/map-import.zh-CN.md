@@ -132,12 +132,12 @@ manifest = {
 
 | 字段 | 说明 |
 | --- | --- |
-| `schema`、`schema_version` | `sdgo.map-package`，`1`～`3`（命名原生物件需 v2；`launch_pads`、`objects[].ground` 与 `terrain.render` 需 v3） |
+| `schema`、`schema_version` | `sdgo.map-package`，`1`～`4`（命名原生物件需 v2；`launch_pads`、`objects[].ground` 与 `terrain.render` 需 v3；`block.ruin` 与 `block.supports` 需 v4） |
 | `map_key` | 唯一标识：`3..64` 个小写字母、数字、`.`、`_`、`-` |
 | `name`、`description` | `{"zh": …, "en": …}`；名称最多 48 字符，中文说明最多 99 个 UTF-16 代码单元 |
 | `modes`、`servers` | 对战模式（`normal`、`deathmatch`、`grid`、`tag`、`captain`、`ai`、`ai_battleship`；纯任务图可为空）与服务器类型（`training`、`beginner`、`expert`、`clan`） |
 | `terrain` | `half_extent`（`4096`/`8192`/`16384`）、`height`（257×257 灰度 PNG、`min`/`max`）、`render`（v3，`false` 隐藏地形网格）、`layers`（1–8 层 `texture`/`mask`/`tiling`）、`lighting`（`sun_direction` `y < 0`、`sun_color`、`ambient`、`bake_shadows`）、`fog`、`sky`、`play_area`（`half_x`、`half_z`、`ceiling`） |
-| `objects` | 最多 1024 个物件：`model` 或 `native_model`、`position`、`rotation_y`、`scale`、`collision`（`auto`、`none` 或碰撞盒列表）、可选 `only`（`pvp`/`mission`）；v2 增加 `id`、可破坏 `block`（`template`、`name`、可选 `hp`）、`initially_hidden`；v3 增加可行走 `ground`（`true` 或 1–64 个 glTF 节点名，按格距 `half_extent * 2 / 256` 采样到地形格点）与 `camera_fade` |
+| `objects` | 最多 1024 个物件：`model` 或 `native_model`、`position`、`rotation_y`、`scale`、`collision`（`auto`、`none` 或碰撞盒列表）、可选 `only`（`pvp`/`mission`）；v2 增加 `id`、可破坏 `block`（`template`、`name`、可选 `hp`）、`initially_hidden`；v3 增加可行走 `ground`（`true` 或 1–64 个 glTF 节点名，按格距 `half_extent * 2 / 256` 采样到地形格点）与 `camera_fade`；v4 为 `block` 增加 `ruin` 与 `supports`，见[可破坏建筑](#可破坏建筑) |
 | `spawns`、`sectors`、`item_patterns` | `team_a`/`team_b` 各 6 点、`shared` 1–12 点（第 *p* 阶段复活对应 `shared[2p-2]`/`shared[2p-1]`、区域 `warp` 点或 `enter.area`）、`grid_respawn_a`/`b`、任务 `sectors`、对称的 `red`/`blue` 道具组 |
 | `launch_pads` | v3：最多 64 个传送台（入口中心 `position`、落点 `target` 需在活动区且高于地面至少 20、低于 `ceiling`，`size` 50..1000 默认 300，`speed` 16..100 默认 40，无遮挡飞行距离 157..27081） |
 | `presentation`、`files` | `preview`（裁成 120×64 配上方 19 行发光英文像素名牌）、`minimap`、`bgm`、`boundary_lines`（默认 `true`），以及 `files` SHA-256 清单 |
@@ -201,6 +201,27 @@ manifest = {
 | rainVolume | 0–100% |
 | windVolume | 0–100% |
 | waterVolume | 0–100% |
+
+## 可破坏建筑
+
+带 `block` 的物件有独立 HP，血量由服务端判定，中途加入的玩家会看到已被摧毁的状态。`schema_version` 设为 `4` 后，可以再声明两项：
+
+- `ruin`：摧毁后留在原地的模型，可以是包内 `.glb`／`.gltf`，也可以是 `mdrs\NNNN.mod` 形式的客户端模型。废墟保留碰撞。不填则原地清空，道路随之打开。
+- `supports`：最多 3 个物件 `id`。本物件被摧毁时，它们跟着一起被摧毁，并可以继续带动各自支撑的物件。关系不能形成循环。
+
+把一座塔分成几段，各段声明自己撑着哪一段，打断底座就会整座倒下，只打掉塔顶则下面仍然站立：
+
+```json
+[
+  {"id": "tower_base", "model": "models/tower-base.glb", "position": [0, 0, 0],
+   "block": {"template": 80325, "name": {"zh": "塔楼底座", "en": "Tower base"}, "hp": 9000,
+             "ruin": "models/tower-ruin.glb", "supports": ["tower_top"]}},
+  {"id": "tower_top", "model": "models/tower-top.glb", "position": [0, 400, 0],
+   "block": {"template": 80325, "name": {"zh": "塔楼顶层", "en": "Tower top"}, "hp": 5000}}
+]
+```
+
+`template` 是客户端和服务端都已有的可破坏物件编号，决定命中特效、爆炸特效、声音和镜头震动。玩家开启[建筑倒塌](native-display.zh-CN.md#精细材质机体战损与建筑倒塌)后，任何可破坏物件都会自动碎裂落下，无需为它准备碎块模型。v2 与 v3 的地图包按原样编译。
 
 ## 地图光源
 

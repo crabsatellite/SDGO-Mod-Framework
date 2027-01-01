@@ -132,12 +132,12 @@ Every package file (`.glb`/`.gltf`, `.bin`, PNG/JPEG textures, MP3 BGM, `mission
 
 | Field | Meaning |
 | --- | --- |
-| `schema`, `schema_version` | `sdgo.map-package`, `1`–`3` (named objects require v2; `launch_pads`, `objects[].ground`, and `terrain.render` require v3) |
+| `schema`, `schema_version` | `sdgo.map-package`, `1`–`4` (named objects require v2; `launch_pads`, `objects[].ground`, and `terrain.render` require v3; `block.ruin` and `block.supports` require v4) |
 | `map_key` | Unique identifier: `3..64` lowercase letters, digits, `.`, `_`, `-` |
 | `name`, `description` | `{"zh": …, "en": …}`; names up to 48 chars, Chinese description up to 99 UTF-16 code units |
 | `modes`, `servers` | PvP modes (`normal`, `deathmatch`, `grid`, `tag`, `captain`, `ai`, `ai_battleship`; empty for mission-only) and servers (`training`, `beginner`, `expert`, `clan`) |
 | `terrain` | `half_extent` (`4096`/`8192`/`16384`), `height` (257×257 greyscale PNG, `min`, `max`), `render` (v3, `false` hides terrain mesh), `layers` (1–8 `texture`/`mask`/`tiling`), `lighting` (`sun_direction` `y < 0`, `sun_color`, `ambient`, `bake_shadows`), `fog`, `sky`, `play_area` (`half_x`, `half_z`, `ceiling`) |
-| `objects` | Up to 1024 objects: `model` or `native_model`, `position`, `rotation_y`, `scale`, `collision` (`auto`, `none`, or boxes), optional `only` (`pvp`/`mission`); v2 adds `id`, destroyable `block` (`template`, `name`, optional `hp`), `initially_hidden`; v3 adds walkable `ground` (`true` or 1–64 glTF node names sampled onto terrain vertices at spacing `half_extent * 2 / 256`) and `camera_fade` |
+| `objects` | Up to 1024 objects: `model` or `native_model`, `position`, `rotation_y`, `scale`, `collision` (`auto`, `none`, or boxes), optional `only` (`pvp`/`mission`); v2 adds `id`, destroyable `block` (`template`, `name`, optional `hp`), `initially_hidden`; v3 adds walkable `ground` (`true` or 1–64 glTF node names sampled onto terrain vertices at spacing `half_extent * 2 / 256`) and `camera_fade`; v4 adds `ruin` and `supports` to `block`, see [Destructible buildings](#destructible-buildings) |
 | `spawns`, `sectors`, `item_patterns` | `team_a`/`team_b` (6 each), `shared` (1–12; mission phase `p` respawns at `shared[2p-2]`/`shared[2p-1]`, sector `warp` points, or `enter.area`), `grid_respawn_a`/`b`, named `sectors`, symmetric `red`/`blue` item sets |
 | `launch_pads` | v3: up to 64 forced-move volumes (`position` trigger center, `target` landing point inside play area >=20 above ground and below `ceiling`, `size` 50..1000 default 300, `speed` 16..100 default 40, flight length 157..27081 unobstructed) |
 | `presentation`, `files` | `preview` (cropped 120×64 under 19-row pixel `name.en` tag), `minimap`, `bgm`, `boundary_lines` (default `true`), and `files` SHA-256 map |
@@ -201,6 +201,27 @@ Available values
 | rainVolume | 0–100% |
 | windVolume | 0–100% |
 | waterVolume | 0–100% |
+
+## Destructible buildings
+
+An object with a `block` has its own HP. The server decides when it is destroyed, and players who join later see it destroyed. With `schema_version` set to `4`, a block may declare two more fields:
+
+- `ruin` is the model left in place afterwards: a packaged `.glb`/`.gltf`, or a client model written as `mdrs\NNNN.mod`. Ruins keep their collision. Without this field nothing remains and the way is open.
+- `supports` lists up to three object `id`s that are destroyed together with this one. They can in turn bring down what they support. The links must not form a circle.
+
+Split a tower into sections and let each one name the section it carries. Destroying the base brings the whole tower down. Destroying only the top leaves the rest standing:
+
+```json
+[
+  {"id": "tower_base", "model": "models/tower-base.glb", "position": [0, 0, 0],
+   "block": {"template": 80325, "name": {"zh": "塔楼底座", "en": "Tower base"}, "hp": 9000,
+             "ruin": "models/tower-ruin.glb", "supports": ["tower_top"]}},
+  {"id": "tower_top", "model": "models/tower-top.glb", "position": [0, 400, 0],
+   "block": {"template": 80325, "name": {"zh": "塔楼顶层", "en": "Tower top"}, "hp": 5000}}
+]
+```
+
+`template` is the number of a destructible object that both the client and the server already have. It sets the hit effect, explosion, sound and camera shake. For players who turn on [collapsing buildings](native-display.md#refined-materials-battle-damage-and-collapsing-buildings), every destructible object breaks apart and falls by itself, so no debris model is needed. Version 2 and 3 packages compile as before.
 
 ## Map lighting
 
