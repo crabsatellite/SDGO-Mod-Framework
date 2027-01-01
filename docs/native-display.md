@@ -57,6 +57,8 @@ All three are off by default. Refined materials needs battle lighting, battle da
 
 - **Collapsing buildings**: a destroyed building breaks into large pieces from the point of impact. They fall one after another, pile up in a cloud of dust and sink into the ground after several seconds. On space maps the pieces drift apart. Ruins, fires and sounds set by the map still appear. The map and the server still decide which buildings can be destroyed and how much damage they take.
 
+![A street building and a tower coming down](building-collapse.webp)
+
 Damage marks and debris are visual only. They do not affect damage, collision, hit detection or network data, and each player sees them only on their own screen. Units pass through the debris, and pieces between the camera and your unit turn see-through. The memory limit controls how much video memory a material pack may use. The least recently used materials are released first.
 
 See [Material pack format](material-packs.md) to make your own pack.

@@ -2,6 +2,16 @@
   "schema_version": 1,
   "demos": [
     {
+      "id": "building-collapse",
+      "path": "docs/building-collapse.webp",
+      "since": "1.19.0",
+      "mods": ["native_display"],
+      "title_zh": "街边楼房与高塔倒塌",
+      "title_en": "A street building and a tower coming down",
+      "guide_zh": "docs/native-display.zh-CN.md",
+      "guide_en": "docs/native-display.md"
+    },
+    {
       "id": "battle-damage",
       "path": "docs/battle-damage.webp",
       "since": "1.18.0",
