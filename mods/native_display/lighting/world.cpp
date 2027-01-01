@@ -136,8 +136,13 @@ struct World::Impl {
     struct Presence { unsigned first,last; };
     std::unordered_map<Piece,Presence,PieceHash> solid;
     void Forget() {
-        if(frame%256)return;
-        for(auto it=solid.begin();it!=solid.end();)it=frame-it->second.last>1200?solid.erase(it):std::next(it);
+        // Moving parts leave a new place behind every frame. Drop those soon, or
+        // they crowd out the buildings.
+        if(frame%32)return;
+        for(auto it=solid.begin();it!=solid.end();) {
+            const unsigned gone=frame-it->second.last;
+            it=gone>1200||(gone>4 && it->second.last-it->second.first<60)?solid.erase(it):std::next(it);
+        }
     }
     // Local bounds of a draw, read once from static geometry.
     unsigned measured=0;
@@ -427,7 +432,7 @@ struct World::Impl {
         m.params[4]=std::clamp(mat.Power/96.f+.20f,.16f,.86f);
         if(vs)++stats.actorShaders;
         if(!Hold(m.vertices)||!Hold(m.indices)||!Hold(m.texture))return;
-        if(!m.translucent) {
+        if(!m.translucent && !call.moving) {
             if(const auto known=solid.find(piece);known!=solid.end())known->second.last=frame;
             else if(solid.size()<32768)solid.emplace(piece,Presence{frame,frame});
         }

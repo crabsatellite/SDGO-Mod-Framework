@@ -4,6 +4,7 @@
 #include "pipeline.h"
 #include "battlefield.h"
 #include "casters.h"
+#include "collapse.h"
 #include <algorithm>
 #include <cstring>
 
@@ -24,6 +25,12 @@ sdgo::graphics::Pipeline pipeline;
 Ambience ambience;
 Battlefield battlefield;
 OffscreenCasters casters;
+Collapse collapse;
+bool structures;
+unsigned debrisPass;
+void* nativeRenderer;
+unsigned long long lastMoment;
+sdgo::graphics::WorldDevice world;
 bool hidden, searched;
 bool damage;
 unsigned limit, captured, interval;
@@ -34,6 +41,10 @@ sdgo::graphics::Options initial;
 unsigned traceFrames;
 unsigned int segments;
 std::filesystem::path output;
+
+unsigned long long Clock() {
+    LARGE_INTEGER t; QueryPerformanceCounter(&t); return t.QuadPart;
+}
 
 bool SampleTerrain(sdgo::graphics::TerrainKey& key) {
     __try {
@@ -117,11 +128,7 @@ void Context(const char* stage) {
     }
 }
 
-sdgo::graphics::WorldDevice world;
 unsigned long long collectTicks, gameTicks, shadingTicks, finishTicks, totalTicks, started;
-unsigned long long Clock() {
-    LARGE_INTEGER t; QueryPerformanceCounter(&t); return t.QuadPart;
-}
 HRESULT Submit(IDirect3DDevice9* d, const sdgo::graphics::DrawCall& call) {
     const auto t0=limit?Clock():0;
     // Later segments reuse the geometry for native depth-of-field and
@@ -143,6 +150,8 @@ void __fastcall Begin(void* renderer, void*) {
         segments = 0;
         active = true;
         searched = false;
+        debrisPass = 0;
+        nativeRenderer = renderer;
         started=Clock();
         traced = false;
         std::memcpy(&device, static_cast<const BYTE*>(renderer) + 8, sizeof(device));
@@ -153,9 +162,23 @@ void __fastcall Begin(void* renderer, void*) {
     TracePhase("begin");
     beginScene(renderer);
 }
+void __fastcall DrawList(void* list, void*) { opaqueScene(list); }
 void __fastcall Opaque(void* manager, void*) {
     if (active) { Context("opaque"); if(pipeline.MarkScene())pipeline.Background(); }
     opaqueScene(manager);
+    if (active && structures && debrisPass!=segments && pipeline.Playable()) {
+        // Falling walls belong to every pass that shows the solid scene, and
+        // time moves once per frame.
+        if (!debrisPass) {
+            const auto now=Clock(); LARGE_INTEGER rate; QueryPerformanceFrequency(&rate);
+            sdgo::graphics::TerrainKey key{};
+            collapse.Attach(nativeRenderer,device,SampleTerrain(key)?&key:nullptr,InSpace());
+            collapse.Advance(lastMoment?float(double(now-lastMoment)/double(rate.QuadPart)):0.f);
+            lastMoment=now;
+        }
+        debrisPass=segments;
+        collapse.Draw();
+    }
     if (!active || searched || segments!=1) return;
     const float* sun=pipeline.Caster();
     if (!sun) return;
@@ -179,7 +202,7 @@ void __fastcall BeforeUI(void* renderer, void*, int width, int height, char scre
     if (active && screen) world.End();
     TracePhase(screen ? "hud" : "lens");
     const auto before=Clock();
-    if (active && screen && damage && !pipeline.Rendered()) battlefield.Frame(document?*document:nullptr);
+    if (active && screen && damage && !pipeline.Rendered()) { if (structures) battlefield.Strike(collapse.TakeStrikes()); battlefield.Frame(document?*document:nullptr); }
     if (active && screen && pipeline.BeforeUI() && traceFrames < 3) {
         host->Log(owner,SDGO_LOG_INFO,"lighting HUD boundary frame=%llu segments=%u screen=%dx%d depth=%d",
                   pipeline.Frames(),segments,width,height,pipeline.DepthAvailable());
@@ -241,6 +264,7 @@ void Finish() {
             }
         }
     }
+    if (structures) battlefield.Dust(collapse.TakeDust());
     battlefield.Emit();
     active = false;
 }
@@ -250,6 +274,7 @@ void Lost() {
     lastAcoustics=-1;
     pipeline.Lost();
     battlefield.Reset();
+    collapse.Lost();
     device = nullptr;
     active = seen = false;
 }
@@ -302,6 +327,13 @@ bool InstallLighting(const SdgoApi* api, SdgoMod* mod, const bool* menuState, bo
         else api->Log(mod,SDGO_LOG_WARN,"battle damage unavailable on this client");
     }
     if (!casters.Install(api,mod)) api->Log(mod,SDGO_LOG_WARN,"shadows of objects outside the view unavailable on this client");
+    char buildings[16]{};
+    api->SettingString(mod,"BuildingCollapse","off",buildings,sizeof(buildings));
+    const bool fall=!std::strcmp(buildings,"on");
+    if (fall || (damage && !std::strcmp(wounds,"on"))) {
+        structures = collapse.Install(api,mod,limit>0,&world,reinterpret_cast<Collapse::DrawQueue>(&DrawList),document,fall);
+        if (!structures) api->Log(mod,SDGO_LOG_WARN,"collapsing buildings unavailable on this client");
+    }
     sweep = limit > 1 && api->SettingInt(mod,"LightingSweep",0) == 1;
     pipeline.Configure(std::move(pack),options,[](const std::string& message) {
         host->Log(owner,SDGO_LOG_INFO,"lighting: %s",message.c_str());

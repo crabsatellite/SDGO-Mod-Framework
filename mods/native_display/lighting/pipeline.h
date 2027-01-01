@@ -35,6 +35,8 @@ public:
     bool Readable() const { return depthValid_ && (padded_ ? paddedDepth_.Get() : depth_.Get()); }
     // The sun of a scene that casts shadows, or null before one was drawn.
     const float* Caster() const { return opaqueSeen_ && !processedFrame_ && initialized_ && profile_.shadows ? sun_ : nullptr; }
+    // The battle scene, rather than a hangar preview or a menu, is being drawn.
+    bool Playable() const { return opaqueSeen_ && initialized_; }
     const Environment& Conditions() const { return conditions_; }
     const native_display::SoundScene& Sound() const { return sound_; }
     void Lost();

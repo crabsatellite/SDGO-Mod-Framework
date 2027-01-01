@@ -24,6 +24,7 @@ struct DrawCall {
     bool indexed;
     Bindings state{};
     bool offscreen=false; // for the shadow map only; the camera does not see it
+    bool moving=false;    // falling debris: never at the same place twice
     static DrawCall Make(D3DPRIMITIVETYPE t,UINT start,UINT n) {
         return {t,n,0,0,0,start,nullptr,nullptr,0,D3DFMT_UNKNOWN,false};
     }
@@ -63,6 +64,17 @@ public:
         handler_=nullptr;
     }
     IDirect3DDevice9* Real() const { return real_; }
+    // Lets another reader see the draws of one short submission.
+    Handler Swap(Handler handler) { const auto old=handler_; handler_=handler; return old; }
+    bool Attached() const { return slot_!=nullptr; }
+    // The bindings were changed behind this facade; ask the device again.
+    void Forget() { state_={}; }
+    // A run of separate triangles in the bound buffers that moves every frame.
+    HRESULT DrawMoving(INT first,UINT vertices) {
+        auto call=DrawCall::Make(D3DPT_TRIANGLELIST,first,0,vertices,0,vertices/3);
+        call.moving=true;
+        return Submit(call);
+    }
 private:
     Bindings state_;
     HRESULT Submit(DrawCall call) {

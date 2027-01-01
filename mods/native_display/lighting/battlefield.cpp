@@ -30,9 +30,11 @@ const EffectFile kSmoke{"..\\sdgo\\mods\\native_display\\effects\\wound-smoke.fx
     L"fxrs\\..\\sdgo\\mods\\native_display\\effects\\wound-smoke.fx",{L"txrs\\0101.txr"}};
 const EffectFile kSparks{"..\\sdgo\\mods\\native_display\\effects\\wound-sparks.fx",
     L"fxrs\\..\\sdgo\\mods\\native_display\\effects\\wound-sparks.fx",{L"txrs\\1637.txr",L"txrs\\0022.txr"}};
+const EffectFile kDust{"..\\sdgo\\mods\\native_display\\effects\\collapse-dust.fx",
+    L"fxrs\\..\\sdgo\\mods\\native_display\\effects\\collapse-dust.fx",{L"txrs\\0101.txr"}};
 struct NativeString { union { wchar_t text[8]; const wchar_t* data; }; std::uint32_t length, capacity; };
 static_assert(sizeof(NativeString)==24);
-constexpr unsigned kUnits=64, kNodes=256;
+constexpr unsigned kUnits=64, kNodes=256, kVisible=2048;
 
 template<class T> T Read(const void* base, std::size_t offset) { T v; std::memcpy(&v,static_cast<const BYTE*>(base)+offset,sizeof v); return v; }
 
@@ -128,6 +130,17 @@ unsigned ScanUnits(const void* document, Unit* out) {
     } __except(EXCEPTION_EXECUTE_HANDLER) {}
     return count;
 }
+// The objects the camera sees in this frame. A pointer that is listed here is
+// alive; anything else is not touched.
+unsigned ScanVisible(const void* document, const void** out) {
+    __try {
+        if (!document) return 0;
+        const int count=Read<int>(document,0x1EB0);
+        if (count<=0 || count>int(kVisible)) return 0;
+        std::memcpy(out,static_cast<const BYTE*>(document)+0x1EB4,count*sizeof(void*));
+        return unsigned(count);
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
 unsigned ScanNodes(void* model, Node* out) {
     unsigned count=0;
     __try {
@@ -187,9 +200,14 @@ struct Battlefield::Impl {
     struct Clock { float smoke{}, spark{}; bool seen{}; };
     struct Mesh { Point3 low, high; };
     std::unordered_map<std::uint32_t,UnitDamage> units;
+    // Buildings that were hit, and the blows not yet marked on them.
+    struct Structure { const void* model{}; UnitDamage damage; std::vector<Collapse::Strike> blows; int health{}, maximum{}; };
+    std::unordered_map<std::uint32_t,Structure> structures;
+    std::vector<const void*> visible=std::vector<const void*>(kVisible);
     std::unordered_map<MatrixKey,Drawn,MatrixHash> parts;
     std::unordered_map<std::uint32_t,Clock> clocks;
     std::vector<Leaking> leaks;
+    std::vector<Collapse::Dust> clouds;
     std::vector<Unit> scan=std::vector<Unit>(kUnits);
     std::vector<Node> nodes=std::vector<Node>(kNodes);
     // Bounds only depend on shared mesh data. The size guards address reuse.
@@ -273,6 +291,41 @@ struct Battlefield::Impl {
         if (best>=1e9f) return false;
         point=Sum(origin,Scaled(direction,best));
         return true;
+    }
+    void Mark(Structure& building, const Collapse::Strike& blow, unsigned count, float now) {
+        const auto body=Describe(count);
+        if (body.empty()) return;
+        Point3 direction=blow.direction; const float length=Length(direction);
+        if (!(length>1e-4f)) return;
+        direction=Scaled(direction,1/length);
+        Impact mark; mark.direction=direction; mark.from=mark.to=blow.at;
+        Point3 point{};
+        if (Trace(count,Sum(blow.at,Scaled(direction,-90)),direction,point) && Length(Sum(point,Scaled(blow.at,-1)))<180) mark.from=mark.to=point;
+        const float share=blow.maximum>0?float(std::max(blow.damage,0))/float(blow.maximum):.05f;
+        if (blow.weapon==1) {
+            mark.kind=WoundKind::Slash; mark.radius=5;
+            const Point3 side=Cross(direction,{0,1,0}); const float l=Length(side);
+            const Point3 along=Sum(Scaled(side,26/std::max(l,1e-3f)),{0,Random(-22,22),0});
+            mark.to=Sum(mark.from,along); mark.from=Sum(mark.from,Scaled(along,-1));
+        } else { mark.kind=WoundKind::Blast; mark.radius=std::clamp(std::sqrt(share)*80,14.f,46.f); }
+        building.damage.Add(mark,body,now);
+    }
+    void Buildings(const void* doc, float now) {
+        if (structures.empty()) return;
+        const unsigned shown=ScanVisible(doc,visible.data());
+        for (auto& [object,building]:structures) {
+            if (std::find(visible.begin(),visible.begin()+shown,building.model)==visible.begin()+shown) continue;
+            const unsigned count=ScanNodes(const_cast<void*>(building.model),nodes.data());
+            if (!count) continue;
+            for (const auto& blow:std::exchange(building.blows,{})) Mark(building,blow,count,now);
+            for (unsigned n=0;n<count;++n) {
+                MatrixKey key; std::memcpy(key.m.data(),nodes[n].world,64);
+                auto& part=parts[key];
+                building.damage.Describe(nodes[n].index,now,part.damage);
+                part.object=object;
+            }
+            if (createEffect) { Unit unit; unit.object=object; unit.health=building.health; unit.maximum=building.maximum; Plan(unit,building.damage,count,now); }
+        }
     }
     void Land(const HitMessage& hit, const Unit& unit, unsigned unitCount, unsigned count, float now) {
         if (hit.damage<=0 && !hit.guarded) return;
@@ -358,7 +411,7 @@ void Battlefield::Frame(void* document) {
     if (!impl_) return;
     auto& s=*impl_;
     ++s.frame; s.parts.clear();
-    if (document!=s.document) { s.units.clear(); s.clocks.clear(); s.leaks.clear(); s.bounds.clear(); s.document=document; }
+    if (document!=s.document) { s.units.clear(); s.structures.clear(); s.clocks.clear(); s.leaks.clear(); s.bounds.clear(); s.document=document; }
     const float now=float((GetTickCount64()-s.start)%86400000)*.001f;
     const unsigned count=ScanUnits(document,s.scan.data());
     for (unsigned i=0;i<count;++i) {
@@ -380,12 +433,15 @@ void Battlefield::Frame(void* document) {
         if (s.wounds && createEffect) s.Plan(unit,state,nodes,now);
     }
     pendingCount=0;
+    if (s.wounds) s.Buildings(document,now);
     if (s.frame%256==0) for (auto u=s.units.begin();u!=s.units.end();) { if (s.frame-u->second.lastFrame>600) u=s.units.erase(u); else ++u; }
 }
 void Battlefield::Emit() {
     if (!impl_) return;
-    if (impl_->leaks.empty()) return;
     auto& s=*impl_;
+    for (const auto& cloud:std::exchange(s.clouds,{}))
+        if (!createEffect || !Spawn(kDust,cloud.at,cloud.size*.05f,{0,1,0},{1,0,0})) break;
+    if (!createEffect) s.leaks.clear();
     for (const auto& item:s.leaks) {
         const Point3 up=std::abs(item.leak.away.y)<.9f?Point3{0,1,0}:Point3{1,0,0};
         const float size=item.size;
@@ -396,7 +452,20 @@ void Battlefield::Emit() {
     }
     s.leaks.clear();
 }
-void Battlefield::Reset() { pendingCount=0; if (impl_) { impl_->parts.clear(); impl_->units.clear(); impl_->clocks.clear(); impl_->leaks.clear(); impl_->bounds.clear(); impl_->document=nullptr; } }
+void Battlefield::Strike(std::vector<Collapse::Strike> strikes) {
+    if (!impl_ || !impl_->wounds) return;
+    for (auto& strike:strikes) {
+        if (strike.destroyed) { impl_->structures.erase(strike.object); impl_->clocks.erase(strike.object); continue; }
+        if (impl_->structures.size()>=128 && !impl_->structures.count(strike.object)) continue;
+        auto& building=impl_->structures[strike.object];
+        if (building.model!=strike.model) { building={}; building.model=strike.model; }
+        building.health=strike.health; building.maximum=strike.maximum;
+        building.damage.Health(strike.health,strike.maximum);
+        building.blows.push_back(strike);
+    }
+}
+void Battlefield::Dust(std::vector<Collapse::Dust> clouds) { if (impl_) impl_->clouds.insert(impl_->clouds.end(),clouds.begin(),clouds.end()); }
+void Battlefield::Reset() { pendingCount=0; if (impl_) { impl_->parts.clear(); impl_->units.clear(); impl_->structures.clear(); impl_->clocks.clear(); impl_->leaks.clear(); impl_->clouds.clear(); impl_->bounds.clear(); impl_->document=nullptr; } }
 const PartDamage* Battlefield::Find(const float* world, bool visible) const {
     if (!impl_ || impl_->parts.empty()) return nullptr;
     MatrixKey key; std::memcpy(key.m.data(),world,64);

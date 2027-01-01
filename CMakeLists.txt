@@ -524,11 +524,14 @@ if(BUILD_TESTING)
         login_recovery_policy_test login_recovery_client_dll_test sdgo_core d3d9_shim game_test_client sdgo_catalog)
 endif()
 sdgo_add_mod(fps_limit DESCRIPTION "native config.xml FPS cap" SOURCES mods/fps_limit/fps_limit.cpp)
-add_library(shader_pack_engine STATIC mods/native_display/lighting/ambience.cpp mods/native_display/lighting/world.cpp mods/native_display/lighting/materials.cpp mods/native_display/lighting/damage.cpp mods/native_display/lighting/pack.cpp mods/native_display/lighting/pipeline.cpp)
+add_library(shader_pack_engine STATIC mods/native_display/lighting/ambience.cpp mods/native_display/lighting/world.cpp mods/native_display/lighting/materials.cpp mods/native_display/lighting/damage.cpp mods/native_display/lighting/rubble.cpp mods/native_display/lighting/pack.cpp mods/native_display/lighting/pipeline.cpp)
 target_link_libraries(shader_pack_engine PUBLIC sdgo_api d3d9 ole32 windowscodecs winmm)
 target_include_directories(shader_pack_engine PUBLIC mods/native_display/lighting)
 sdgo_strict(shader_pack_engine)
 if(BUILD_TESTING)
+    add_executable(rubble_test tests/rubble_test.cpp mods/native_display/lighting/rubble.cpp)
+    sdgo_strict(rubble_test)
+    add_test(NAME rubble_test COMMAND rubble_test)
     add_executable(world_pass_test tests/world_pass_test.cpp)
     target_link_libraries(world_pass_test PRIVATE shader_pack_engine)
     sdgo_strict(world_pass_test)
@@ -555,10 +558,11 @@ endif()
 sdgo_add_mod(native_display DESCRIPTION "native borderless display and render size"
              SOURCES mods/native_display/native_display.cpp mods/native_display/sprite_presentation.cpp
                      mods/native_display/artwork.cpp mods/native_display/offscreen_msaa.cpp
-                     mods/native_display/lighting/scene.cpp mods/native_display/lighting/battlefield.cpp mods/native_display/lighting/casters.cpp
+                     mods/native_display/lighting/scene.cpp mods/native_display/lighting/battlefield.cpp mods/native_display/lighting/casters.cpp mods/native_display/lighting/collapse.cpp
              FILES symbols.fragment.ini
                    effects/wound-smoke.fx
                    effects/wound-sparks.fx
+                   effects/collapse-dust.fx
                    packs/cinematic-high/sounds/drops.wav
                    packs/cinematic-high/sounds/gust.wav
                    packs/cinematic-high/sounds/rain.wav
