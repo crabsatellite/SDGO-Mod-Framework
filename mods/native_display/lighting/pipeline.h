@@ -3,6 +3,7 @@
 #include "terrain.h"
 #include "ambience.h"
 #include "atmosphere.h"
+#include "lights.h"
 #include <d3d9.h>
 #include <wrl/client.h>
 #include <functional>
@@ -28,10 +29,12 @@ public:
     void Observe(bool space,const TerrainKey* terrain=nullptr);
     void Record(const DrawCall& call) { if (!processedFrame_ && initialized_) world_.Record(call); }
     WorldStats Survey() const { return world_.Stats(true); }
-    using PartLookup=std::function<const PartDamage*(const float*)>;
+    using PartLookup=std::function<const PartDamage*(const float*,bool)>;
     void SetParts(PartLookup lookup) { parts_=std::move(lookup); }
     void SetClimate(Hour time, Weather weather) { options_.hour=time;options_.weather=weather;diagnostic_=true; }
     bool Readable() const { return depthValid_ && (padded_ ? paddedDepth_.Get() : depth_.Get()); }
+    // The sun of a scene that casts shadows, or null before one was drawn.
+    const float* Caster() const { return opaqueSeen_ && !processedFrame_ && initialized_ && profile_.shadows ? sun_ : nullptr; }
     const Environment& Conditions() const { return conditions_; }
     const native_display::SoundScene& Sound() const { return sound_; }
     void Lost();
@@ -53,6 +56,13 @@ private:
     native_display::SoundScene sound_{};
     float lastCamera_[3]{};
     bool hasCamera_=false;
+    struct Climate { DWORD fog; bool space; };
+    Steady<Climate> climate_;
+    Steady<D3DVECTOR> key_;
+    TerrainKey ground_{};
+    ULONGLONG observed_{};
+    LightTracker steadyLamps_{{80.f,.12f,.25f,.45f}};
+    std::vector<SceneLight> seenLamps_;
     World world_;
     PartLookup parts_;
     Profile profile_{};

@@ -3,6 +3,7 @@
 #include "../offscreen_msaa.h"
 #include "pipeline.h"
 #include "battlefield.h"
+#include "casters.h"
 #include <algorithm>
 #include <cstring>
 
@@ -22,6 +23,8 @@ IDirect3DDevice9* device;
 sdgo::graphics::Pipeline pipeline;
 Ambience ambience;
 Battlefield battlefield;
+OffscreenCasters casters;
+bool hidden, searched;
 bool damage;
 unsigned limit, captured, interval;
 int lastAcoustics=-1;
@@ -123,7 +126,11 @@ HRESULT Submit(IDirect3DDevice9* d, const sdgo::graphics::DrawCall& call) {
     const auto t0=limit?Clock():0;
     // Later segments reuse the geometry for native depth-of-field and
     // distortion. Replaying those batches would double-count every caster.
-    if (active && segments==1 && !pipeline.Rendered()) pipeline.Record(call);
+    if (active && segments==1 && !pipeline.Rendered()) {
+        if (!hidden) pipeline.Record(call);
+        else { auto shade=call; shade.offscreen=true; pipeline.Record(shade); }
+    }
+    if (hidden) { if(limit)collectTicks+=Clock()-t0; return D3D_OK; }
     const auto t1=limit?Clock():0;
     const auto hr=call.Draw(d);
     if(limit){collectTicks+=t1-t0;gameTicks+=Clock()-t1;}
@@ -135,6 +142,7 @@ void __fastcall Begin(void* renderer, void*) {
     if (!active && !*menu) {
         segments = 0;
         active = true;
+        searched = false;
         started=Clock();
         traced = false;
         std::memcpy(&device, static_cast<const BYTE*>(renderer) + 8, sizeof(device));
@@ -148,6 +156,15 @@ void __fastcall Begin(void* renderer, void*) {
 void __fastcall Opaque(void* manager, void*) {
     if (active) { Context("opaque"); if(pipeline.MarkScene())pipeline.Background(); }
     opaqueScene(manager);
+    if (!active || searched || segments!=1) return;
+    const float* sun=pipeline.Caster();
+    if (!sun) return;
+    searched=true;
+    D3DMATRIX view{};
+    if (FAILED(device->GetTransform(D3DTS_VIEW,&view))) return;
+    hidden=true;
+    casters.Submit(document?*document:nullptr,view,sun,opaqueScene);
+    hidden=false;
 }
 void __fastcall Sky(void* sky, void*, const D3DMATRIX* matrix) {
     if (active) {
@@ -203,8 +220,8 @@ void Finish() {
         if (pipeline.Capture(output / (L"frame-" + std::to_wstring(captured+1) + L".png"))) {
             ++captured;
             auto s=pipeline.Survey();
-            host->Log(owner,SDGO_LOG_INFO,"draw summary all=%u meshes=%u programmable=%u skipped=%u fx=%u lights=%u water=%u material=%u shadow=%u samples=%u/%u/%u reflections=%u/%u shelter=%u/%u refined=%u ready=%u memory=%uMiB parts=%u wounded=%u marks=%u",
-                s.submitted,s.meshes,s.actorShaders,s.skipped,s.effects,s.nearLights,s.waterPlanes,s.materialDraws,s.shadowDraws,s.surfaceSamples,s.shadowSamples,s.waterSamples,s.mirrorDraws,s.mirrorSamples,s.shelterDraws,s.shelterSamples,s.refined,s.materialsReady,s.materialMiB,s.unitParts,s.wounded,battlefield.Wounds());
+            host->Log(owner,SDGO_LOG_INFO,"draw summary all=%u meshes=%u programmable=%u skipped=%u fx=%u lights=%u water=%u material=%u shadow=%u samples=%u/%u/%u reflections=%u/%u shelter=%u/%u refined=%u ready=%u memory=%uMiB parts=%u wounded=%u marks=%u offscreen=%u faded=%u skips=%u",
+                s.submitted,s.meshes,s.actorShaders,s.skipped,s.effects,s.nearLights,s.waterPlanes,s.materialDraws,s.shadowDraws,s.surfaceSamples,s.shadowSamples,s.waterSamples,s.mirrorDraws,s.mirrorSamples,s.shelterDraws,s.shelterSamples,s.refined,s.materialsReady,s.materialMiB,s.unitParts,s.wounded,battlefield.Wounds(),s.offscreen,s.faded,s.shadowSkips);
             const auto& env = pipeline.Conditions();
             host->Log(owner,SDGO_LOG_INFO,"lighting capture %u, frames=%llu processed=%llu skies=%llu hour=%d weather=%d space=%d readable=%d",
                 captured,pipeline.Frames(),pipeline.Processed(),pipeline.Skies(),
@@ -224,6 +241,7 @@ void Finish() {
             }
         }
     }
+    battlefield.Emit();
     active = false;
 }
 void Lost() {
@@ -280,9 +298,10 @@ bool InstallLighting(const SdgoApi* api, SdgoMod* mod, const bool* menuState, bo
     if (options.materials.enabled) {
         // Units also use finer panels than the scenery, so parts are always read.
         damage = battlefield.Install(api,mod,limit>0,!std::strcmp(wounds,"on"));
-        if (damage) pipeline.SetParts([](const float* matrix) { return battlefield.Find(matrix); });
+        if (damage) pipeline.SetParts([](const float* matrix, bool visible) { return battlefield.Find(matrix,visible); });
         else api->Log(mod,SDGO_LOG_WARN,"battle damage unavailable on this client");
     }
+    if (!casters.Install(api,mod)) api->Log(mod,SDGO_LOG_WARN,"shadows of objects outside the view unavailable on this client");
     sweep = limit > 1 && api->SettingInt(mod,"LightingSweep",0) == 1;
     pipeline.Configure(std::move(pack),options,[](const std::string& message) {
         host->Log(owner,SDGO_LOG_INFO,"lighting: %s",message.c_str());

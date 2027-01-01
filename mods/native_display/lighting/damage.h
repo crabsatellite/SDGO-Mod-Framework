@@ -27,6 +27,7 @@ struct PartDamage {
     float state[4]{};   // wound count, wear by lost armour, unit, seed
     float wounds[kWounds*3][4]{};
 };
+struct Leak { Point3 at, away; float age{}; WoundKind kind{}; };
 class UnitDamage {
     struct Wound { Point3 a, b, dir; float radius{}, seed{}; WoundKind kind{}; float born{}; };
     std::unordered_map<std::uint32_t,std::vector<Wound>> parts_;
@@ -43,7 +44,14 @@ public:
     bool Empty() const { return parts_.empty(); }
     unsigned Count() const { return count_; }
     void Describe(std::uint32_t node, float now, PartDamage& out) const;
+    // One of the open wounds, as a world point with the way out of the armour.
+    // Paint chips and scuffs never open the armour.
+    bool Open(unsigned pick, const std::vector<Part>& parts, float now, Leak& out) const;
 };
+// How often a unit that has lost this share of its armour leaks smoke and
+// throws sparks, in events per second.
+float SmokeRate(float wear);
+float SparkRate(float wear);
 // Seconds since the hit to visible glow. Metal cools quickly from white to
 // red and then keeps a dull ember for a long while.
 float Heat(WoundKind kind, float age);

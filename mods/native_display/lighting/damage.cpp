@@ -45,6 +45,8 @@ float Heat(WoundKind kind, float age) {
     default: return .10f*std::exp(-age/.35f);
     }
 }
+float SmokeRate(float wear) { return wear<.55f?0.f:.7f+std::min((wear-.55f)/.35f,1.f)*1.5f; }
+float SparkRate(float wear) { return wear<.70f?0.f:.35f+std::min((wear-.70f)/.25f,1.f)*.75f; }
 void UnitDamage::Health(int now, int maximum) {
     if (maximum>0 && maximum!=full_) full_=maximum;
     if (now>0 && (health_<=0 || (now>=full_ && health_<full_))) Clear();
@@ -114,5 +116,30 @@ void UnitDamage::Describe(std::uint32_t node, float now, PartDamage& out) const 
         ++n;
     }
     out.state[0]=float(n);
+}
+bool UnitDamage::Open(unsigned pick, const std::vector<Part>& parts, float now, Leak& out) const {
+    unsigned total=0;
+    for (int pass=0;pass<2;++pass) {
+        for (const auto& part:parts) {
+            const auto it=parts_.find(part.node);
+            if (it==parts_.end()) continue;
+            for (const auto& w:it->second) {
+                if (w.kind>=WoundKind::Chip && w.kind!=WoundKind::Blast) continue;
+                if (!pass) { ++total; continue; }
+                if (pick--) continue;
+                const float scale=RowScale(part.world);
+                if (!(scale>1e-6f)) return false;
+                out.at=ToWorld(part.world,(w.a+w.b)*(.5f/scale));
+                const Point3 zero=ToWorld(part.world,{}),in=ToWorld(part.world,w.dir)-zero;
+                const float length=std::sqrt(Dot(in,in));
+                out.away=length>1e-6f?in*(-1/length):Point3{0,1,0};
+                out.age=now-w.born; out.kind=w.kind;
+                return true;
+            }
+        }
+        if (!total) return false;
+        pick%=total;
+    }
+    return false;
 }
 }

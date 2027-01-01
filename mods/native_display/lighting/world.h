@@ -22,6 +22,7 @@ struct WorldStats {
     unsigned nearLights{}, waterPlanes{}, waterSamples{}, surfaceSamples{}, shadowSamples{}, mirrorSamples{}, mirrorDraws{};
     unsigned shelterDraws{}, shelterSamples{};
     unsigned refined{}, unitParts{}, wounded{}, materialsReady{}, materialMiB{};
+    unsigned offscreen{}, faded{}, shadowSkips{};
 };
 struct MaterialOptions {
     bool enabled=false, trace=false;
@@ -36,7 +37,7 @@ struct WorldFrame {
     const std::vector<Water>* water{};
     const std::vector<SceneLight>* lamps{};
     // Armour state of the unit part drawn with this world matrix, if any.
-    std::function<const PartDamage*(const float*)> part;
+    std::function<const PartDamage*(const float*,bool visible)> part;
 };
 
 // Additional render passes operate on the exact geometry submitted this frame.

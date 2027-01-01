@@ -31,6 +31,7 @@ row_major float4x4 ViewToSun:register(c32);
 float4 Active:register(c36);
 float4 Surface:register(c92);
 float4 Conditions:register(c37);
+float4 Cascade:register(c94); // far map: scale, offset; near half width over depth range
 float4 Local[40]:register(c40);
 
 // Cosine-weighted hemispherical irradiance for the six faces of an
@@ -61,24 +62,58 @@ float3 diffuseSky(float3 n) {
     return x*wt.x+y*wt.y+z*wt.z;
 }
 float3 worldDir(float3 v) {return v.x*Right.xyz+v.y*Up.xyz+v.z*Forward.xyz;}
+// Share of the sun that reaches a point, from one of the two shadow maps.
+// The tent weights follow the point between texels, so edges neither step
+// nor crawl, and the width grows with the distance to whatever casts it.
+float solar(float3 pos,float3 slope,float half,float far) {
+    float2 texel=(.5+.5*float2(pos.x,-pos.y))*2048.;
+    float2 cell=floor(texel),inside=texel-cell;
+    // Follow the receiving plane, or a wide kernel shades its own surface.
+    float2 plane=slope.xy*float2(1,-1)*(half/1024.)/19000.;
+    float2 sharp=0,soft=0;
+    float gap=0,blocked=0;
+    float rows=Lighting.w<1.5?4.:6.;
+    float first=Lighting.w<1.5?1.:2.;
+    [loop] for(int i=0;i<36;++i) {
+        if(i>=rows*rows)break;
+        float2 k=float2(i-rows*floor(i/rows),floor(i/rows))-first;
+        float2 away=abs(k-inside);
+        float2 at=(clamp(cell+k,0.,2047.)+.5)/2048.;
+        float d=tex2Dlod(Shadow,float4(at.x*.5+far*.5,at.y,0,0)).r;
+        float behind=pos.z+dot(plane,k-inside)-d;
+        float lit=1-smoothstep(slope.z*.6,slope.z*1.4,behind*19000.);
+        float2 w=saturate(2-away);
+        sharp+=float2(w.x*w.y,w.x*w.y*lit);
+        w=saturate(3-away);
+        soft+=float2(w.x*w.y,w.x*w.y*lit);
+        gap+=(1-lit)*w.x*w.y*behind;
+        blocked+=(1-lit)*w.x*w.y;
+    }
+    float hard=sharp.y/max(.001,sharp.x);
+    if(rows<5.)return hard;
+    float reach=blocked>.001?saturate(gap/blocked*19000./260.):0;
+    return lerp(hard,soft.y/max(.001,soft.x),reach);
+}
 float shadowTerm(float3 p,float3 normal,float nl) {
     if(Active.y<.5)return 1;
     float3 pos=mul(float4(p+normal*(2.2+5.5*(1-nl)),1),ViewToSun).xyz;
-    float2 at=.5+.5*float2(pos.x,-pos.y);
-    float fade=smoothstep(.0,.075,min(min(at.x,at.y),min(1-at.x,1-at.y)));
-    if(fade<.001 || pos.z<0 || pos.z>1) return 1;
-    float bias=(1.6+5.*(1-nl))/19000.;
-    float block=tex2Dlod(Shadow,float4(at,0,0)).r;
-    float radius=clamp((pos.z-block)*92.,1.04,3.2);
-    float visible=0;
-    int count=Lighting.w<1.5 ? 4 : 12;
-    [loop] for(int i=0;i<count;++i) {
-        float a=2.3999632*i;
-        float2 offset=float2(cos(a),sin(a))*sqrt((i+.45)/count)*(radius/2048.);
-        float d=tex2Dlod(Shadow,float4(at+offset,0,0)).r;
-        visible+=smoothstep(-.00003,.00003,d+bias-pos.z);
+    if(pos.z<0 || pos.z>1)return 1;
+    float nearHalf=Cascade.w*19000.,farHalf=nearHalf/Cascade.x;
+    // The surface normal seen from the sun, as depth gained per unit sideways.
+    float3 n=mul(float4(normal,0),ViewToSun).xyz*float3(nearHalf,nearHalf,19000.);
+    float2 rise=clamp(-n.xy/min(n.z,-.25),-3.,3.);
+    float bias=1.6+4.*(1-nl);
+    float3 wide=float3(pos.xy*Cascade.x+Cascade.yz,pos.z);
+    float edge=max(abs(pos.x),abs(pos.y)),rim=max(abs(wide.x),abs(wide.y));
+    float blend=smoothstep(.86,.97,edge);
+    float visible=1;
+    [branch] if(blend<1)visible=solar(pos,float3(rise,bias),nearHalf,0);
+    [branch] if(blend>0) {
+        float distant=1;
+        if(rim<.995)distant=lerp(solar(wide,float3(rise,bias*2.),farHalf,1),1,smoothstep(.86,.99,rim));
+        visible=lerp(visible,distant,blend);
     }
-    return lerp(1,visible/count,fade);
+    return visible;
 }
 float4 main(float2 uv:TEXCOORD0):COLOR0 {
     float3 original=tex2D(Original,uv).rgb;

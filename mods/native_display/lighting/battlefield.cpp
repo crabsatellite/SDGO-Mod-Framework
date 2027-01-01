@@ -2,26 +2,51 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <initializer_list>
 #include <random>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace native_display {
 using namespace sdgo::graphics;
 namespace {
 using NodeWorld=const float*(__thiscall*)(void*);
+// Name, position, scale, forward, up. A finished effect removes itself.
+using CreateEffect=void*(__cdecl*)(const char*,Point3,Point3,Point3,Point3);
 struct NativeVertex { float x,y,z,nx,ny,nz,u,v; };
 struct Group { std::uint32_t start,triangles,material; };
 static_assert(sizeof(NativeVertex)==32 && sizeof(Group)==12);
 struct Unit { std::uint32_t object{}; int health{}, maximum{}; const void* model{}; float position[3]{}; };
 struct Node { std::uint32_t index{}; const NativeVertex* vertices{}; const std::uint16_t* indices{}; unsigned vertexCount{}, faceCount{}; float world[16]{}; };
 struct HitMessage { const void* unit{}; std::uint32_t object{}, attacker{}; int damage{}; std::uint8_t reaction{}, weapon{}, type{}, guarded{}; float direction[3]{}; float stun{}, power{}; };
+// Particle descriptions in the engine's own text form. Its text reader opens
+// plain files, but knows no texture key and leaves the first instance without
+// its record table. It does register the description by name, so the file is
+// read once here, given stock textures, and then created by name like any
+// packed effect. The extension keeps the engine from reading the text again.
+struct EffectFile { const char* name; const wchar_t* path; std::initializer_list<const wchar_t*> textures; };
+const EffectFile kSmoke{"..\\sdgo\\mods\\native_display\\effects\\wound-smoke.fx",
+    L"fxrs\\..\\sdgo\\mods\\native_display\\effects\\wound-smoke.fx",{L"txrs\\0101.txr"}};
+const EffectFile kSparks{"..\\sdgo\\mods\\native_display\\effects\\wound-sparks.fx",
+    L"fxrs\\..\\sdgo\\mods\\native_display\\effects\\wound-sparks.fx",{L"txrs\\1637.txr",L"txrs\\0022.txr"}};
+struct NativeString { union { wchar_t text[8]; const wchar_t* data; }; std::uint32_t length, capacity; };
+static_assert(sizeof(NativeString)==24);
 constexpr unsigned kUnits=64, kNodes=256;
 
 template<class T> T Read(const void* base, std::size_t offset) { T v; std::memcpy(&v,static_cast<const BYTE*>(base)+offset,sizeof v); return v; }
 
 const void *modelVtable, *observedVtable, *meshVtable;
 NodeWorld nodeWorld;
+using SetTexture=bool(__thiscall*)(void*,const NativeString*);
+CreateEffect createEffect;
+SetTexture setTexture;
+struct EffectReader {
+    void* (__thiscall* construct)(void*);
+    bool (__thiscall* read)(void*,const NativeString*);
+    std::uint32_t (__thiscall* find)(void*,const NativeString*);
+    BYTE* const* library;
+} effectReader;
 void* siteOriginal;
 constexpr DWORD defaultMxcsr=0x1F80;
 // Only the game thread runs the message handler and the renderer.
@@ -49,6 +74,31 @@ __declspec(naked) void HitSite() {
     __asm { push esi } __asm { push ebx } __asm { call ObserveHit } __asm { fxrstor [esp] }
     __asm { mov esp,[esp+200h] } __asm { popad } __asm { popfd }
     __asm { jmp dword ptr [siteOriginal] }
+}
+NativeString Name(const wchar_t* text) {
+    NativeString name{}; name.data=text;
+    name.length=name.capacity=std::uint32_t(wcslen(text)); return name;
+}
+bool Register(const EffectFile& file) {
+    const auto path=Name(file.path);
+    if (auto* library=*effectReader.library)
+        if (effectReader.find(Read<void*>(Read<BYTE*>(library,4),0xC),&path)) return true;
+    // This instance only holds the reference that keeps the description.
+    auto* reader=static_cast<BYTE*>(HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,0xB54));
+    if (!reader || !effectReader.construct(reader) || !effectReader.read(reader,&path)) return false;
+    auto* shared=Read<BYTE*>(reader,0x11C);
+    auto* const* begin=shared?Read<BYTE* const*>(shared,0x3C):nullptr;
+    if (!begin || std::size_t(Read<BYTE* const*>(shared,0x40)-begin)!=file.textures.size()) return false;
+    for (std::size_t i=0;i<file.textures.size();++i) {
+        const auto texture=Name(file.textures.begin()[i]);
+        if (!setTexture(begin[i],&texture)) return false;
+    }
+    return true;
+}
+bool Spawn(const EffectFile& file, Point3 at, float size, Point3 forward, Point3 up) {
+    __try {
+        return Register(file) && createEffect(file.name,at,{size,size,size},forward,up);
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 unsigned ScanUnits(const void* document, Unit* out) {
     unsigned count=0;
@@ -132,9 +182,14 @@ Point3 Cross(Point3 a,Point3 b) { return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.
 }
 
 struct Battlefield::Impl {
+    struct Drawn { PartDamage damage; std::uint32_t object{}; };
+    struct Leaking { std::uint32_t object{}; Leak leak; float size{}; bool spark{}; };
+    struct Clock { float smoke{}, spark{}; bool seen{}; };
     struct Mesh { Point3 low, high; };
     std::unordered_map<std::uint32_t,UnitDamage> units;
-    std::unordered_map<MatrixKey,PartDamage,MatrixHash> parts;
+    std::unordered_map<MatrixKey,Drawn,MatrixHash> parts;
+    std::unordered_map<std::uint32_t,Clock> clocks;
+    std::vector<Leaking> leaks;
     std::vector<Unit> scan=std::vector<Unit>(kUnits);
     std::vector<Node> nodes=std::vector<Node>(kNodes);
     // Bounds only depend on shared mesh data. The size guards address reuse.
@@ -145,6 +200,27 @@ struct Battlefield::Impl {
     unsigned frame{}, traced{};
     const void* document{};
     bool trace{}, wounds{};
+    // Decide during the frame, while the parts are known; create afterwards.
+    // A unit that was not drawn solid in the last frame is out of view or
+    // hidden, and its wounds must not give it away.
+    void Plan(const Unit& unit, UnitDamage& state, unsigned count, float now) {
+        auto& clock=clocks[unit.object];
+        const bool seen=std::exchange(clock.seen,false);
+        const float wear=state.Wear();
+        if (!seen || unit.health<=0 || state.Empty() || leaks.size()>=6) return;
+        const float rates[]={SmokeRate(wear),SparkRate(wear)};
+        float* due[]={&clock.smoke,&clock.spark};
+        std::vector<Part> body;
+        for (int k=0;k<2;++k) {
+            if (!rates[k] || now<*due[k]) continue;
+            *due[k]=now+Random(.6f,1.4f)/rates[k];
+            if (body.empty()) body=Describe(count);
+            float low=1e9f,high=-1e9f;
+            for (const auto& p:body) { const float y=ToWorld(p.world,Scaled(Sum(p.low,p.high),.5f)).y; low=std::min(low,y); high=std::max(high,y); }
+            Leaking item; item.object=unit.object; item.spark=k==1; item.size=std::clamp((high-low)/100.f,.3f,3.f);
+            if (state.Open(unsigned(random()),body,now,item.leak)) leaks.push_back(item);
+        }
+    }
     float Random(float low,float high) { return low+(high-low)*float(random()-random.min())/float(random.max()-random.min()); }
 
     std::vector<Part> Describe(unsigned count) {
@@ -264,18 +340,25 @@ bool Battlefield::Install(const SdgoApi* api, SdgoMod* mod, bool trace, bool wou
     observedVtable=api->Symbol(mod,"native_display.model_obs_vtable");
     meshVtable=api->Symbol(mod,"native_display.rigid_mesh_vtable");
     nodeWorld=reinterpret_cast<NodeWorld>(api->Symbol(mod,"native_display.node_world"));
+    createEffect=reinterpret_cast<CreateEffect>(api->Symbol(mod,"native_display.create_effect"));
+    setTexture=reinterpret_cast<SetTexture>(api->Symbol(mod,"native_display.effect_texture"));
+    effectReader.construct=reinterpret_cast<decltype(effectReader.construct)>(api->Symbol(mod,"native_display.effect_construct"));
+    effectReader.read=reinterpret_cast<decltype(effectReader.read)>(api->Symbol(mod,"native_display.effect_read"));
+    effectReader.find=reinterpret_cast<decltype(effectReader.find)>(api->Symbol(mod,"native_display.effect_find"));
+    effectReader.library=static_cast<BYTE* const*>(api->Symbol(mod,"native_display.effect_library"));
+    if (!setTexture || !effectReader.construct || !effectReader.read || !effectReader.find || !effectReader.library)
+        createEffect=nullptr;
     if (!modelVtable || !observedVtable || !meshVtable || !nodeWorld) return false;
     if (wounds && (api->size<offsetof(SdgoApi,HookSite)+sizeof(api->HookSite) || !api->HookSite ||
         !api->HookSite(mod,"native_display.unit_hit",reinterpret_cast<void*>(&HitSite),&siteOriginal))) return false;
     impl_=std::make_unique<Impl>(); impl_->api=api; impl_->mod=mod; impl_->trace=trace; impl_->wounds=wounds;
-
     return true;
 }
 void Battlefield::Frame(void* document) {
     if (!impl_) return;
     auto& s=*impl_;
     ++s.frame; s.parts.clear();
-    if (document!=s.document) { s.units.clear(); s.bounds.clear(); s.document=document; }
+    if (document!=s.document) { s.units.clear(); s.clocks.clear(); s.leaks.clear(); s.bounds.clear(); s.document=document; }
     const float now=float((GetTickCount64()-s.start)%86400000)*.001f;
     const unsigned count=ScanUnits(document,s.scan.data());
     for (unsigned i=0;i<count;++i) {
@@ -290,19 +373,37 @@ void Battlefield::Frame(void* document) {
         for (unsigned n=0;n<nodes;++n) {
             MatrixKey key; std::memcpy(key.m.data(),s.nodes[n].world,64);
             auto& part=s.parts[key];
-            state.Describe(s.nodes[n].index,now,part);
-            if (!s.wounds) part.state[1]=0;
+            state.Describe(s.nodes[n].index,now,part.damage);
+            part.object=unit.object;
+            if (!s.wounds) part.damage.state[1]=0;
         }
+        if (s.wounds && createEffect) s.Plan(unit,state,nodes,now);
     }
     pendingCount=0;
     if (s.frame%256==0) for (auto u=s.units.begin();u!=s.units.end();) { if (s.frame-u->second.lastFrame>600) u=s.units.erase(u); else ++u; }
 }
-void Battlefield::Reset() { pendingCount=0; if (impl_) { impl_->parts.clear(); impl_->units.clear(); impl_->bounds.clear(); impl_->document=nullptr; } }
-const PartDamage* Battlefield::Find(const float* world) const {
+void Battlefield::Emit() {
+    if (!impl_) return;
+    if (impl_->leaks.empty()) return;
+    auto& s=*impl_;
+    for (const auto& item:s.leaks) {
+        const Point3 up=std::abs(item.leak.away.y)<.9f?Point3{0,1,0}:Point3{1,0,0};
+        const float size=item.size;
+        if (Spawn(item.spark?kSparks:kSmoke,item.leak.at,size,item.leak.away,up)) continue;
+        s.api->Log(s.mod,SDGO_LOG_WARN,"wound smoke and sparks stopped: the effect could not be created");
+        createEffect=nullptr;
+        break;
+    }
+    s.leaks.clear();
+}
+void Battlefield::Reset() { pendingCount=0; if (impl_) { impl_->parts.clear(); impl_->units.clear(); impl_->clocks.clear(); impl_->leaks.clear(); impl_->bounds.clear(); impl_->document=nullptr; } }
+const PartDamage* Battlefield::Find(const float* world, bool visible) const {
     if (!impl_ || impl_->parts.empty()) return nullptr;
     MatrixKey key; std::memcpy(key.m.data(),world,64);
     const auto it=impl_->parts.find(key);
-    return it==impl_->parts.end()?nullptr:&it->second;
+    if (it==impl_->parts.end()) return nullptr;
+    if (visible) impl_->clocks[it->second.object].seen=true;
+    return &it->second.damage;
 }
 unsigned Battlefield::Parts() const { return impl_?unsigned(impl_->parts.size()):0; }
 unsigned Battlefield::Wounds() const {

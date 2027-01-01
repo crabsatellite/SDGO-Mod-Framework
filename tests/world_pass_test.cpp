@@ -1,6 +1,7 @@
 #include "pipeline.h"
 #include "world_device.h"
 #include "materials.h"
+#include "lights.h"
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -59,7 +60,7 @@ int wmain(int argc,wchar_t** argv) {
         std::memcpy(mem,vertices,sizeof(vertices));vb->Unlock();
         Require(SUCCEEDED(ib->Lock(0,0,&mem,0)),"index lock");
         std::memcpy(mem,indices,sizeof(indices));ib->Unlock();
-        WorldFrame f;f.sun[0]=.36f;f.sun[1]=.72f;f.sun[2]=.59f;
+        WorldFrame f;f.dt=.016f;f.sun[0]=.36f;f.sun[1]=.72f;f.sun[2]=.59f;
         f.view=Identity();f.view._42=-40;
         f.projection._11=.88f;f.projection._22=1.53f;
         f.projection._33=1.001f;f.projection._34=1;f.projection._43=-1.001f;
@@ -156,9 +157,82 @@ int wmain(int argc,wchar_t** argv) {
             Require(SUCCEEDED(d->EndScene()),"end prop");
             world.Finish();
         }
+        // A faded building is drawn without depth. It keeps its shadow when it
+        // stood there before, and an unknown see-through plate gets none.
+        // What the camera does not see casts a shadow but has no surface.
+        auto single=[&](bool solid,float x,bool offscreen,float yaw) {
+            world.Begin();
+            auto view=f.view;
+            const float c=std::cos(yaw),s=std::sin(yaw);
+            view._11=c;view._31=-s;view._13=s;view._33=c;
+            auto frame=f;frame.view=view;frame.water=nullptr;frame.rain=0;
+            d->Clear(0,nullptr,D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER,0,1,0);
+            Require(SUCCEEDED(d->BeginScene()),"begin caster");
+            auto model=Identity();model._41=x;model._43=250;
+            d->SetTransform(D3DTS_VIEW,&view);d->SetTransform(D3DTS_PROJECTION,&f.projection);d->SetTransform(D3DTS_WORLD,&model);
+            d->SetVertexShader(nullptr);d->SetPixelShader(nullptr);
+            d->SetRenderState(D3DRS_ZENABLE,TRUE);d->SetRenderState(D3DRS_ZWRITEENABLE,solid);
+            d->SetRenderState(D3DRS_ALPHABLENDENABLE,!solid);
+            d->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA);d->SetRenderState(D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA);
+            D3DMATERIAL9 paint{};paint.Diffuse={1,1,1,solid?1.f:.4f};d->SetMaterial(&paint);
+            d->SetTexture(0,nullptr);d->SetFVF(D3DFVF_XYZ|D3DFVF_NORMAL|D3DFVF_TEX1);
+            d->SetStreamSource(0,flat.Get(),0,sizeof(Vertex));d->SetIndices(ib.Get());
+            auto call=DrawCall::Make(D3DPT_TRIANGLELIST,0,0,4,0,2);call.offscreen=offscreen;
+            world.Record(call);world.Render(frame);
+            auto stats=world.Stats(true);
+            // The depth the sun sees through the middle of the plate.
+            world.Bind();
+            float depth0=1,m[16]{};
+            Com<IDirect3DBaseTexture9> bound;Com<IDirect3DTexture9> atlas;
+            Com<IDirect3DSurface9> surface,copy;D3DSURFACE_DESC info{};D3DLOCKED_RECT lock{};
+            d->GetPixelShaderConstantF(32,m,4);d->GetTexture(7,&bound);
+            Require(bound && SUCCEEDED(bound.As(&atlas)) && SUCCEEDED(atlas->GetSurfaceLevel(0,&surface)),"shadow maps");
+            surface->GetDesc(&info);Require(info.Width==info.Height*2,"two shadow maps");
+            const float wx=x,wy=30,wz=250;
+            const float p[]={wx*view._11+wy*view._21+wz*view._31+view._41,wx*view._12+wy*view._22+wz*view._32+view._42,
+                             wx*view._13+wy*view._23+wz*view._33+view._43,1};
+            float q[3]{};for(int i=0;i<3;++i)for(int k=0;k<4;++k)q[i]+=p[k]*m[k*4+i];
+            Require(std::abs(q[0])<.9f && std::abs(q[1])<.9f,"caster outside the near map");
+            Require(SUCCEEDED(d->CreateOffscreenPlainSurface(info.Width,info.Height,info.Format,D3DPOOL_SYSTEMMEM,&copy,nullptr)) &&
+                SUCCEEDED(d->GetRenderTargetData(surface.Get(),copy.Get())) && SUCCEEDED(copy->LockRect(&lock,nullptr,D3DLOCK_READONLY)),"shadow readback");
+            const int px=int((.5f+.5f*q[0])*info.Height),py=int((.5f-.5f*q[1])*info.Height);
+            depth0=reinterpret_cast<const float*>(static_cast<const BYTE*>(lock.pBits)+py*lock.Pitch)[px];
+            copy->UnlockRect();
+            const bool covered=std::abs(depth0-q[2])<.002f;
+            d->SetDepthStencilSurface(nullptr);d->SetRenderTarget(0,back.Get());d->SetDepthStencilSurface(depth.Get());
+            for(DWORD i=0;i<16;++i)d->SetTexture(i,nullptr);
+            Require(SUCCEEDED(d->EndScene()),"end caster");world.Finish();
+            return std::pair{covered,stats};
+        };
+        Require(!single(false,700,false,0).first,"an unknown transparent plate cast a shadow");
+        for(int i=0;i<62;++i)Require(single(true,0,false,0).first,"solid building lost its shadow");
+        {
+            const auto [covered,stats]=single(false,0,false,0);
+            Require(covered && stats.faded==1 && stats.surfaceSamples==0,"faded building lost its shadow");
+        }
+        for(const float yaw:{0.f,.7f,1.6f,3.1f,4.4f}) {
+            const auto [covered,stats]=single(true,300,true,yaw);
+            Require(covered && stats.offscreen==1 && stats.surfaceSamples==0 && !stats.materialDraws,"shadow depends on the view direction");
+        }
         for(DWORD i=0;i<16;++i)d->SetTexture(i,nullptr);
         d->SetStreamSource(0,nullptr,0,0);flat.Reset();
-        std::cout<<"prop normals repaired, see-through props kept out\n";
+        std::cout<<"prop normals repaired, see-through props kept out, shadows independent of the view\n";
+        {
+            LightTracker lights{{60,.05f,.05f,.28f}};
+            auto level=[&]{return lights.Tracks().empty()?0.f:lights.Tracks()[0].level;};
+            const std::vector<SceneLight> flash{{{0,0,0},100,{1,.5f,.2f},.2f}},moved{{{30,0,0},100,{1,.5f,.2f},.2f}};
+            lights.Update(flash,.016f);Require(level()>0 && level()<.5f,"flash starts at full power");
+            for(int i=0;i<5;++i)lights.Update(i&1?flash:moved,.016f);
+            Require(lights.Tracks().size()==1 && level()==1,"moving flash lost its identity");
+            float last=level();
+            for(int i=0;i<40;++i){lights.Update({},.016f);Require(last-level()<.08f,"flash ended at once");last=level();}
+            Require(lights.Tracks().empty(),"flash never ended");
+            Steady<int> hour;const auto same=[](int a,int b){return a==b;};
+            hour.Update(1,0,.6f,same);
+            for(int i=0;i<200;++i)Require(hour.Update(i%7?1:2,.016f,.6f,same)==1,"a single frame changed the hour");
+            int frames=0;while(hour.Update(2,.016f,.6f,same)!=2)++frames;
+            Require(frames>30 && frames<45,"a lasting change must be accepted");
+        }
         // A material pack refines one picture by content. The relief must bend
         // the normals, the reference must keep the original colour, and the
         // files must load without a visible stall or a device-loss leak.
@@ -262,7 +336,7 @@ int wmain(int argc,wchar_t** argv) {
                 Require(worn.state[1]>.74f && worn.state[1]<.76f,"wear follows health");
                 // Optional preview: <raw image> <seconds after the hit> <health>.
                 if(argc==5){unit.Health(_wtoi(argv[4]),1000);unit.Describe(3,1+float(_wtof(argv[3])),worn);}
-                f.part=[&](const float* world)->const PartDamage*{return world[14]==250?&worn:nullptr;};
+                f.part=[&](const float* world,bool)->const PartDamage*{return world[14]==250?&worn:nullptr;};
                 std::vector<std::array<float,4>> images[3];UINT width=0,height=0;
                 rich.Begin();Require(facade.Begin(&renderer,d.Get(),Record),"acquire wounded");
                 auto r=renderer.device;r->Clear(0,nullptr,D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER,0,1,0);

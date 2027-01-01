@@ -1,6 +1,7 @@
 #include "world.h"
 #include "materials.h"
 #include "terrain.h"
+#include "lights.h"
 #include "world_device.h"
 #include <DirectXMath.h>
 #include <d3dcompiler.h>
@@ -12,6 +13,7 @@
 #include <iterator>
 #include <limits>
 #include <type_traits>
+#include <cstdint>
 #include <cstring>
 #include <unordered_map>
 
@@ -21,7 +23,11 @@ namespace {
 template<class T> using Ref=Microsoft::WRL::ComPtr<T>;
 using CompileFn=HRESULT(WINAPI*)(LPCVOID,SIZE_T,LPCSTR,const D3D_SHADER_MACRO*,ID3DInclude*,
                                  LPCSTR,LPCSTR,UINT,UINT,ID3DBlob**,ID3DBlob**);
+// Two square maps side by side, both centred on the camera itself. Turning
+// the camera leaves them in place, so a shadow never ends with the view.
 constexpr UINT kShadow=2048;
+constexpr float kNear=1500.f, kFar=5000.f; // half widths, world units
+constexpr float kDepth=9500.f;
 constexpr unsigned kMaxBatches=16384;
 constexpr unsigned kLocalLights=20;
 
@@ -49,8 +55,23 @@ struct Mesh {
     UINT stride{}, offset{};
     XMFLOAT4X4 world{}, normal{};
     float params[8]{};
-    bool translucent{};
+    bool translucent{}, offscreen{}, faded{};
+    float centre[3]{}, radius=-1.f; // unknown when negative
 };
+// One solid piece of the map or of a unit, at one place.
+struct Piece {
+    const void* vertices{}; INT base{}; UINT start{}, count{}; float at[3]{};
+    bool operator==(const Piece& o) const { return !std::memcmp(this,&o,sizeof o); }
+};
+struct PieceHash {
+    std::size_t operator()(const Piece& p) const {
+        std::uint32_t w[sizeof(Piece)/4],h=2166136261u; std::memcpy(w,&p,sizeof p);
+        for(auto v:w)h=(h^v)*16777619u;
+        return h^(h>>15);
+    }
+};
+static_assert(sizeof(Piece)%4==0);
+struct Extent { INT base; UINT first,count; float centre[3],radius; };
 struct Point { float p[4]{}, c[4]{}; };
 struct Disc { float x,y,z; };
 struct Radiance {
@@ -88,6 +109,7 @@ struct World::Impl {
     struct Held {
         Ref<IUnknown> item;
         unsigned frame;
+        std::vector<Extent> extents;
     };
     unsigned frame=0;
     std::unordered_map<IUnknown*,Held> held;
@@ -96,11 +118,11 @@ struct World::Impl {
         auto found=held.find(item);
         if(found!=held.end()){found->second.frame=frame;return true;}
         if(held.size()>=12288)return false;
-        held.emplace(item,Held{Ref<IUnknown>(item),frame});
+        held.emplace(item,Held{Ref<IUnknown>(item),frame,{}});
         return true;
     }
     void Trim() {
-        ++frame;
+        ++frame;measured=0;Forget();
         if(frame%4==0) {
             unsigned deleted=0;
             for(auto it=held.begin();it!=held.end() && deleted<128;) {
@@ -109,12 +131,59 @@ struct World::Impl {
             }
         }
     }
+    // The game fades a building out when it stands in front of the camera and
+    // then draws it without depth. It is still there and keeps its shadow.
+    struct Presence { unsigned first,last; };
+    std::unordered_map<Piece,Presence,PieceHash> solid;
+    void Forget() {
+        if(frame%256)return;
+        for(auto it=solid.begin();it!=solid.end();)it=frame-it->second.last>1200?solid.erase(it):std::next(it);
+    }
+    // Local bounds of a draw, read once from static geometry.
+    unsigned measured=0;
+    const Extent* Measure(const Mesh& m) {
+        auto it=held.find(m.vertices);
+        if(it==held.end())return nullptr;
+        const INT origin=m.call.base;const UINT first=m.call.minVertex,count=m.call.vertices;
+        for(const auto& e:it->second.extents)if(e.base==origin && e.first==first && e.count==count)return &e;
+        if(measured>=96 || it->second.extents.size()>=64)return nullptr;
+        D3DVERTEXBUFFER_DESC info{};
+        const size_t start=size_t(m.offset)+(INT64(origin)+first)*INT64(m.stride),bytes=size_t(count)*m.stride;
+        if(!count || INT64(origin)+first<0 || FAILED(m.vertices->GetDesc(&info)) || info.Pool!=D3DPOOL_MANAGED ||
+           (info.Usage&D3DUSAGE_DYNAMIC) || start+bytes>info.Size)return nullptr;
+        void* data=nullptr;
+        if(FAILED(m.vertices->Lock(UINT(start),UINT(bytes),&data,D3DLOCK_READONLY|D3DLOCK_NOSYSLOCK)) || !data)return nullptr;
+        ++measured;
+        float low[3]={1e30f,1e30f,1e30f},high[3]={-1e30f,-1e30f,-1e30f};
+        for(UINT v=0;v<count;++v){
+            float p[3];std::memcpy(p,static_cast<const BYTE*>(data)+size_t(v)*m.stride,12);
+            for(int k=0;k<3;++k){low[k]=std::min(low[k],p[k]);high[k]=std::max(high[k],p[k]);}
+        }
+        m.vertices->Unlock();
+        Extent e{origin,first,count,{},0};float size=0;
+        for(int k=0;k<3;++k){e.centre[k]=(low[k]+high[k])*.5f;size+=(high[k]-low[k])*(high[k]-low[k]);}
+        e.radius=std::sqrt(size)*.55f;
+        if(!std::isfinite(e.radius+e.centre[0]+e.centre[1]+e.centre[2]))return nullptr;
+        it->second.extents.push_back(e);
+        return &it->second.extents.back();
+    }
+    void Place(Mesh& m) {
+        const auto* e=Measure(m);
+        if(!e)return;
+        const auto& w=m.world;
+        float scale=0;
+        for(int i=0;i<3;++i)scale=std::max(scale,w.m[i][0]*w.m[i][0]+w.m[i][1]*w.m[i][1]+w.m[i][2]*w.m[i][2]);
+        for(int k=0;k<3;++k)m.centre[k]=e->centre[0]*w.m[0][k]+e->centre[1]*w.m[1][k]+e->centre[2]*w.m[2][k]+w.m[3][k];
+        m.radius=e->radius*std::sqrt(scale);
+    }
     std::vector<Mesh> meshes;
     std::vector<SceneLight> effects;
+    LightTracker flashes{{60.f,.05f,.05f,.28f}};
     std::vector<Radiance> ranking;
     std::vector<Disc> pool;
     std::array<Point,kLocalLights> lights{};
     XMFLOAT4X4 screenToShadow{},screenToRoof{};
+    float cascade[4]{};
     float cameraPos[4]{};
     bool ready{};
     float mirrorHeight{};
@@ -154,9 +223,9 @@ struct World::Impl {
             !mirror.Make(d,w/2,h/2,D3DFMT_A8R8G8B8)||
             !shelter.Make(d,kShelter,kShelter,D3DFMT_R32F)||
             FAILED(d->CreateDepthStencilSurface(w/2,h/2,D3DFMT_D24S8,D3DMULTISAMPLE_NONE,0,TRUE,&mirrorZ,nullptr))||
-            !shadow.Make(d,kShadow,kShadow,D3DFMT_R32F)||!water.Make(d,w,h,D3DFMT_R32F)||
+            !shadow.Make(d,kShadow*2,kShadow,D3DFMT_R32F)||!water.Make(d,w,h,D3DFMT_R32F)||
             FAILED(d->CreateDepthStencilSurface(w,h,D3DFMT_D24S8,D3DMULTISAMPLE_NONE,0,TRUE,&zbuffer,nullptr))||
-            FAILED(d->CreateDepthStencilSurface(kShadow,kShadow,D3DFMT_D24S8,D3DMULTISAMPLE_NONE,0,TRUE,&shadowZ,nullptr))||
+            FAILED(d->CreateDepthStencilSurface(kShadow*2,kShadow,D3DFMT_D24S8,D3DMULTISAMPLE_NONE,0,TRUE,&shadowZ,nullptr))||
             FAILED(d->CreateTexture(1,1,1,0,D3DFMT_A8R8G8B8,D3DPOOL_MANAGED,&white,nullptr)))return false;
         D3DLOCKED_RECT lock{};
         if(FAILED(white->LockRect(0,&lock,nullptr,0)))return false;
@@ -249,7 +318,10 @@ struct World::Impl {
         d->GetRenderState(D3DRS_ALPHABLENDENABLE,&blend);
         if(blend)d->GetRenderState(D3DRS_DESTBLEND,&dest);
         const bool additive=blend && dest==D3DBLEND_ONE;
-        if (!enabled||(!zw&&!additive))return;
+        // Anything drawn without depth is an effect, unless it is a faded
+        // building that was solid at the same place before.
+        const bool faded=!zw && blend && !additive && call.indexed && !call.data && !solid.empty();
+        if (!enabled||(!zw&&!additive&&!faded)||(call.offscreen&&additive))return;
         DWORD fvf=0;
         d->GetFVF(&fvf);
         if ((fvf&D3DFVF_POSITION_MASK)==D3DFVF_XYZRHW)return;
@@ -315,7 +387,14 @@ struct World::Impl {
                fields[2].Usage!=D3DDECLUSAGE_TEXCOORD || fields[2].Offset!=24 || fields[2].Type!=D3DDECLTYPE_FLOAT2 ||
                fields[0].Stream || fields[1].Stream || fields[2].Stream)return;
         }
-        m.call=call; m.world=transform;
+        m.call=call; m.world=transform;m.offscreen=call.offscreen;m.faded=faded;
+        const Piece piece{m.vertices,call.base,call.start,call.count,{transform._41,transform._42,transform._43}};
+        if(faded) {
+            const auto known=solid.find(piece);
+            if(known==solid.end() || known->second.last-known->second.first<60)return;
+            known->second.last=frame;
+            m.translucent=true;
+        }
         XMVECTOR det;
         const auto inverse=XMMatrixInverse(&det,XMLoadFloat4x4(&transform));
         if(!(std::abs(XMVectorGetX(det))>1e-9f))return;
@@ -343,11 +422,18 @@ struct World::Impl {
                 if(uses && SUCCEEDED(d->GetRenderState(D3DRS_TEXTUREFACTOR,&factor)))
                     opacity=std::min(opacity,float(factor>>24)/255.f);
             }
-            m.translucent=opacity<.97f;
+            m.translucent=m.translucent || opacity<.97f;
         }
         m.params[4]=std::clamp(mat.Power/96.f+.20f,.16f,.86f);
         if(vs)++stats.actorShaders;
         if(!Hold(m.vertices)||!Hold(m.indices)||!Hold(m.texture))return;
+        if(!m.translucent) {
+            if(const auto known=solid.find(piece);known!=solid.end())known->second.last=frame;
+            else if(solid.size()<32768)solid.emplace(piece,Presence{frame,frame});
+        }
+        Place(m);
+        if(m.offscreen)++stats.offscreen;
+        if(m.faded)++stats.faded;
         meshes.push_back(std::move(m));
         ++stats.meshes;
     }
@@ -363,19 +449,26 @@ struct World::Impl {
             float dist=XMVectorGetX(XMVector3LengthSq(point));
             ranking.push_back({light,light.strength*light.radius*light.radius/(10000.f+dist)});
         };
-        for(auto& l:effects)add(l);
+        flashes.Update(effects,f.dt);
+        for(const auto& t:flashes.Tracks()) {
+            auto light=t.light;light.strength*=t.level;add(light);
+        }
         if(f.lamps)for(auto& l:*f.lamps)add(l);
         std::sort(ranking.begin(),ranking.end(),[](auto& a,auto& b){return a.weight>b.weight;});
         lights={};
+        // The last places go to lights of almost equal weight. Dim those, so
+        // that two lights trading places never changes the picture at once.
+        const float cut=ranking.size()>kLocalLights?ranking[kLocalLights].weight:0.f;
         for(auto& l:ranking) {
             auto& s=l.light;
+            if(cut>0)s.strength*=std::clamp((l.weight/cut-1.f)*3.f,0.f,1.f);
             XMFLOAT3 point;
             XMStoreFloat3(&point,XMVector3TransformCoord(XMVectorSet(s.xyz[0],s.xyz[1],s.xyz[2],1),view));
             bool exists=false;
             for(UINT j=0;j<stats.nearLights;++j) {
                 float* p=lights[j].p;
                 float a=point.x-p[0],b=point.y-p[1],c=point.z-p[2];
-                if(a*a+b*b+c*c<30.f*30.f){exists=true;break;}
+                if(a*a+b*b+c*c<4.f){exists=true;break;}
             }
             if(exists)continue;
             auto& row=lights[stats.nearLights++];
@@ -388,13 +481,28 @@ struct World::Impl {
         const XMVECTOR sun=XMVector3Normalize(XMVectorSet(f.sun[0],f.sun[1],f.sun[2],0));
         const XMVECTOR up=std::abs(f.sun[1])>.985f?XMVectorSet(0,0,1,0):XMVectorSet(0,1,0,0);
         const auto rotation=XMMatrixLookToLH(XMVectorZero(),XMVectorNegate(sun),up);
-        XMVECTOR focus=XMVector3TransformCoord(XMVectorSet(0,0,1220,1),inv);
-        auto center=XMVector3TransformCoord(focus,rotation);
-        constexpr float span=4560.f;
-        center=XMVectorScale(XMVectorRound(XMVectorScale(center,kShadow/span)),span/kShadow);
-        const XMMATRIX light=rotation*XMMatrixTranslationFromVector(XMVectorNegate(center))*
-            XMMatrixOrthographicLH(span,span,-9500.f,9500.f);
-        screenToShadow=Store(inv*light);
+        XMFLOAT3 eye,centres[2];
+        XMStoreFloat3(&eye,XMVector3TransformCoord(XMVector3TransformCoord(XMVectorZero(),inv),rotation));
+        XMMATRIX solar[2];
+        constexpr float half[]={kNear,kFar};
+        for(int i=0;i<2;++i) {
+            const float texel=half[i]*2/kShadow;
+            centres[i]={std::round(eye.x/texel)*texel,std::round(eye.y/texel)*texel,std::round(eye.z/8.f)*8.f};
+            solar[i]=rotation*XMMatrixTranslation(-centres[i].x,-centres[i].y,-centres[i].z)*
+                XMMatrixOrthographicLH(half[i]*2,half[i]*2,-kDepth,kDepth);
+        }
+        screenToShadow=Store(inv*solar[0]);
+        cascade[0]=kNear/kFar;cascade[1]=(centres[0].x-centres[1].x)/kFar;
+        cascade[2]=(centres[0].y-centres[1].y)/kFar;cascade[3]=kNear/(2*kDepth);
+        // Which of the two maps need this mesh. The near map is used up to
+        // 97 per cent of its width, so anything well inside it can skip the other.
+        auto casts=[&](const Mesh& m,int map) {
+            if(m.radius<0)return true;
+            XMFLOAT3 p;XMStoreFloat3(&p,XMVector3TransformCoord(XMVectorSet(m.centre[0],m.centre[1],m.centre[2],1),rotation));
+            const float x=std::abs(p.x-centres[map].x),y=std::abs(p.y-centres[map].y);
+            if(std::max(x,y)>half[map]+m.radius)return false;
+            return map==0 || std::max(std::abs(p.x-centres[0].x),std::abs(p.y-centres[0].y))+m.radius>kNear*.84f;
+        };
         Lighting(f,view,inv);
         d->SetDepthStencilSurface(nullptr);
         for(DWORD i=1;i<4;++i)d->SetRenderTarget(i,nullptr);
@@ -427,7 +535,7 @@ struct World::Impl {
             d->SetSamplerState(i,D3DSAMP_SRGBTEXTURE,FALSE);
         }
         d->SetStreamSourceFreq(0,1);
-        VertexMatrix(d,8,view); VertexMatrix(d,12,Matrix(f.projection));VertexMatrix(d,16,light);
+        VertexMatrix(d,8,view); VertexMatrix(d,12,Matrix(f.projection));VertexMatrix(d,16,solar[0]);
         if (FAILED(d->SetVertexDeclaration(declaration.Get())))return;
         float nearest=std::numeric_limits<float>::max();
         bool reflect=false;
@@ -451,9 +559,11 @@ struct World::Impl {
         float sunDirection[]={f.sun[0],f.sun[1],f.sun[2],f.night?.23f:1.f};
         d->SetPixelShaderConstantF(26,sunDirection,1);
         const bool precipitation=!f.space && (f.rain>0 || f.wetness>.01f || f.snow);
-        for(int pass=0;pass<4;++pass) {
-            const bool roof=pass==3,casting=pass==0 || roof,mirroring=pass==2;
-            if((mirroring&&!reflect)||(roof&&!precipitation)||(pass==0 && !f.castShadows))continue;
+        // Near shadow, far shadow, surfaces, mirror, roofs.
+        for(int pass=0;pass<5;++pass) {
+            const bool roof=pass==4,sunlit=pass<2,casting=sunlit || roof,mirroring=pass==3;
+            if((mirroring&&!reflect)||(roof&&!precipitation)||(sunlit && !f.castShadows))continue;
+            if(sunlit)VertexMatrix(d,16,solar[pass]);
             if(roof){
                 // Vertical orthographic depth, independent of the sun. Snap to
                 // a texel to keep rainfall stable while the camera moves.
@@ -469,16 +579,16 @@ struct World::Impl {
             auto* rt=roof?shelter.surface.Get():casting?shadow.surface.Get():mirroring?mirror.surface.Get():normal.surface.Get();
             auto* ds=casting?shadowZ.Get():mirroring?mirrorZ.Get():zbuffer.Get();
             if(FAILED(d->SetRenderTarget(0,rt)) ||
-               (pass==1 && (FAILED(d->SetRenderTarget(1,base.surface.Get())) ||
+               (pass==2 && (FAILED(d->SetRenderTarget(1,base.surface.Get())) ||
                     (refined && FAILED(d->SetRenderTarget(2,reference.surface.Get()))))) ||
                FAILED(d->SetDepthStencilSurface(ds)))return;
             const UINT size=roof?kShelter:kShadow;
-            const D3DVIEWPORT9 vp{0,0,casting?size:mirroring?width/2:width,casting?size:mirroring?height/2:height,0,1};
+            const D3DVIEWPORT9 vp{pass==1?kShadow:0,0,casting?size:mirroring?width/2:width,casting?size:mirroring?height/2:height,0,1};
             d->SetViewport(&vp);
             if(FAILED(d->Clear(0,nullptr,D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER,casting?0xffffffff:0,1,0)))return;
             d->SetVertexShader(casting?shadowVS.Get():mirroring?mirrorVS.Get():geometryVS.Get());
             d->SetPixelShader(casting?shadowPS.Get():mirroring?mirrorPS.Get():refined?surfacePS.Get():geometryPS.Get());
-            const bool detailed=refined && pass==1;
+            const bool detailed=refined && pass==2;
             constexpr float intact[4]{};
             if(detailed)d->SetTexture(3,grain.Get());
             if(groundTriangles && !mirroring && !roof) {
@@ -493,13 +603,16 @@ struct World::Impl {
                 }
             }
             for(auto& m:meshes) {
-                if(m.translucent && !casting)continue;
+                if((m.translucent || m.offscreen) && !casting)continue;
+                // A hidden unit fades the same way. Its shadow must go as well.
+                if(m.faded && f.part && f.part(&m.world._11,false))continue;
+                if(sunlit && !casts(m,pass)){++stats.shadowSkips;continue;}
                 d->SetVertexShaderConstantF(0,&m.world._11,4);
                 if(!casting)d->SetVertexShaderConstantF(4,&m.normal._11,4);
                 d->SetPixelShaderConstantF(24,m.params,2);
                 d->SetTexture(0,m.texture?m.texture:white.Get());
                 if(detailed) {
-                    const PartDamage* part=f.part?f.part(&m.world._11):nullptr;
+                    const PartDamage* part=f.part?f.part(&m.world._11,true):nullptr;
                     const auto fine=materials.Find(m.texture,part!=nullptr);
                     d->SetTexture(1,fine.surface?fine.surface:white.Get());
                     d->SetTexture(2,fine.color?fine.color:white.Get());
@@ -553,6 +666,7 @@ struct World::Impl {
         if(!ready)return;
         d->SetPixelShaderConstantF(31,cameraPos,1);
         d->SetPixelShaderConstantF(32,&screenToShadow._11,4);
+        d->SetPixelShaderConstantF(94,cascade,1);
         const float precipitation[]={stats.shelterDraws?1.f:0.f,0,0,0};
         d->SetPixelShaderConstantF(85,&screenToRoof._11,4);
         d->SetPixelShaderConstantF(89,precipitation,1);

@@ -91,6 +91,7 @@ void Pipeline::RestoreDepth() {
 void Pipeline::Lost() {
     RestoreDepth();
     world_.Reset(); terrain_=nullptr; lastTick_=0; sound_={};hasCamera_=false;
+    climate_.Reset();key_.Reset();ground_={};observed_=0;steadyLamps_.Clear();
     profile_={};current_={};seed_=0;elapsed_=0;customImage_=0;diagnostic_=false;skyAttempted_=false;
     paddedSurface_.Reset(); paddedDepth_.Reset(); paddedWidth_ = paddedHeight_ = 0; padded_ = false;
     shaders_.clear(); targets_.clear(); scene_ = {}; history_={}; meter_={}; temporalReady_=false; wetness_=0;
@@ -254,12 +255,30 @@ void Pipeline::Observe(bool space,const TerrainKey* terrain) {
     if (!device_ || !initialized_ || processedFrame_) return;
     DWORD fog = 0;
     device_->GetRenderState(D3DRS_FOGCOLOR, &fog);
+    // Effects and single objects change the fog and the key light for a
+    // moment. The hour, the weather and every shadow would jump with them.
+    const auto moment=GetTickCount64();
+    const float elapsed=observed_?std::min((moment-observed_)*.001f,.1f):0.f;
+    observed_=moment;
+    if(terrain && (terrain->width!=ground_.width || terrain->height!=ground_.height || terrain->dx!=ground_.dx ||
+        terrain->dz!=ground_.dz || std::memcmp(terrain->heights,ground_.heights,sizeof(ground_.heights)))) {
+        ground_=*terrain;climate_.Reset();key_.Reset();
+    }
+    const auto climate=climate_.Update({fog,space},elapsed,.6f,[&](const Climate& a,const Climate& b) {
+        const auto x=Classify(a.fog,a.space,options_.hour,options_.weather),y=Classify(b.fog,b.space,options_.hour,options_.weather);
+        return a.space==b.space && x.hour==y.hour && x.weather==y.weather;
+    });
+    fog=climate.fog;space=climate.space;
     conditions_ = Classify(fog, space, options_.hour, options_.weather);
     lampCount_ = 0;
     for (DWORD i=0;i<8;++i) {
         D3DLIGHT9 light{};
         if (FAILED(device_->GetLight(i,&light))) continue;
         if (light.Type == D3DLIGHT_DIRECTIONAL && i == 0) {
+            light.Direction=key_.Update(light.Direction,elapsed,.6f,[](const D3DVECTOR& a,const D3DVECTOR& b) {
+                const float n=std::sqrt((a.x*a.x+a.y*a.y+a.z*a.z)*(b.x*b.x+b.y*b.y+b.z*b.z));
+                return n>1e-6f && a.x*b.x+a.y*b.y+a.z*b.z>n*.99995f;
+            });
             const auto match=terrain?index_.Find(*terrain,fog,light):nullptr;
             if (match!=terrain_ && match && log_)
                 log_("terrain selected: lights="+std::to_string(match->lamps.size())+" water="+std::to_string(match->water.size())+" weather="+std::to_string(match->weather));
@@ -537,6 +556,20 @@ bool Pipeline::BeforeUI() {
     frame.rain=current_.rain;
     frame.snow=current_.snow>.01f;
     frame.castShadows=profile_.shadows!=0;
+    // The game enables lamps object by object, so the set changes at random.
+    seenLamps_.clear();
+    for(int i=0;i<lampCount_;++i) {
+        const auto& m=lamps_[i];
+        seenLamps_.push_back({{m.Position.x,m.Position.y,m.Position.z},m.Range,{m.Diffuse.r,m.Diffuse.g,m.Diffuse.b},1.f});
+    }
+    steadyLamps_.Update(seenLamps_,dt_);
+    lampCount_=0;
+    for(const auto& t:steadyLamps_.Tracks()) {
+        if(lampCount_==7)break;
+        auto& m=lamps_[lampCount_++];m={};
+        m.Position={t.light.xyz[0],t.light.xyz[1],t.light.xyz[2]};m.Range=t.light.radius;
+        m.Diffuse={t.light.rgb[0]*t.level,t.light.rgb[1]*t.level,t.light.rgb[2]*t.level,1};
+    }
     lights_.clear();
     if(terrain_){frame.water=&terrain_->water;lights_=terrain_->lamps;}
     for(int i=0;i<lampCount_;++i){

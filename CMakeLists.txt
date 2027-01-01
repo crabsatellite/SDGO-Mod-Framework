@@ -555,8 +555,10 @@ endif()
 sdgo_add_mod(native_display DESCRIPTION "native borderless display and render size"
              SOURCES mods/native_display/native_display.cpp mods/native_display/sprite_presentation.cpp
                      mods/native_display/artwork.cpp mods/native_display/offscreen_msaa.cpp
-                     mods/native_display/lighting/scene.cpp mods/native_display/lighting/battlefield.cpp
+                     mods/native_display/lighting/scene.cpp mods/native_display/lighting/battlefield.cpp mods/native_display/lighting/casters.cpp
              FILES symbols.fragment.ini
+                   effects/wound-smoke.fx
+                   effects/wound-sparks.fx
                    packs/cinematic-high/sounds/drops.wav
                    packs/cinematic-high/sounds/gust.wav
                    packs/cinematic-high/sounds/rain.wav

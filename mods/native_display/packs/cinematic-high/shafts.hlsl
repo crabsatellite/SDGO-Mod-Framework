@@ -18,6 +18,15 @@ float4 World:register(c36);
 float4 Lighting:register(c91);
 float4 Conditions:register(c37);
 float4 SkyResponse:register(c39);
+float4 Cascade:register(c94);
+// Lit or not at a point along the view ray; y is how far it counts.
+float2 open(float3 q,float bias) {
+    float2 wide=q.xy*Cascade.x+Cascade.yz;
+    float far=step(.97,max(abs(q.x),abs(q.y)));
+    float2 st=.5+.5*lerp(q.xy,wide,far)*float2(1,-1);
+    float lit=step(q.z-bias,tex2Dlod(Atlas,float4(saturate(st.x)*.5+far*.5,st.y,0,0)).r);
+    return float2(lit,1-smoothstep(.84,.99,max(abs(wide.x),abs(wide.y))));
+}
 float4 main(float2 uv:TEXCOORD0):COLOR0 {
     if(Climate.z>.5)return 0;
     float z=tex2D(Surface,uv).a;
@@ -36,9 +45,8 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
         float3 path=mul(float4(direction*lengthInWater,0),ViewToSun).xyz;
         [loop] for(int j=0;j<8;j++) {
             float3 pos=ViewToSun[3].xyz+path*((j+.5)/8.);
-            float2 st=.5+.5*float2(pos.x,-pos.y);
-            float open=step(pos.z-.0003,tex2Dlod(Atlas,float4(st,0,0)).r);
-            visibility+=lerp(1.,open,World.y*(1-smoothstep(.87,.98,max(abs(pos.x),abs(pos.y)))));
+            float2 shade=open(pos,.0003);
+            visibility+=lerp(1.,shade.x,World.y*shade.y);
         }
         scatter*=.52+.06*visibility;
         scatter+=light*float3(.021,.077,.105)*(1.-Sun.w)*visibility/8.;
@@ -53,13 +61,11 @@ float4 main(float2 uv:TEXCOORD0):COLOR0 {
     [loop] for(int k=0;k<12;k++) {
         float l=(k+t)/12.;l=l*l;
         float3 q=start+lightRay*l;
-        float2 st=.5+.5*float2(q.x,-q.y);
-        float shade=step(q.z-.00022,tex2Dlod(Atlas,float4(st,0,0)).r);
-        float border=smoothstep(.84,.99,max(abs(q.x),abs(q.y)));
+        float2 shade=open(q,.00022);
         float altitude=Camera.y+h*farPoint*l;
         float thickness=exp(-max(0,altitude)*.00044)*(.54+1.36*l);
         total+=thickness;
-        sunlit+=thickness*lerp(1,shade,(1-border)*World.y);
+        sunlit+=thickness*lerp(1,shade.x,shade.y*World.y);
     }
     // Carry the local scattering colour and mean density at half
     // resolution. The actual optical length is evaluated at each full-res

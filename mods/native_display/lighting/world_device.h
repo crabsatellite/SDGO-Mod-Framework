@@ -23,6 +23,7 @@ struct DrawCall {
     D3DFORMAT format;
     bool indexed;
     Bindings state{};
+    bool offscreen=false; // for the shadow map only; the camera does not see it
     static DrawCall Make(D3DPRIMITIVETYPE t,UINT start,UINT n) {
         return {t,n,0,0,0,start,nullptr,nullptr,0,D3DFMT_UNKNOWN,false};
     }
